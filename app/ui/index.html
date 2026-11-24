@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PaceSpirit 芯灵 - 设置</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body>
+  <header class="topbar">
+    <div class="brand-area">
+      <h1>PaceSpirit 芯灵</h1>
+      <div class="subline" id="hdr-subline">正在读取硬件与角色状态...</div>
+    </div>
+    <div class="top-actions">
+      <div class="mode-switch" role="tablist" aria-label="界面模式">
+        <button type="button" class="mode-btn active" id="btn-mode-simple" data-mode="simple">简洁模式</button>
+        <button type="button" class="mode-btn" id="btn-mode-advanced" data-mode="advanced">高级模式</button>
+      </div>
+      <label class="inline-check autostart-toggle">
+        <input type="checkbox" id="chk-autostart" />
+        <span>开机自启</span>
+      </label>
+      <button type="button" id="btn-pause" class="btn">暂停动画</button>
+    </div>
+  </header>
+
+  <div id="sim-warning-banner" class="sim-banner hidden">
+    <span>当前正在使用模拟硬件数据，托盘暂不反映真实电脑负载。</span>
+    <button type="button" id="btn-exit-sim" class="btn btn-xs">恢复真实硬件监控</button>
+  </div>
+
+  <main class="container">
+    <!-- ==================== 简洁模式（默认懒人版） ==================== -->
+    <section id="view-simple" class="mode-view active">
+      <!-- 卡片 1：实时状态预览 -->
+      <div class="card hero-card">
+        <div class="hero-preview">
+          <div class="preview-head">
+            <span class="card-kicker">托盘实时效果</span>
+            <button type="button" id="btn-theme-toggle" class="btn btn-xs">切换浅色</button>
+          </div>
+          <div id="tray-stage" class="tray-stage dark">
+            <div class="preview-box">
+              <canvas id="canvas-1x" width="16" height="16"></canvas>
+              <span class="cap">1:1 (<span id="px-label">16</span>px)</span>
+            </div>
+            <div class="preview-box">
+              <canvas id="canvas-4x" width="64" height="64"></canvas>
+              <span class="cap">4× 放大</span>
+            </div>
+          </div>
+          <div class="hero-status">
+            <div id="simple-status-line" class="status-main">--</div>
+            <div id="simple-fps-line" class="subline">--</div>
+          </div>
+        </div>
+
+        <div class="hero-metrics">
+          <div class="card-head-tight">
+            <span class="card-kicker">电脑实时状态</span>
+            <span id="simple-avail-note" class="muted-tag"></span>
+          </div>
+          <div id="simple-metrics-list" class="simple-metrics-list"></div>
+        </div>
+      </div>
+
+      <!-- 卡片 2：桌面悬浮小灵（清晰看多状态） -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>桌面悬浮小灵</h3>
+            <div class="subline">角落常驻更清晰，可同时看多组硬件状态；左键拖拽摆位置，双击/右键快捷设置</div>
+          </div>
+          <span id="pet-save-toast" class="toast"></span>
+        </div>
+
+        <div class="pet-controls-row">
+          <label class="inline-check switch-box">
+            <input type="checkbox" id="pet-enabled" />
+            <span>开启桌面悬浮小灵</span>
+          </label>
+          <label class="pet-size-label">
+            小灵尺寸
+            <select id="pet-size">
+              <option value="48">小 (48px)</option>
+              <option value="64">中 (64px · 推荐)</option>
+              <option value="96">大 (96px)</option>
+            </select>
+          </label>
+          <label class="inline-check switch-box">
+            <input type="checkbox" id="pet-show-metrics" />
+            <span>底部同时显示多项读数</span>
+          </label>
+          <label class="inline-check switch-box">
+            <input type="checkbox" id="pet-click-through" />
+            <span>锁定位置（鼠标穿透）</span>
+          </label>
+          <button type="button" id="btn-pet-reset-pos" class="btn">回到右下角</button>
+        </div>
+      </div>
+
+      <!-- 卡片 3：显示方案（点选即自动保存） -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>你想怎么看电脑状态？</h3>
+            <div class="subline">点选预设或修改下方选项后自动保存生效，无需重启</div>
+          </div>
+          <span id="simple-save-toast" class="toast"></span>
+        </div>
+
+        <div id="simple-presets-row" class="presets-row"></div>
+
+        <div class="quick-controls">
+          <label>
+            小灵动作跟随
+            <select id="simple-body-metric">
+              <option value="cpu.usage">CPU 占用率</option>
+              <option value="gpu.usage">显卡 (GPU) 占用率</option>
+              <option value="mem.usage">内存占用率</option>
+              <option value="disk.usage">磁盘忙碌度</option>
+              <option value="net.speed">网络速率</option>
+            </select>
+          </label>
+          <label>
+            颜色变化跟随
+            <select id="simple-mood-metric">
+              <option value="">不染色（原色）</option>
+              <option value="temp.cpu">CPU 温度（越热越红）</option>
+              <option value="temp.gpu">显卡温度（越热越红）</option>
+              <option value="cpu.usage">CPU 占用（越忙越红）</option>
+              <option value="mem.usage">内存占用（越满越红）</option>
+            </select>
+          </label>
+          <label>
+            手里拿着的小道具
+            <select id="simple-prop">
+              <option value="builtin:mem_bar">内存条（看内存高低）</option>
+              <option value="builtin:windmill">旋转风车（看风扇或 CPU 转速）</option>
+              <option value="builtin:thermometer">温度计（看温度高低）</option>
+              <option value="builtin:bolt">高压闪电（看网络或显卡活跃）</option>
+              <option value="builtin:disk">磁盘灯（看硬盘读写）</option>
+              <option value="builtin:battery">电池格（看电量/内存）</option>
+              <option value="builtin:none">不拿道具（只看小灵动作）</option>
+            </select>
+          </label>
+          <label class="inline-check switch-box">
+            <input type="checkbox" id="simple-hot-alert" />
+            <span>温度偏高时变红提醒</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 卡片 3B：多图层场景包的客户端基础状态绑定（仅场景包激活时显示） -->
+      <div class="card hidden" id="scene-bindings-card">
+        <div class="card-head">
+          <div>
+            <h3>当前场景状态绑定</h3>
+            <div class="subline">只调各图层/颜色跟随哪种硬件状态（如需改动画帧或摆位，请在 Web 版 PaceSpirit Studio 编辑导出）</div>
+          </div>
+          <div class="btn-group">
+            <span id="scene-save-toast" class="toast"></span>
+            <button type="button" id="btn-reset-scene-override" class="btn btn-xs">恢复场景默认绑定</button>
+          </div>
+        </div>
+        <div id="scene-composites-list" class="scene-composites-row"></div>
+        <div id="scene-layers-bindings-list" class="scene-layers-list"></div>
+      </div>
+
+      <!-- 卡片 3：角色皮肤与导入 -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>角色皮肤</h3>
+            <div class="subline">支持导入 Studio 导出的 <code>.zip</code> 皮肤包，立即切换生效</div>
+          </div>
+          <div class="btn-group">
+            <label class="btn btn-primary file-btn">
+              + 导入皮肤包 (.zip)
+              <input type="file" id="pack-zip-input" accept=".zip,application/zip" hidden />
+            </label>
+            <button type="button" id="btn-open-packs" class="btn">打开皮肤目录</button>
+            <button type="button" id="btn-rescan-packs" class="btn">刷新</button>
+          </div>
+        </div>
+
+        <div class="skin-options-row">
+          <label class="inline-check">
+            <input type="checkbox" id="chk-apply-pack-bindings" checked />
+            <span>导入皮肤时，同时采用该皮肤作者的默认显示方案</span>
+          </label>
+          <button type="button" id="btn-apply-pack-bindings" class="btn btn-xs">恢复当前皮肤默认方案</button>
+          <span id="pack-import-toast" class="toast"></span>
+        </div>
+
+        <div id="simple-packs-list" class="packs-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 高级模式（完整灵活性 + 分组减负） ==================== -->
+    <section id="view-advanced" class="mode-view">
+      <div class="card adv-preview-bar">
+        <div class="adv-preview-left">
+          <div class="adv-canvas-pair">
+            <canvas id="canvas-adv-1x" width="16" height="16"></canvas>
+            <canvas id="canvas-adv-4x" width="48" height="48"></canvas>
+          </div>
+          <div>
+            <div id="adv-status-line" class="status-main">--</div>
+            <div id="adv-fps-line" class="subline">--</div>
+          </div>
+        </div>
+        <div class="subline">如需切换或导入皮肤包，可切回顶部“简洁模式”</div>
+      </div>
+
+      <!-- 折叠区 1：精细监控规则 -->
+      <details class="card adv-section" open>
+        <summary class="section-summary">
+          <span>1. 精细监控规则（播放模式 / 动作 / 色调 / 道具）</span>
+          <span class="muted-tag">自由搭配任意指标与无传感器替补项</span>
+        </summary>
+
+        <div class="section-body">
+          <div id="adv-presets-row" class="presets-row"></div>
+
+          <div class="form-row">
+            <label>托盘播放模式
+              <select id="bind-tray-mode">
+                <option value="AUTO_PARALLEL">并行显示（角色动作 + 手持道具）</option>
+                <option value="AUTO_ROTATE">慢速轮播（定时轮流看多组指标）</option>
+                <option value="PRIORITY_ONLY">仅角色动作（不显示道具）</option>
+                <option value="PINNED">固定姿态预览（仅调试用）</option>
+              </select>
+            </label>
+            <label id="wrap-rot-interval" class="hidden">轮播切换间隔
+              <select id="bind-rot-interval">
+                <option value="4">每 4 秒切换</option>
+                <option value="5">每 5 秒切换</option>
+                <option value="6">每 6 秒切换</option>
+              </select>
+            </label>
+            <label id="wrap-pinned-state" class="hidden">固定预览姿态
+              <select id="bind-pinned-state">
+                <option value="calm">平静 (calm)</option>
+                <option value="active">忙碌 (active)</option>
+                <option value="intense">满载 (intense)</option>
+                <option value="hot">高温 (hot)</option>
+                <option value="fan">散热 (fan)</option>
+              </select>
+            </label>
+            <label id="wrap-pinned-prop" class="hidden">固定预览道具
+              <select id="bind-pinned-prop"></select>
+            </label>
+          </div>
+
+          <div class="slots-grid">
+            <div class="sub-panel">
+              <h4>角色动作规则</h4>
+              <div class="form-col">
+                <label>主绑定指标 <select id="body-metric"></select></label>
+                <label>无传感器替补指标 <select id="body-fallback"></select></label>
+                <div class="pair">
+                  <label>忙碌阈值 ≥ <input type="number" id="body-lvl0" step="1" /></label>
+                  <label>满载阈值 ≥ <input type="number" id="body-lvl1" step="1" /></label>
+                </div>
+                <div class="pair">
+                  <label>最低帧率 (fps) <input type="number" id="body-fps0" min="0.5" max="4" step="0.1" /></label>
+                  <label>最高帧率 (fps) <input type="number" id="body-fps1" min="0.5" max="4" step="0.1" /></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="sub-panel">
+              <h4>冷暖色调规则</h4>
+              <div class="form-col">
+                <label class="inline-check"><input type="checkbox" id="mood-enabled" /> 启用冷暖着色</label>
+                <label>主绑定指标 <select id="mood-metric"></select></label>
+                <label>无传感器替补指标 <select id="mood-fallback"></select></label>
+                <div class="pair">
+                  <label>温热阈值 ≥ <input type="number" id="mood-lvl0" step="1" /></label>
+                  <label>高温阈值 ≥ <input type="number" id="mood-lvl1" step="1" /></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="sub-panel">
+              <h4>手持道具规则</h4>
+              <div class="form-col">
+                <label class="inline-check"><input type="checkbox" id="prop-enabled" /> 启用并行道具</label>
+                <label>主绑定指标 <select id="prop-metric"></select></label>
+                <label>无传感器替补指标 <select id="prop-fallback"></select></label>
+                <label>显示道具 <select id="prop-id"></select></label>
+                <label>驱动方式
+                  <select id="prop-driver">
+                    <option value="level">按档位 / 液位显示</option>
+                    <option value="rate">按转速 / 频次播放</option>
+                    <option value="none">静态显示</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <!-- 折叠区 2：异常提醒规则 -->
+      <details class="card adv-section">
+        <summary class="section-summary">
+          <span>2. 异常提醒规则（超阈值抢占与防抖）</span>
+          <span class="muted-tag">连续达标才触发，避免瞬时抖动闪烁</span>
+        </summary>
+        <div class="section-body">
+          <div class="section-toolbar">
+            <span class="subline">优先级数字越小越优先显示</span>
+            <button type="button" id="btn-add-alert" class="btn btn-xs">+ 添加告警规则</button>
+          </div>
+          <div id="alerts-list" class="rule-card-list"></div>
+        </div>
+      </details>
+
+      <!-- 折叠区 3：多指标轮播槽位 -->
+      <details class="card adv-section">
+        <summary class="section-summary">
+          <span>3. 多指标轮播槽位（仅慢速轮播模式生效）</span>
+          <span class="muted-tag">自定义每格轮流展示的主指标与道具</span>
+        </summary>
+        <div class="section-body">
+          <div class="section-toolbar">
+            <span class="subline">建议保留 2–4 个槽位以便慢速轮播</span>
+            <button type="button" id="btn-add-rot-slot" class="btn btn-xs">+ 添加轮播槽位</button>
+          </div>
+          <div id="rot-slots-list" class="rule-card-list"></div>
+        </div>
+      </details>
+
+      <div class="save-bar">
+        <span id="save-toast" class="toast"></span>
+        <button type="button" id="btn-save-bindings" class="btn btn-primary">应用并保存高级配置</button>
+      </div>
+
+      <!-- 折叠区 4：开发者调试工具（默认折叠） -->
+      <details class="card adv-section" id="dev-tools-details">
+        <summary class="section-summary">
+          <span>4. 开发者调试工具（硬件模拟测试台 &amp; 采集诊断）</span>
+          <span class="muted-tag">离线调试滑块、滞回计数与传感器原始信息</span>
+        </summary>
+        <div class="section-body">
+          <div class="section-toolbar">
+            <label class="inline-check">
+              <input type="checkbox" id="sim-enabled" />
+              <span>启用模拟硬件输入（开启后可用下方滑块模拟高负载/断传感器）</span>
+            </label>
+          </div>
+          <div id="hysteresis-badges" class="badges"></div>
+          <div id="sim-controls" class="sim-grid"></div>
+          <div class="diag-wrap">
+            <div class="subline">用户皮肤包目录：<code id="packs-dir-path">--</code></div>
+            <pre id="diag-json">加载中...</pre>
+          </div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+
+</html>

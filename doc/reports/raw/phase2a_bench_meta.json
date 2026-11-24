@@ -1,0 +1,62 @@
+﻿[
+    {
+        "Label":  "T1_tauri_tray_2fps_120s",
+        "DurationSeconds":  120,
+        "ExeBytes":  3770368,
+        "ExeMiB":  3.6,
+        "CsvPath":  "F:\\work\\PersonalProject\\PaceSpirit\\doc\\reports\\p3_T1_tauri_tray_2fps_120s_20261121_171703.csv",
+        "StartModuleCount":  43,
+        "StartGraphicsDlls":  [
+
+                              ],
+        "EndModuleCount":  43,
+        "EndGraphicsDlls":  [
+
+                            ],
+        "BenchInfo":  {
+                          "pack_id":  "spirit_default",
+                          "pack_name":  "PaceSpirit Default (芯灵·默认)",
+                          "pack_path":  "F:\\work\\PersonalProject\\PaceSpirit\\packs\\spirit_default",
+                          "is_fallback":  false,
+                          "fps":  2.0,
+                          "paused":  false,
+                          "state":  "busy",
+                          "prop":  "mem",
+                          "tray_px":  16,
+                          "loaded_raw_frames":  28,
+                          "precomposited_count":  1,
+                          "window_open":  false,
+                          "telemetry_summary":  "initializing"
+                      }
+    },
+    {
+        "Label":  "T2_tauri_webview_reclaim",
+        "DurationSeconds":  60,
+        "ExeBytes":  3770368,
+        "ExeMiB":  3.6,
+        "CsvPath":  "F:\\work\\PersonalProject\\PaceSpirit\\doc\\reports\\p3_T2_tauri_webview_reclaim_20261121_171909.csv",
+        "StartModuleCount":  43,
+        "StartGraphicsDlls":  [
+
+                              ],
+        "EndModuleCount":  65,
+        "EndGraphicsDlls":  [
+                                "EmbeddedBrowserWebView.dll"
+                            ],
+        "BenchInfo":  {
+                          "pack_id":  "spirit_default",
+                          "pack_name":  "PaceSpirit Default (芯灵·默认)",
+                          "pack_path":  "F:\\work\\PersonalProject\\PaceSpirit\\packs\\spirit_default",
+                          "is_fallback":  false,
+                          "fps":  2.0,
+                          "paused":  false,
+                          "state":  "busy",
+                          "prop":  "mem",
+                          "tray_px":  16,
+                          "loaded_raw_frames":  28,
+                          "precomposited_count":  1,
+                          "window_open":  false,
+                          "telemetry_summary":  "initializing"
+                      }
+    }
+]

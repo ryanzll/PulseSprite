@@ -1,0 +1,250 @@
+param(
+    [string]$Version = "0.2.0",
+    [switch]$TestSelfSign,
+    [string]$ReportOut = ""
+)
+
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$DistDir = Join-Path $RepoRoot "dist\windows"
+$ClientZip = Join-Path $DistDir "PaceSpirit-v$Version-win64-portable.zip"
+$StudioZip = Join-Path $DistDir "PaceSpirit-Studio-v$Version-web.zip"
+$SumsFile = Join-Path $DistDir "SHA256SUMS.txt"
+
+$tmpRoot = Join-Path $env:TEMP ("pacespirit_win_verify_" + $PID)
+$tempCertThumbprint = $null
+$proc1 = $null
+$proc3 = $null
+
+try {
+    if (-not (Test-Path $ClientZip)) { throw "Missing client zip: $ClientZip" }
+    if (-not (Test-Path $StudioZip)) { throw "Missing studio zip: $StudioZip" }
+    if (-not (Test-Path $SumsFile)) { throw "Missing SHA256SUMS: $SumsFile" }
+
+    # 0. Verify SHA256SUMS & binary/package decoupling
+    $sumLines = Get-Content $SumsFile
+    $expectedClient = ($sumLines | Where-Object { $_ -match "PaceSpirit-v$Version-win64-portable\.zip$" } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
+    $expectedStudio = ($sumLines | Where-Object { $_ -match "PaceSpirit-Studio-v$Version-web\.zip$" } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
+    $actualClient = (Get-FileHash $ClientZip -Algorithm SHA256).Hash
+    $actualStudio = (Get-FileHash $StudioZip -Algorithm SHA256).Hash
+    if ($actualClient -ne $expectedClient) { throw "Client zip SHA256 mismatch" }
+    if ($actualStudio -ne $expectedStudio) { throw "Studio zip SHA256 mismatch" }
+
+    $clientArchive = [System.IO.Compression.ZipFile]::OpenRead($ClientZip)
+    try {
+        $entryNames = $clientArchive.Entries | ForEach-Object { $_.FullName -replace '\\', '/' }
+        if (-not ($entryNames -contains "PaceSpirit.exe")) { throw "Portable zip missing PaceSpirit.exe" }
+        if (-not ($entryNames -contains "packs/spirit_aqua_star/manifest.json")) { throw "Portable zip missing spirit_aqua_star" }
+        $forbidden = $entryNames | Where-Object { $_ -match '(^|/)studio/' -or $_ -match '\.(ts|tsx)$' -or $_ -match 'vite' }
+        if ($forbidden) { throw "Portable zip must not contain Studio assets: $($forbidden -join ', ')" }
+    } finally {
+        $clientArchive.Dispose()
+    }
+
+    if (Test-Path $tmpRoot) { Remove-Item $tmpRoot -Recurse -Force }
+    $clientDir = Join-Path $tmpRoot "client"
+    $studioDir = Join-Path $tmpRoot "studio"
+    New-Item -ItemType Directory -Force -Path $clientDir | Out-Null
+    New-Item -ItemType Directory -Force -Path $studioDir | Out-Null
+
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($ClientZip, $clientDir)
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($StudioZip, $studioDir)
+
+    $portableExe = Join-Path $clientDir "PaceSpirit.exe"
+    $exeSizeBytes = (Get-Item $portableExe).Length
+    if ($exeSizeBytes -gt 5 * 1024 * 1024) {
+        throw "Portable PaceSpirit.exe exceeds 5 MiB limit: $exeSizeBytes bytes"
+    }
+
+    # Ensure no existing PaceSpirit instance blocks mutex test
+    $preExisting = Get-Process -Name "PaceSpirit" -ErrorAction SilentlyContinue
+    if ($preExisting) {
+        throw "An existing PaceSpirit process is running (PID $($preExisting.Id -join ',')); stop it before running single-instance verification."
+    }
+
+    # 1. Clean portable startup (bundled packs/spirit_aqua_star + working set check)
+    $info1 = Join-Path $tmpRoot "bench1.json"
+    $proc1 = Start-Process -FilePath $portableExe -ArgumentList @("--bench-paused", "--disable-telemetry", "--bench-info-out=$info1") -PassThru
+    $deadline1 = (Get-Date).AddSeconds(10)
+    while (-not (Test-Path $info1) -and (Get-Date) -lt $deadline1) { Start-Sleep -Milliseconds 200 }
+    if (-not (Test-Path $info1)) { throw "Test 1 failed: bench1.json not created" }
+    $json1 = Get-Content $info1 -Raw | ConvertFrom-Json
+    if ($json1.is_fallback -ne $false) { throw "Test 1 failed: is_fallback is true" }
+    if ($json1.pack_id -ne "spirit_aqua_star") { throw "Test 1 failed: expected spirit_aqua_star, got $($json1.pack_id)" }
+    if ($json1.loaded_raw_frames -le 0) { throw "Test 1 failed: loaded_raw_frames <= 0" }
+    Start-Sleep -Milliseconds 500
+    $proc1.Refresh()
+    $wsMb = [Math]::Round($proc1.WorkingSet64 / 1MB, 2)
+    if ($wsMb -ge 25.0) { throw "Test 1 failed: Working Set $wsMb MB >= 25 MB" }
+
+    # 2. Single-instance mutex check while proc1 is alive
+    $info2 = Join-Path $tmpRoot "bench2.json"
+    $proc2 = Start-Process -FilePath $portableExe -ArgumentList @("--bench-paused", "--disable-telemetry", "--bench-info-out=$info2") -PassThru
+    $exitedInTime = $proc2.WaitForExit(4000)
+    if (-not $exitedInTime) {
+        Stop-Process -Id $proc2.Id -Force -ErrorAction SilentlyContinue
+        throw "Test 2 failed: second instance did not exit within 4s"
+    }
+    if ($proc2.ExitCode -ne 0) { throw "Test 2 failed: second instance exit code $($proc2.ExitCode)" }
+    if (Test-Path $info2) { throw "Test 2 failed: second instance wrote bench2.json despite mutex" }
+
+    Stop-Process -Id $proc1.Id -Force
+    $proc1.WaitForExit(3000) | Out-Null
+    $proc1 = $null
+
+    # 3. Studio Lv1 Single-Image Revival .zip -> Portable Client Hot-Load
+    $genScript = Join-Path $tmpRoot "gen_studio_zip.ts"
+    $studioZipOut = Join-Path $tmpRoot "win_e2e_revival.zip"
+    $studioCoreUrl = ([System.Uri](Join-Path $RepoRoot "studio\src\core")).AbsoluteUri
+    $genCode = @"
+import fs from "node:fs";
+import { createRgba, setPixel } from "$studioCoreUrl/builtinProps.ts";
+import { DEFAULT_REVIVAL_OPTIONS, bakePixelSafeTrayStates, preprocessSingleImage } from "$studioCoreUrl/singleImageRevival.ts";
+import { getPresetById } from "$studioCoreUrl/types.ts";
+import { buildPackV2Zip } from "$studioCoreUrl/zipExporter.ts";
+
+const outPath = process.argv[2];
+const img = createRgba(128, 128);
+for (let y = 0; y < 128; y++) {
+  for (let x = 0; x < 128; x++) setPixel(img, x, y, [242, 246, 252, 255]);
+}
+for (let y = 20; y <= 112; y++) {
+  for (let x = 24; x <= 104; x++) {
+    const dx = (x - 64) / 40;
+    const dy = (y - 66) / 46;
+    if (dx * dx + dy * dy <= 1.0) {
+      setPixel(img, x, y, dx * dx + dy * dy >= 0.78 ? [18, 22, 38, 255] : [48, 218, 208, 255]);
+    }
+  }
+}
+const rev = preprocessSingleImage(img, DEFAULT_REVIVAL_OPTIONS);
+const baked = bakePixelSafeTrayStates(rev.base16);
+const built = buildPackV2Zip(
+  { id: "win_e2e_revival", name: "Win E2E Revival", author: "Verify Script", macosTemplate: false },
+  baked,
+  getPresetById("daily_balanced")
+);
+fs.writeFileSync(outPath, built.zipBytes);
+"@
+    Set-Content -Path $genScript -Value $genCode -Encoding UTF8
+    & node $genScript $studioZipOut
+    if ($LASTEXITCODE -ne 0) { throw "Test 3 failed: Studio zip generation error" }
+
+    $info3 = Join-Path $tmpRoot "bench3.json"
+    $proc3 = Start-Process -FilePath $portableExe -ArgumentList @("--pack-dir=$studioZipOut", "--bench-paused", "--disable-telemetry", "--bench-info-out=$info3") -PassThru
+    $deadline3 = (Get-Date).AddSeconds(10)
+    while (-not (Test-Path $info3) -and (Get-Date) -lt $deadline3) { Start-Sleep -Milliseconds 200 }
+    if (-not (Test-Path $info3)) { throw "Test 3 failed: bench3.json not created" }
+    Stop-Process -Id $proc3.Id -Force
+    $proc3.WaitForExit(3000) | Out-Null
+    $proc3 = $null
+
+    $json3 = Get-Content $info3 -Raw | ConvertFrom-Json
+    if ($json3.is_fallback -ne $false) { throw "Test 3 failed: Studio zip fell back to embedded" }
+    if ($json3.pack_id -ne "win_e2e_revival") { throw "Test 3 failed: pack_id=$($json3.pack_id)" }
+    if ($json3.loaded_raw_frames -ne 14) { throw "Test 3 failed: expected 14 frames, got $($json3.loaded_raw_frames)" }
+
+    # 4. Unprivileged Telemetry Probe
+    $probeExe = Join-Path $RepoRoot "target\release\telemetry_probe.exe"
+    $probeJsonPath = Join-Path $tmpRoot "telemetry_probe.json"
+    & $probeExe --samples 2 --interval-ms 500 --json-out $probeJsonPath | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Test 4 failed: telemetry_probe exited $LASTEXITCODE" }
+    if (-not (Test-Path $probeJsonPath)) { throw "Test 4 failed: telemetry_probe JSON not written" }
+    $probeJson = Get-Content $probeJsonPath -Raw | ConvertFrom-Json
+    if ($probeJson.capabilities.elevated -ne $false) { throw "Test 4 failed: expected elevated=false" }
+    $expectedKeys = @("cpu.usage", "gpu.usage", "mem.usage", "disk.usage", "net.speed", "temp.cpu", "temp.gpu", "fan.rpm", "battery.level")
+    foreach ($k in $expectedKeys) {
+        if (-not ($probeJson.metrics.PSObject.Properties.Name -contains $k)) {
+            throw "Test 4 failed: missing metric $k"
+        }
+    }
+
+    # 5. Authenticode Self-Signed Pipeline Test (optional, on temporary copy)
+    $signResult = "skipped"
+    if ($TestSelfSign) {
+        $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } |
+            Select-Object -First 1 -ExpandProperty FullName
+        if (-not $signtool) { throw "Test 5 failed: x64 signtool.exe not found" }
+        $signCopy = Join-Path $tmpRoot "PaceSpirit_sign_check.exe"
+        Copy-Item $portableExe $signCopy
+        $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=PaceSpirit Dev Test" -CertStoreLocation "Cert:\CurrentUser\My"
+        $tempCertThumbprint = $cert.Thumbprint
+        & $signtool sign /sha1 $tempCertThumbprint /fd SHA256 /d "PaceSpirit Dev Test" $signCopy | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Test 5 failed: signtool sign failed" }
+        $sigInfo = Get-AuthenticodeSignature -FilePath $signCopy
+        if (-not $sigInfo.SignerCertificate -or $sigInfo.SignerCertificate.Thumbprint -ne $tempCertThumbprint) {
+            throw "Test 5 failed: SignerCertificate mismatch"
+        }
+        if ($sigInfo.Status -eq "HashMismatch") {
+            throw "Test 5 failed: HashMismatch"
+        }
+        $signResult = "passed ($($sigInfo.Status), thumbprint=$($tempCertThumbprint.Substring(0,8))...)"
+    }
+
+    # 6. Studio Offline Web Package Check
+    $studioHtml = Join-Path $studioDir "index.html"
+    $studioPs1 = Join-Path $studioDir "start_studio.ps1"
+    $studioBat = Join-Path $studioDir "Open_PaceSpirit_Studio.bat"
+    $studioReadme = Join-Path $studioDir "README_STUDIO.txt"
+    $studioJs = Get-ChildItem (Join-Path $studioDir "assets") -Filter "*.js" -ErrorAction SilentlyContinue
+    $studioCss = Get-ChildItem (Join-Path $studioDir "assets") -Filter "*.css" -ErrorAction SilentlyContinue
+    if (-not (Test-Path $studioHtml) -or -not (Test-Path $studioPs1) -or -not (Test-Path $studioBat) -or -not (Test-Path $studioReadme) -or -not $studioJs -or -not $studioCss) {
+        throw "Test 6 failed: incomplete Studio web zip contents"
+    }
+    $parseErrors = $null
+    $tokens = $null
+    [System.Management.Automation.Language.Parser]::ParseFile($studioPs1, [ref]$tokens, [ref]$parseErrors) | Out-Null
+    if ($parseErrors.Count -gt 0) {
+        throw "Test 6 failed: start_studio.ps1 syntax error: $($parseErrors[0].Message)"
+    }
+
+    $report = [ordered]@{
+        verified_at = (Get-Date).ToString("o")
+        version = $Version
+        exe_bytes = $exeSizeBytes
+        client_zip_bytes = (Get-Item $ClientZip).Length
+        client_zip_sha256 = $actualClient
+        studio_zip_bytes = (Get-Item $StudioZip).Length
+        studio_zip_sha256 = $actualStudio
+        test1_clean_portable = @{
+            pack_id = $json1.pack_id
+            is_fallback = $json1.is_fallback
+            loaded_raw_frames = $json1.loaded_raw_frames
+            tray_px = $json1.tray_px
+            working_set_mb = $wsMb
+        }
+        test2_single_instance_mutex = "passed (2nd exited code 0, no bench2.json)"
+        test3_studio_zip_hotload = @{
+            pack_id = $json3.pack_id
+            is_fallback = $json3.is_fallback
+            loaded_raw_frames = $json3.loaded_raw_frames
+            tray_px = $json3.tray_px
+        }
+        test4_telemetry_probe = @{
+            elevated = $probeJson.capabilities.elevated
+            metric_count = ($probeJson.metrics.PSObject.Properties | Measure-Object).Count
+        }
+        test5_authenticode_pipeline = $signResult
+        test6_studio_offline_bundle = "passed (index.html + assets + valid start_studio.ps1)"
+    }
+
+    $jsonReport = $report | ConvertTo-Json -Depth 5
+    if ($ReportOut) {
+        $parent = Split-Path -Parent $ReportOut
+        if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+        Set-Content -Path $ReportOut -Value $jsonReport -Encoding UTF8
+    }
+    Write-Host $jsonReport
+} finally {
+    if ($proc1 -and -not $proc1.HasExited) { Stop-Process -Id $proc1.Id -Force -ErrorAction SilentlyContinue }
+    if ($proc3 -and -not $proc3.HasExited) { Stop-Process -Id $proc3.Id -Force -ErrorAction SilentlyContinue }
+    if ($tempCertThumbprint) {
+        Get-Item "Cert:\CurrentUser\My\$tempCertThumbprint" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path $tmpRoot) {
+        Remove-Item $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}

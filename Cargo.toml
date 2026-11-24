@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pacespirit-telemetry",
+    "crates/pacespirit-core",
+    "app/src-tauri",
+]
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

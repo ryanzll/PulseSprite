@@ -1,0 +1,871 @@
+{
+  "schema_version": 2,
+  "id": "spirit_aqua_star",
+  "name": "PaceSpirit Aqua Star (星核水境)",
+  "author": "PaceSpirit Official",
+  "capabilities": {
+    "has_tray": true,
+    "has_pet": true
+  },
+  "tray": {
+    "sizes": [
+      16,
+      24,
+      32
+    ],
+    "macos_template": false,
+    "states": {
+      "calm": {
+        "frames": [
+          {
+            "file": "calm_01.png",
+            "ms": 1600
+          },
+          {
+            "file": "calm_02.png",
+            "ms": 200
+          }
+        ]
+      },
+      "active": {
+        "frames": [
+          {
+            "file": "active_01.png",
+            "ms": 450
+          },
+          {
+            "file": "active_02.png",
+            "ms": 450
+          },
+          {
+            "file": "active_03.png",
+            "ms": 450
+          },
+          {
+            "file": "active_04.png",
+            "ms": 450
+          }
+        ]
+      },
+      "intense": {
+        "frames": [
+          {
+            "file": "intense_01.png",
+            "ms": 250
+          },
+          {
+            "file": "intense_02.png",
+            "ms": 250
+          },
+          {
+            "file": "intense_03.png",
+            "ms": 250
+          },
+          {
+            "file": "intense_04.png",
+            "ms": 250
+          }
+        ]
+      },
+      "hot": {
+        "frames": [
+          {
+            "file": "hot_01.png",
+            "ms": 350
+          },
+          {
+            "file": "hot_02.png",
+            "ms": 350
+          }
+        ]
+      },
+      "fan": {
+        "frames": [
+          {
+            "file": "fan_01.png",
+            "ms": 300
+          },
+          {
+            "file": "fan_02.png",
+            "ms": 300
+          }
+        ]
+      }
+    },
+    "props": {
+      "none": {
+        "source": "builtin:none",
+        "driver": "none"
+      },
+      "mem_bar": {
+        "source": "builtin:mem_bar",
+        "driver": "level"
+      },
+      "windmill": {
+        "source": "builtin:windmill",
+        "driver": "rate"
+      },
+      "thermometer": {
+        "source": "builtin:thermometer",
+        "driver": "level"
+      },
+      "battery": {
+        "source": "builtin:battery",
+        "driver": "level"
+      },
+      "bolt": {
+        "source": "builtin:bolt",
+        "driver": "rate"
+      },
+      "disk": {
+        "source": "builtin:disk",
+        "driver": "rate"
+      },
+      "alert": {
+        "source": "builtin:alert",
+        "driver": "level"
+      }
+    }
+  },
+  "scene": {
+    "width": 64,
+    "height": 64,
+    "layers": [
+      {
+        "id": "waterline",
+        "name": "全宽内存水位线",
+        "enabled": true,
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "z_index": 0,
+        "opacity": 1,
+        "frames": [
+          {
+            "file": "frame_01.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_02.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_03.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_04.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_05.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_06.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_07.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_08.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_09.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_10.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_11.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_12.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_13.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_14.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_15.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_16.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_17.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_18.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_19.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_20.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_21.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_22.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_23.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_24.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_25.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_26.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_27.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_28.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_29.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_30.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_31.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_32.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_33.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_34.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_35.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_36.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_37.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_38.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_39.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_40.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_41.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_42.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_43.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_44.png",
+            "ms": 160
+          }
+        ],
+        "metric": "mem.usage",
+        "fallback": null,
+        "playback": "stage_anim",
+        "speed_range": [
+          0.6,
+          3
+        ],
+        "level_range": [
+          0,
+          100
+        ],
+        "visible_gte": null,
+        "visible_lte": null,
+        "only_when_composite": false,
+        "tint_metric": null,
+        "tint_palette": "none",
+        "tint_range": [
+          45,
+          85
+        ],
+        "tint_stops": [],
+        "stages": [
+          {
+            "name": "空槽微澜 (0%)",
+            "min_value": 0,
+            "frame_start": 0,
+            "frame_count": 4,
+            "fps": 5
+          },
+          {
+            "name": "水位 10%",
+            "min_value": 10,
+            "frame_start": 4,
+            "frame_count": 4,
+            "fps": 5
+          },
+          {
+            "name": "水位 20%",
+            "min_value": 20,
+            "frame_start": 8,
+            "frame_count": 4,
+            "fps": 5
+          },
+          {
+            "name": "水位 30%",
+            "min_value": 30,
+            "frame_start": 12,
+            "frame_count": 4,
+            "fps": 5
+          },
+          {
+            "name": "水位 40%",
+            "min_value": 40,
+            "frame_start": 16,
+            "frame_count": 4,
+            "fps": 5
+          },
+          {
+            "name": "水位 50%",
+            "min_value": 50,
+            "frame_start": 20,
+            "frame_count": 4,
+            "fps": 5
+          },
+          {
+            "name": "水位 60%",
+            "min_value": 60,
+            "frame_start": 24,
+            "frame_count": 4,
+            "fps": 5
+          },
+          {
+            "name": "水位 70%",
+            "min_value": 70,
+            "frame_start": 28,
+            "frame_count": 4,
+            "fps": 5
+          },
+          {
+            "name": "水位 80%",
+            "min_value": 80,
+            "frame_start": 32,
+            "frame_count": 4,
+            "fps": 7
+          },
+          {
+            "name": "水位 90%",
+            "min_value": 90,
+            "frame_start": 36,
+            "frame_count": 4,
+            "fps": 7
+          },
+          {
+            "name": "水位 96%",
+            "min_value": 96,
+            "frame_start": 40,
+            "frame_count": 4,
+            "fps": 7
+          }
+        ],
+        "opacity_metric": null,
+        "opacity_metric_range": [
+          0,
+          100
+        ],
+        "opacity_output_range": [
+          0.2,
+          1
+        ]
+      },
+      {
+        "id": "hero_star",
+        "name": "旋转星核小灵 (CPU+温度)",
+        "enabled": true,
+        "x": 9,
+        "y": 9,
+        "scale": 1,
+        "z_index": 1,
+        "opacity": 1,
+        "frames": [
+          {
+            "file": "frame_01.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_02.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_03.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_04.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_05.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_06.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_07.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_08.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_09.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_10.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_11.png",
+            "ms": 160
+          },
+          {
+            "file": "frame_12.png",
+            "ms": 160
+          }
+        ],
+        "metric": "cpu.usage",
+        "fallback": "mem.usage",
+        "playback": "speed",
+        "speed_range": [
+          0.45,
+          3.8
+        ],
+        "level_range": [
+          0,
+          100
+        ],
+        "visible_gte": null,
+        "visible_lte": null,
+        "only_when_composite": false,
+        "tint_metric": "temp.cpu",
+        "tint_palette": "custom",
+        "tint_range": [
+          45,
+          85
+        ],
+        "tint_stops": [
+          {
+            "value": 40,
+            "color": "#36e0d6",
+            "strength": 0
+          },
+          {
+            "value": 56,
+            "color": "#ffe448",
+            "strength": 0.56
+          },
+          {
+            "value": 70,
+            "color": "#ff8624",
+            "strength": 0.76
+          },
+          {
+            "value": 85,
+            "color": "#ff2a38",
+            "strength": 0.88
+          }
+        ],
+        "stages": [],
+        "opacity_metric": null,
+        "opacity_metric_range": [
+          0,
+          100
+        ],
+        "opacity_output_range": [
+          0.2,
+          1
+        ]
+      },
+      {
+        "id": "prop_pinwheel",
+        "name": "四叶散热风车 (风扇)",
+        "enabled": true,
+        "x": 40,
+        "y": 39,
+        "scale": 1,
+        "z_index": 2,
+        "opacity": 1,
+        "frames": [
+          {
+            "file": "frame_01.png",
+            "ms": 150
+          },
+          {
+            "file": "frame_02.png",
+            "ms": 150
+          },
+          {
+            "file": "frame_03.png",
+            "ms": 150
+          },
+          {
+            "file": "frame_04.png",
+            "ms": 150
+          },
+          {
+            "file": "frame_05.png",
+            "ms": 150
+          },
+          {
+            "file": "frame_06.png",
+            "ms": 150
+          },
+          {
+            "file": "frame_07.png",
+            "ms": 150
+          },
+          {
+            "file": "frame_08.png",
+            "ms": 150
+          }
+        ],
+        "metric": "fan.rpm",
+        "fallback": "temp.cpu",
+        "playback": "speed",
+        "speed_range": [
+          0.45,
+          4.2
+        ],
+        "level_range": [
+          0,
+          4000
+        ],
+        "visible_gte": null,
+        "visible_lte": null,
+        "only_when_composite": false,
+        "tint_metric": null,
+        "tint_palette": "none",
+        "tint_range": [
+          45,
+          85
+        ],
+        "tint_stops": [],
+        "stages": [],
+        "opacity_metric": null,
+        "opacity_metric_range": [
+          0,
+          100
+        ],
+        "opacity_output_range": [
+          0.2,
+          1
+        ]
+      },
+      {
+        "id": "glass_frame",
+        "name": "水晶玻璃水箱外壳",
+        "enabled": true,
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "z_index": 3,
+        "opacity": 1,
+        "frames": [
+          {
+            "file": "frame_01.png",
+            "ms": 1000
+          }
+        ],
+        "metric": null,
+        "fallback": null,
+        "playback": "loop",
+        "speed_range": [
+          0.6,
+          3
+        ],
+        "level_range": [
+          0,
+          100
+        ],
+        "visible_gte": null,
+        "visible_lte": null,
+        "only_when_composite": false,
+        "tint_metric": null,
+        "tint_palette": "none",
+        "tint_range": [
+          45,
+          85
+        ],
+        "tint_stops": [],
+        "stages": [],
+        "opacity_metric": null,
+        "opacity_metric_range": [
+          0,
+          100
+        ],
+        "opacity_output_range": [
+          0.2,
+          1
+        ]
+      }
+    ],
+    "composite_rules": [
+      {
+        "id": "comp_high_heat",
+        "name": "高载高温警戒",
+        "enabled": true,
+        "match_mode": "all",
+        "conditions": [
+          {
+            "metric": "cpu.usage",
+            "op": "gte",
+            "value": 85
+          },
+          {
+            "metric": "temp.cpu",
+            "op": "gte",
+            "value": 80
+          }
+        ],
+        "show_layers": [],
+        "hide_layers": [],
+        "override_tint": null,
+        "trigger_alert_halo": true
+      }
+    ]
+  },
+  "default_bindings": {
+    "id": "daily_balanced",
+    "name": "日常综合",
+    "tray_mode": "AUTO_PARALLEL",
+    "rotation_interval_sec": 5,
+    "pinned_state": "calm",
+    "pinned_prop": "builtin:mem_bar",
+    "tray_bindings": {
+      "body_anim": {
+        "metric": "cpu.usage",
+        "fallback": "mem.usage",
+        "driver": "rate",
+        "levels": [
+          30,
+          70
+        ],
+        "fps_range": [
+          0.5,
+          4
+        ]
+      },
+      "mood_tint": {
+        "enabled": true,
+        "metric": "temp.cpu",
+        "fallback": "cpu.usage",
+        "levels": [
+          65,
+          80
+        ]
+      },
+      "held_prop": {
+        "enabled": true,
+        "metric": "mem.usage",
+        "fallback": null,
+        "prop": "builtin:mem_bar",
+        "driver": "level",
+        "levels": [
+          50,
+          80,
+          92
+        ]
+      }
+    },
+    "alerts": [
+      {
+        "id": "hot_alert",
+        "enabled": true,
+        "metric": "temp.cpu",
+        "fallback": null,
+        "gte": 80,
+        "enter": 2,
+        "exit": 5,
+        "anim": "hot",
+        "prop": "builtin:thermometer",
+        "priority": 1
+      },
+      {
+        "id": "fan_alert",
+        "enabled": true,
+        "metric": "fan.rpm",
+        "fallback": null,
+        "gte": 3000,
+        "enter": 2,
+        "exit": 5,
+        "anim": "fan",
+        "prop": "builtin:windmill",
+        "priority": 2
+      },
+      {
+        "id": "cpu_alert",
+        "enabled": true,
+        "metric": "cpu.usage",
+        "fallback": null,
+        "gte": 85,
+        "enter": 2,
+        "exit": 5,
+        "anim": "intense",
+        "prop": "builtin:bolt",
+        "priority": 3
+      },
+      {
+        "id": "mem_alert",
+        "enabled": true,
+        "metric": "mem.usage",
+        "fallback": null,
+        "gte": 92,
+        "enter": 2,
+        "exit": 5,
+        "anim": "intense",
+        "prop": "builtin:mem_bar",
+        "priority": 4
+      }
+    ],
+    "tray_rotation_slots": [
+      {
+        "label": "CPU + 内存",
+        "body_anim": {
+          "metric": "cpu.usage",
+          "fallback": null,
+          "driver": "rate",
+          "levels": [
+            30,
+            70
+          ],
+          "fps_range": [
+            0.5,
+            4
+          ]
+        },
+        "held_prop": {
+          "enabled": true,
+          "metric": "mem.usage",
+          "fallback": null,
+          "prop": "builtin:mem_bar",
+          "driver": "level",
+          "levels": [
+            50,
+            80,
+            92
+          ]
+        }
+      },
+      {
+        "label": "GPU + 温度",
+        "body_anim": {
+          "metric": "gpu.usage",
+          "fallback": "cpu.usage",
+          "driver": "rate",
+          "levels": [
+            30,
+            75
+          ],
+          "fps_range": [
+            0.5,
+            4
+          ]
+        },
+        "held_prop": {
+          "enabled": true,
+          "metric": "temp.cpu",
+          "fallback": "disk.usage",
+          "prop": "builtin:thermometer",
+          "driver": "level",
+          "levels": [
+            55,
+            70,
+            80
+          ]
+        }
+      },
+      {
+        "label": "磁盘 + 网络",
+        "body_anim": {
+          "metric": "disk.usage",
+          "fallback": "cpu.usage",
+          "driver": "rate",
+          "levels": [
+            25,
+            70
+          ],
+          "fps_range": [
+            0.5,
+            4
+          ]
+        },
+        "held_prop": {
+          "enabled": true,
+          "metric": "net.speed",
+          "fallback": "mem.usage",
+          "prop": "builtin:bolt",
+          "driver": "rate",
+          "levels": [
+            5,
+            30,
+            80
+          ]
+        }
+      }
+    ]
+  }
+}

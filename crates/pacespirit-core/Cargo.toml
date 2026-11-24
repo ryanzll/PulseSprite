@@ -1,0 +1,13 @@
+[package]
+name = "pacespirit-core"
+version = "0.2.0"
+edition = "2021"
+description = "PaceSpirit v2 pack manifest loader, lazy compositor, built-in P7 props, and free metric-to-slot binding engine."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+png = "0.17"
+flate2 = "1"
+crc32fast = "1"
+pacespirit-telemetry = { path = "../pacespirit-telemetry" }

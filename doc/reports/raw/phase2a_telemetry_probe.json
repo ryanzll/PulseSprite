@@ -1,0 +1,166 @@
+{
+  "schema_version": 2,
+  "timestamp": 1795251512,
+  "platform": "windows",
+  "cpu_usage": 7.199297629499561,
+  "gpu_usage": 7.200197824035122,
+  "memory_used_mb": 13096.4453125,
+  "memory_total_mb": 15748.953125,
+  "memory_percent": 83.15756106804719,
+  "disk_usage": 2.5717364301225105,
+  "disk_read_mbps": 8.681539123156186,
+  "disk_write_mbps": 0.4971292764057531,
+  "net_rx_kbps": 428.2489421930618,
+  "net_tx_kbps": 39.09025766503794,
+  "net_total_mbps": 0.46733919985809974,
+  "battery_percent": null,
+  "battery_charging": null,
+  "temperatures": [
+    {
+      "label": "ThermalZone (\\_TZ.TZ00)",
+      "value_c": 27.850000000000023,
+      "available": true,
+      "source": "PDH Thermal Zone (High Precision)"
+    }
+  ],
+  "fans": [],
+  "metrics": {
+    "battery.level": {
+      "value": 0.0,
+      "ratio": 0.0,
+      "unit": "%",
+      "available": false,
+      "source": "unavailable"
+    },
+    "cpu.usage": {
+      "value": 7.199297629499561,
+      "ratio": 0.07199297629499561,
+      "unit": "%",
+      "available": true,
+      "source": "GetSystemTimes"
+    },
+    "disk.usage": {
+      "value": 2.5717364301225105,
+      "ratio": 0.025717364301225107,
+      "unit": "%",
+      "available": true,
+      "source": "PDH PhysicalDisk"
+    },
+    "fan.rpm": {
+      "value": 0.0,
+      "ratio": 0.0,
+      "unit": "rpm",
+      "available": false,
+      "source": "unavailable"
+    },
+    "gpu.usage": {
+      "value": 7.200197824035122,
+      "ratio": 0.07200197824035122,
+      "unit": "%",
+      "available": true,
+      "source": "PDH GPU Engine (3D)"
+    },
+    "mem.usage": {
+      "value": 83.15756106804719,
+      "ratio": 0.8315756106804719,
+      "unit": "%",
+      "available": true,
+      "source": "GlobalMemoryStatusEx"
+    },
+    "net.speed": {
+      "value": 0.46733919985809974,
+      "ratio": 0.004673391998580997,
+      "unit": "Mbps",
+      "available": true,
+      "source": "GetIfTable2"
+    },
+    "temp.cpu": {
+      "value": 27.850000000000023,
+      "ratio": 0.0,
+      "unit": "°C",
+      "available": true,
+      "source": "PDH Thermal Zone (\\_TZ.TZ00)"
+    },
+    "temp.gpu": {
+      "value": 0.0,
+      "ratio": 0.0,
+      "unit": "°C",
+      "available": false,
+      "source": "unavailable"
+    }
+  },
+  "capabilities": {
+    "cpu": true,
+    "gpu": true,
+    "memory": true,
+    "disk": true,
+    "network": true,
+    "battery": false,
+    "temp_cpu": true,
+    "temp_gpu": false,
+    "fan": false,
+    "elevated": false
+  },
+  "diagnostics": [
+    {
+      "sensor": "fan.rpm",
+      "backend": "WMI root\\CIMV2 Win32_Fan",
+      "available": false,
+      "detail": "returned 0 row(s)"
+    },
+    {
+      "sensor": "temp.cpu",
+      "backend": "WMI root\\CIMV2 Win32_TemperatureProbe",
+      "available": false,
+      "detail": "returned 0 row(s)"
+    },
+    {
+      "sensor": "temp.gpu",
+      "backend": "NVML (nvml.dll)",
+      "available": false,
+      "detail": "LoadLibraryW(nvml.dll) unavailable: 0x8007007E"
+    },
+    {
+      "sensor": "temp.gpu",
+      "backend": "Intel IGCL (ControlLib.dll)",
+      "available": false,
+      "detail": "loaded ok; primary export present=true; requires typed IGCL C-ABI struct probe (deferred to optional vendor helper)"
+    },
+    {
+      "sensor": "temp.gpu",
+      "backend": "AMD ADL (atiadlxx.dll)",
+      "available": false,
+      "detail": "not present (0x8007007E); loaded=false"
+    },
+    {
+      "sensor": "temp.cpu",
+      "backend": "WMI root\\WMI MSAcpi_ThermalZoneTemperature",
+      "available": false,
+      "detail": "query returned 0 rows"
+    },
+    {
+      "sensor": "battery.level",
+      "backend": "GetSystemPowerStatus",
+      "available": false,
+      "detail": "no system battery (BatteryFlag=128, BatteryLifePercent=255)"
+    },
+    {
+      "sensor": "net.speed",
+      "backend": "GetIfTable2 (HardwareInterface)",
+      "available": true,
+      "detail": "1 active hardware interface(s)"
+    },
+    {
+      "sensor": "gpu.usage",
+      "backend": "PDH \\GPU Engine(*)\\Utilization Percentage",
+      "available": true,
+      "detail": "489 counter item(s), 7 engine group(s), max=3D (7.20%)"
+    },
+    {
+      "sensor": "temp.cpu",
+      "backend": "PDH Thermal Zone Information",
+      "available": true,
+      "detail": "\\_TZ.TZ00=27.9C (raw=3010.0)"
+    }
+  ]
+}

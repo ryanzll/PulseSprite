@@ -4,6 +4,7 @@
 > **产品名称**：中文统一 **芯灵**，英文统一 **PaceSpirit**（禁止带空格或变体）  
 > **目标平台**：Windows 10/11、macOS（不做 Linux）  
 > **前置基线文档**：[design.md](./design.md)、[implementation_plan.md](./implementation_plan.md)、[phase1_summary.md](./phase1_summary.md)、[release_memory_benchmark.md](./reports/release_memory_benchmark.md)  
+> **当前工程进度与实测交付**：[phase2_progress.md](./phase2_progress.md)、[phase2a_gate_report.md](./reports/phase2a_gate_report.md)  
 > **状态标注约定**：文中严格区分 **`[已验证]`**（已在本机 Windows 11 实测确认）、**`[未验证]`**（已设计但尚待实测/人工桌面确认）、**`[估算/待实测]`**（基于行业经验或官方机制推导，进入正式开发前须由 PoC 门禁实测验证）。
 
 ---
@@ -262,13 +263,13 @@ flowchart LR
 
 ### 总览路线表
 
-| 阶段 | 核心目标 | 关键产出 | 验收门禁（Done 定义） |
-| :--- | :--- | :--- | :--- |
-| **Phase 2A** | 底层止险与技术栈拍板 | Rust 采集库 + Tauri/Rust 托盘内存 PoC | 无提权采集边界明确；常驻 `WS < 25 MB`、GDI 零泄漏 |
-| **Phase 2B** | 自由绑定引擎与角色包 v2 运行时 | `Pack v2` 解析 + `Metric→Slot` 绑定 + 真实采集上托盘 | 任一指标可绑定任意槽位，`fallback` 与滞回防抖实测通过 |
-| **Phase 2C** | 按需桌面悬浮角色原型 | 透明置顶鼠标穿透窗 + A+B 渲染 + Hover 毛玻璃 HUD | 关窗释放 WebView 内存；4 层正交多状态同时可读 |
-| **Phase 2D** | 独立 PaceSpirit Studio MVP | Web 版创作工具 + 单图复活 + 整像素烘焙 + 1:1 预览 | 拖入 1 张图 1 分钟导出角色包，本体直接热加载清晰播放 |
-| **Phase 2E** | macOS 适配、签名分发与合规收尾 | macOS Template 托盘 + Apple Silicon 采集 + 双端签名 | Win Smart App Control / macOS 公证通过，商标域名查清 |
+| 阶段 | 当前状态 | 核心目标 | 关键产出 | 验收门禁（Done 定义） |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phase 2A** | **`[已完成 ✅]`** | 底层止险与技术栈拍板 | Rust 采集库 + Tauri/Rust 托盘内存 PoC | 无提权采集边界明确；常驻 `WS < 25 MB`、GDI 零泄漏 |
+| **Phase 2B** | **`[已完成 ✅]`** | 自由绑定引擎与角色包 v2 运行时 | `Pack v2` 解析 + `Metric→Slot` 绑定 + 真实采集上托盘 | 任一指标可绑定任意槽位，`fallback` 与滞回防抖实测通过 |
+| **Phase 2C** | **`[Windows 原生已实现 ✅ / macOS 预留壳]`** | 超轻量角落悬浮角色 + 同屏多状态 | 共享纯 Rust RGBA 渲染 + Win32 原生分层窗壳（零 WebView2） | `WS < 25 MB`、GDI 零泄漏；姿态+道具+4 项实时读数同屏清晰可读 |
+| **Phase 2D** | **`[已完成 ✅]`** | 独立 PaceSpirit Studio MVP | Web 版创作工具 + 单图复活 + 整像素烘焙 + 1:1 预览 | 拖入 1 张图 1 分钟导出角色包，本体直接热加载清晰播放 |
+| **Phase 2E** | **`[Windows 闭环 ✅ / macOS 暂缓]`** | 平台适配、签名分发与合规收尾 | Windows 便携双包 + 签名流水线 + 品牌初查；macOS 暂缓 | Windows 全链路验收集成通过；生产签名与 macOS 待续 |
 
 ---
 
@@ -323,3 +324,19 @@ flowchart LR
 | **复杂照片走“单图复活”后在 `16px` 托盘不可读** | 写实照片缩成 16px 变成色块 | Studio 强制提供 `1:1` 任务栏实景对比预览，支持一键切“圆形/圆角徽章裁切 + 1px 外描边”，并在导出前提示清晰度 |
 | **Windows Smart App Control 拦截未签名安装包** | 用户下载后无法运行 | 2E 分发阶段必须纳入 Authenticode 代码签名流程（测试阶段记录放行说明） |
 | **现有 Godot 第一阶段工程资产复用** | 避免前期 PoC 白费 | `packs/spirit_default`、`packs/spirit_alt`、`TelemetrySchema` 字段契约、P7 视觉尺寸规范、P8 滞回与双时钟规则**100% 沿用至 v2** |
+
+---
+
+## 九、 已落地演进补充：多图层透明动画场景协议（`scene`）
+
+为响应用户“像游戏地图编辑器一样自由叠加透明动画帧（角色、出汗、火焰、道具或多只并排小灵），同时客户端保持简洁、仅可修改颜色与状态基础绑定”的需求，在既有 v2 方案基础上已完成跨 Rust 运行时与 Web Studio 的统一 `scene` 协议扩展：
+
+1. **统一场景协议（[scene.rs](../crates/pacespirit-core/src/scene.rs) ↔ [sceneTypes.ts](../studio/src/core/sceneTypes.ts)）**：
+   - `Pack Manifest v2` 新增可选 `scene: SceneDef` 字段（`width × height`、`layers[]`、`composite_rules[]`），图层帧存放在 `scene/layers/<layer_id>/*.png`；完全向后兼容既有无 `scene` 角色包；
+   - 每个图层独立支持坐标 `(x, y)`、`scale`、`z_index`、`opacity`、无绑定纯背景/前景静态与循环播放、硬件驱动（`loop` / `speed` / `level_frame` / 按阈值切换多套循环动画的 `stage_anim` + `stages[].fps`）、条件显隐（`visible_gte` / `visible_lte` / `only_when_composite`）、保深色外描边调色板着色（`TintPalette`：`none` / `thermal` / `cool_blue` / `neon_purple` / `alert_red` / `eco_green`）及随指标渐变的动态透明度（`opacity_metric`）；
+   - 全局 `composite_rules[]` 支持 `all` / `any` 多条件组合逻辑，自动按指标动态显隐图层、覆盖全局色彩或触发告警光晕。
+2. **Rust 客户端运行时与职责边界（[lib.rs](../app/src-tauri/src/lib.rs)、[tray.rs](../app/src-tauri/src/tray.rs)、[config.rs](../app/src-tauri/src/config.rs)、[app/ui/](../app/ui/index.html)）**：
+   - 悬浮小灵独立 ~`8 fps` 驱动 `SceneRuntime` 并按任意矩形画布尺寸通过 `UpdateLayeredWindow` 渲染；系统托盘保持 P7 规范与 `<= 4.0 fps` 硬上限互不干扰；
+   - 客户端设置面板严守**“仅基本状态/颜色绑定设置，不做动画/帧/坐标编辑”**：经典皮肤提供“颜色变化跟随”开关，多图层场景提供按包保存的 `ScenePackOverride`（图层开关、绑定指标、显示阈值、染色指标/色板及综合规则开关，IPC 命令 `save_scene_override` / `reset_scene_override`）。
+3. **Web Studio 场景编辑器（[sceneEditor.ts](../studio/src/sceneEditor.ts)、[sceneCompositor.ts](../studio/src/core/sceneCompositor.ts)）**：
+   - 默认进入精简双栏「场景创作」工作台并打开新建入口弹窗：支持以任意宽高空白透明画布重头搭建，或从 `natural_expression`（`64×64`）、`three_spirits`（`160×64`）、`desk_dashboard`（`96×64`）起步；右侧固定顺序整合图层名、驱动/试玩、原位动画帧区（分档支持独立 `FPS`、单行摘要手风琴与一键复制且新档默认留空）、按需展开的颜色/透明度效果；点击“+ 添加图层”弹窗区隔自定义上传（支持 PNG 序列 / **Godot 式雪碧图网格 FPS 切帧** / GIF·APNG / 单图去背，默认不绑状态且按画布宽高自适应保留清晰度）与内置透明像素动态素材；导出标准 `.zip` 可直接热加载至 `PaceSpirit.exe`（跨语言 `160×64` 宽画布 E2E 与 `29/29` Rust、`8/8` Studio 单测均已实测通过）。

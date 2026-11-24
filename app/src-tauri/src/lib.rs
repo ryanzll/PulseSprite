@@ -1,0 +1,703 @@
+mod config;
+mod pet_window;
+mod tray;
+mod win_platform;
+
+use config::{load_app_config, FloatingPetConfig};
+use pacespirit_core::{
+    builtin_prop_catalog, extract_zip_entries, load_pack_from_path, parse_manifest_json,
+    preset_by_id, preset_profiles, BindingProfile, BuiltinPropInfo, HysteresisChannel,
+    MoodTintLevel, PackSummary, ResolvedVisual, RgbaImage, SceneDef, ScenePackOverride,
+};
+use pacespirit_telemetry::{TelemetryCollector, TelemetrySnapshot};
+use pet_window::{PetWindowCommand, PetWindowEvent, PetWindowHandle, PetWindowInit};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::env;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use tray::{
+    build_tray, close_settings_window as close_settings_window_impl, open_settings_window,
+    primary_packs_dir, start_tray_ui_worker, user_packs_dir, AppSharedState, BenchConfig,
+    SimMetricInput, SimulationState, SETTINGS_WINDOW_LABEL,
+};
+
+#[derive(Serialize)]
+struct ActivePackInfo {
+    id: String,
+    name: String,
+    author: String,
+    schema_version: u32,
+    source_kind: String,
+    path: String,
+    is_fallback: bool,
+    tray_px: u32,
+    loaded_raw_frames: usize,
+    has_default_bindings: bool,
+    has_scene: bool,
+    scene_def: Option<SceneDef>,
+    states: Vec<String>,
+    pack_props: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct FullStateResponse {
+    active_pack: ActivePackInfo,
+    available_packs: Vec<PackSummary>,
+    builtin_props: Vec<BuiltinPropInfo>,
+    presets: Vec<BindingProfile>,
+    binding_profile: BindingProfile,
+    snapshot: Option<TelemetrySnapshot>,
+    resolved: ResolvedVisual,
+    channels: BTreeMap<String, HysteresisChannel>,
+    paused: bool,
+    autostart_enabled: bool,
+    simulation: SimulationState,
+    pet_config: FloatingPetConfig,
+    scene_override: Option<ScenePackOverride>,
+    active_composites: Vec<String>,
+    packs_dir: String,
+    user_packs_dir: String,
+}
+
+#[derive(Serialize)]
+struct PreviewFrameDto {
+    duration_ms: u32,
+    rgba: Vec<u8>,
+}
+
+#[derive(Serialize)]
+struct PreviewPayload {
+    width: u32,
+    height: u32,
+    frames: Vec<PreviewFrameDto>,
+}
+
+#[tauri::command]
+async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullStateResponse, String> {
+    let active_pack = {
+        let pack = shared.pack.lock().unwrap();
+        ActivePackInfo {
+            id: pack.manifest.id.clone(),
+            name: pack.manifest.name.clone(),
+            author: pack.manifest.author.clone(),
+            schema_version: pack.manifest.schema_version,
+            source_kind: pack.source_kind.clone(),
+            path: pack.pack_path.to_string_lossy().to_string(),
+            is_fallback: pack.is_fallback,
+            tray_px: pack.cache.target_px(),
+            loaded_raw_frames: pack.loaded_raw_frames,
+            has_default_bindings: pack.manifest.default_bindings.is_some(),
+            has_scene: pack.scene.is_some(),
+            scene_def: pack.scene.as_ref().map(|s| s.def.clone()),
+            states: pack.manifest.tray.states.keys().cloned().collect(),
+            pack_props: pack.manifest.tray.props.keys().cloned().collect(),
+        }
+    };
+    let available_packs = shared.available_packs.lock().unwrap().clone();
+    let binding_profile = shared.resolver.lock().unwrap().profile().clone();
+    let snapshot = shared.snapshot.lock().unwrap().clone();
+    let resolved = shared.active_visual.lock().unwrap().clone();
+    let channels = shared.channel_states();
+    let paused = *shared.paused.lock().unwrap();
+    let simulation = shared.simulation.lock().unwrap().clone();
+    let (pet_config, scene_override) = {
+        let cfg = shared.config.lock().unwrap();
+        (cfg.pet.clone(), cfg.scene_overrides.get(&active_pack.id).cloned())
+    };
+    let active_composites = shared.active_composites.lock().unwrap().clone();
+
+    Ok(FullStateResponse {
+        active_pack,
+        available_packs,
+        builtin_props: builtin_prop_catalog(),
+        presets: preset_profiles(),
+        binding_profile,
+        snapshot,
+        resolved,
+        channels,
+        paused,
+        autostart_enabled: win_platform::is_autostart_enabled(),
+        simulation,
+        pet_config,
+        scene_override,
+        active_composites,
+        packs_dir: primary_packs_dir().to_string_lossy().to_string(),
+        user_packs_dir: user_packs_dir().to_string_lossy().to_string(),
+    })
+}
+
+#[tauri::command]
+async fn apply_preset(
+    app: AppHandle,
+    shared: State<'_, Arc<AppSharedState>>,
+    preset_id: String,
+) -> Result<(), String> {
+    let profile = preset_by_id(&preset_id)
+        .ok_or_else(|| format!("unknown preset id '{preset_id}'"))?;
+    shared.apply_binding_profile(&app, profile);
+    Ok(())
+}
+
+#[tauri::command]
+async fn save_binding_profile(
+    app: AppHandle,
+    shared: State<'_, Arc<AppSharedState>>,
+    profile: BindingProfile,
+) -> Result<(), String> {
+    shared.apply_binding_profile(&app, profile);
+    Ok(())
+}
+
+#[tauri::command]
+async fn select_pack(
+    app: AppHandle,
+    shared: State<'_, Arc<AppSharedState>>,
+    pack_path: String,
+) -> Result<PackSummary, String> {
+    shared.rescan_and_reload(&app, Some(PathBuf::from(pack_path).as_path()))
+}
+
+#[tauri::command]
+async fn reload_packs(
+    app: AppHandle,
+    shared: State<'_, Arc<AppSharedState>>,
+) -> Result<PackSummary, String> {
+    shared.rescan_and_reload(&app, None)
+}
+
+#[tauri::command]
+async fn get_pack_preview_frames(
+    shared: State<'_, Arc<AppSharedState>>,
+    state: String,
+    mood: MoodTintLevel,
+    prop: String,
+) -> Result<PreviewPayload, String> {
+    let combo = shared.get_or_build_combo(&state, mood, &prop);
+    let width = combo.frames.first().map(|f| f.width).unwrap_or(shared.tray_px);
+    let height = combo
+        .frames
+        .first()
+        .map(|f| f.height)
+        .unwrap_or(shared.tray_px);
+    let frames = combo
+        .frames
+        .into_iter()
+        .map(|f| PreviewFrameDto {
+            duration_ms: f.duration_ms,
+            rgba: f.rgba,
+        })
+        .collect();
+    Ok(PreviewPayload {
+        width,
+        height,
+        frames,
+    })
+}
+
+#[tauri::command]
+async fn set_simulation(
+    app: AppHandle,
+    shared: State<'_, Arc<AppSharedState>>,
+    enabled: bool,
+    metrics: Option<BTreeMap<String, SimMetricInput>>,
+) -> Result<(), String> {
+    let sim_snap = {
+        let mut sim = shared.simulation.lock().unwrap();
+        sim.enabled = enabled;
+        if let Some(m) = metrics {
+            sim.metrics = m;
+        }
+        if sim.enabled {
+            Some(sim.build_snapshot())
+        } else {
+            None
+        }
+    };
+    shared.config.lock().unwrap().simulation_enabled = enabled;
+    shared.save_config_if_normal();
+
+    if let Some(snap) = sim_snap {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        shared.apply_telemetry_snapshot(&app, snap, now_ms);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_packs_folder() -> Result<(), String> {
+    let dir = user_packs_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create packs dir failed: {e}"))?;
+    #[cfg(windows)]
+    {
+        Command::new("explorer.exe")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("failed to launch explorer: {e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("failed to launch Finder: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn import_pack_zip(
+    app: AppHandle,
+    shared: State<'_, Arc<AppSharedState>>,
+    filename: String,
+    bytes: Vec<u8>,
+    apply_default_bindings: bool,
+) -> Result<PackSummary, String> {
+    const MAX_ZIP_BYTES: usize = 20 * 1024 * 1024;
+    if bytes.is_empty() {
+        return Err("导入文件为空".to_string());
+    }
+    if bytes.len() > MAX_ZIP_BYTES {
+        return Err(format!("角色包体积超过 20 MiB 上限 ({} bytes)", bytes.len()));
+    }
+    if !filename.to_ascii_lowercase().ends_with(".zip") {
+        return Err("仅支持导入 .zip 格式角色包".to_string());
+    }
+
+    let entries = extract_zip_entries(&bytes)?;
+    let manifest_bytes = entries
+        .get("manifest.json")
+        .ok_or_else(|| "压缩包内缺少 manifest.json".to_string())?;
+    let manifest_str = std::str::from_utf8(manifest_bytes)
+        .map_err(|e| format!("manifest.json 不是有效 UTF-8: {e}"))?;
+    let manifest = parse_manifest_json(manifest_str)?;
+
+    let sanitized_id: String = manifest
+        .id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let safe_stem = if sanitized_id.trim_matches('_').is_empty() {
+        "imported_pack".to_string()
+    } else {
+        sanitized_id
+    };
+
+    let target_dir = user_packs_dir();
+    std::fs::create_dir_all(&target_dir)
+        .map_err(|e| format!("创建用户角色包目录失败: {e}"))?;
+    let stage_zip = target_dir.join(format!("{safe_stem}.importing.zip"));
+    let target_zip = target_dir.join(format!("{safe_stem}.zip"));
+
+    std::fs::write(&stage_zip, &bytes).map_err(|e| format!("写入暂存包失败: {e}"))?;
+    let validate_res = load_pack_from_path(
+        &stage_zip,
+        shared.tray_px,
+        shared.preferred_src,
+        shared.needs_pad,
+        RgbaImage::new_transparent(shared.tray_px, shared.tray_px),
+    );
+    if let Err(err) = validate_res {
+        let _ = std::fs::remove_file(&stage_zip);
+        return Err(format!("角色包资源校验失败: {err}"));
+    }
+
+    if target_zip.exists() {
+        let _ = std::fs::remove_file(&target_zip);
+    }
+    if let Err(err) = std::fs::rename(&stage_zip, &target_zip) {
+        let _ = std::fs::remove_file(&stage_zip);
+        return Err(format!("保存角色包失败: {err}"));
+    }
+
+    let summary = shared.rescan_and_reload(&app, Some(&target_zip))?;
+    if apply_default_bindings && manifest.default_bindings.is_some() {
+        let _ = shared.apply_current_pack_default_bindings(&app);
+    }
+    Ok(summary)
+}
+
+#[tauri::command]
+async fn apply_pack_default_bindings(
+    app: AppHandle,
+    shared: State<'_, Arc<AppSharedState>>,
+) -> Result<BindingProfile, String> {
+    shared.apply_current_pack_default_bindings(&app)
+}
+
+#[tauri::command]
+async fn set_autostart(
+    shared: State<'_, Arc<AppSharedState>>,
+    enabled: bool,
+) -> Result<bool, String> {
+    let actual = win_platform::set_autostart_enabled(enabled)?;
+    shared.sync_autostart_menu(actual);
+    Ok(actual)
+}
+
+#[tauri::command]
+async fn toggle_pause(app: AppHandle, shared: State<'_, Arc<AppSharedState>>) -> Result<bool, String> {
+    Ok(shared.toggle_pause(&app))
+}
+
+#[tauri::command]
+async fn close_settings_window(app: AppHandle, shared: State<'_, Arc<AppSharedState>>) -> Result<(), String> {
+    close_settings_window_impl(&app, &shared);
+    Ok(())
+}
+
+#[tauri::command]
+async fn update_pet_config(
+    shared: State<'_, Arc<AppSharedState>>,
+    pet_config: FloatingPetConfig,
+) -> Result<FloatingPetConfig, String> {
+    Ok(shared.apply_pet_config(pet_config))
+}
+
+#[tauri::command]
+async fn reset_pet_position(
+    shared: State<'_, Arc<AppSharedState>>,
+) -> Result<FloatingPetConfig, String> {
+    Ok(shared.reset_pet_position())
+}
+
+#[tauri::command]
+async fn save_scene_override(
+    shared: State<'_, Arc<AppSharedState>>,
+    pack_id: String,
+    override_cfg: ScenePackOverride,
+) -> Result<(), String> {
+    shared.save_scene_override(pack_id, override_cfg);
+    Ok(())
+}
+
+#[tauri::command]
+async fn reset_scene_override(
+    shared: State<'_, Arc<AppSharedState>>,
+    pack_id: String,
+) -> Result<(), String> {
+    shared.reset_scene_override(&pack_id);
+    Ok(())
+}
+
+fn parse_cli_config() -> BenchConfig {
+    let mut cfg = BenchConfig {
+        pack_dir: None,
+        fixed_visual: false,
+        fps: 2.0,
+        paused: false,
+        state: "busy".to_string(),
+        prop: "mem".to_string(),
+        open_window_after_sec: None,
+        close_window_after_sec: None,
+        info_out: None,
+        disable_telemetry: false,
+        allow_multiple: false,
+        test_prop_switch: false,
+    };
+
+    for arg in env::args().skip(1) {
+        if let Some(v) = arg.strip_prefix("--pack-dir=") {
+            cfg.pack_dir = Some(PathBuf::from(v));
+        } else if let Some(v) = arg.strip_prefix("--bench-fps=") {
+            cfg.fixed_visual = true;
+            if let Ok(parsed) = v.parse::<f64>() {
+                cfg.fps = parsed.clamp(0.1, 10.0);
+            }
+        } else if arg == "--bench-paused" {
+            cfg.fixed_visual = true;
+            cfg.paused = true;
+        } else if let Some(v) = arg.strip_prefix("--bench-state=") {
+            cfg.fixed_visual = true;
+            cfg.state = v.to_string();
+        } else if let Some(v) = arg.strip_prefix("--bench-prop=") {
+            cfg.fixed_visual = true;
+            cfg.prop = v.to_string();
+        } else if let Some(v) = arg.strip_prefix("--bench-open-window-after=") {
+            if let Ok(sec) = v.parse::<u64>() {
+                cfg.open_window_after_sec = Some(sec);
+            }
+        } else if let Some(v) = arg.strip_prefix("--bench-close-window-after=") {
+            if let Ok(sec) = v.parse::<u64>() {
+                cfg.close_window_after_sec = Some(sec);
+            }
+        } else if let Some(v) = arg.strip_prefix("--bench-info-out=") {
+            cfg.info_out = Some(PathBuf::from(v));
+        } else if arg == "--disable-telemetry" {
+            cfg.disable_telemetry = true;
+        } else if arg == "--allow-multiple" {
+            cfg.allow_multiple = true;
+        } else if arg == "--bench-test-prop-switch" {
+            cfg.test_prop_switch = true;
+        }
+    }
+
+    cfg
+}
+
+fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
+    // 1. Animation loop: scene pet ticks at ~8fps smooth blit while tray honors FrameScheduler <=4fps ceiling
+    let shared_anim = Arc::clone(&shared);
+    thread::spawn(move || {
+        let mut tray_elapsed_ms: u64 = 0;
+        loop {
+            if *shared_anim.paused.lock().unwrap() {
+                tray_elapsed_ms = 0;
+                thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+
+            let is_scene_pet = shared_anim.is_scene_pet_active();
+            let (_, tray_delay) = shared_anim.current_tray_icon_and_delay(false);
+            let step_ms = if is_scene_pet {
+                125.min(tray_delay.max(80))
+            } else {
+                tray_delay
+            };
+
+            thread::sleep(Duration::from_millis(step_ms));
+
+            if *shared_anim.paused.lock().unwrap() {
+                continue;
+            }
+
+            tray_elapsed_ms += step_ms;
+            if !is_scene_pet || tray_elapsed_ms >= tray_delay {
+                tray_elapsed_ms = 0;
+                let (next_icon, _) = shared_anim.current_tray_icon_and_delay(true);
+                shared_anim.dispatch_tray_icon(next_icon);
+            }
+            shared_anim.render_and_dispatch_pet_frame();
+        }
+    });
+
+    // 2. Real hardware / simulation telemetry thread (1s cadence)
+    if !shared.bench.disable_telemetry {
+        let app_tel = app.clone();
+        let shared_tel = Arc::clone(&shared);
+        thread::spawn(move || {
+            let mut collector = TelemetryCollector::new();
+            let started = Instant::now();
+            loop {
+                thread::sleep(Duration::from_secs(1));
+                let sim_snap = {
+                    let sim = shared_tel.simulation.lock().unwrap();
+                    if sim.enabled {
+                        Some(sim.build_snapshot())
+                    } else {
+                        None
+                    }
+                };
+                let snap = sim_snap.unwrap_or_else(|| collector.sample());
+                let now_ms = started.elapsed().as_millis() as u64;
+                shared_tel.apply_telemetry_snapshot(&app_tel, snap, now_ms);
+            }
+        });
+    }
+
+    // 3. Optional benchmark open/close Settings WebView2 schedule
+    let open_at = shared.bench.open_window_after_sec;
+    let close_at = shared.bench.close_window_after_sec;
+    if open_at.is_some() || close_at.is_some() {
+        let app_bench = app.clone();
+        let shared_bench = Arc::clone(&shared);
+        thread::spawn(move || {
+            let mut elapsed = 0u64;
+            let max_t = open_at.into_iter().chain(close_at).max().unwrap_or(0);
+            while elapsed <= max_t {
+                if Some(elapsed) == open_at {
+                    let app_h = app_bench.clone();
+                    let sh = Arc::clone(&shared_bench);
+                    let _ = app_bench.run_on_main_thread(move || {
+                        tray::open_settings_window(&app_h, &sh);
+                    });
+                }
+                if Some(elapsed) == close_at {
+                    let app_h = app_bench.clone();
+                    let sh = Arc::clone(&shared_bench);
+                    let _ = app_bench.run_on_main_thread(move || {
+                        tray::close_settings_window(&app_h, &sh);
+                    });
+                }
+                thread::sleep(Duration::from_secs(1));
+                elapsed += 1;
+            }
+        });
+    }
+
+    // 4. Optional main-thread deadlock regression test (--bench-test-prop-switch)
+    if shared.bench.test_prop_switch {
+        let app_test = app.clone();
+        let shared_test = Arc::clone(&shared);
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(1200));
+            let app_h = app_test.clone();
+            let sh = Arc::clone(&shared_test);
+            let _ = app_test.run_on_main_thread(move || {
+                let has_snap = sh.snapshot.lock().unwrap().is_some();
+                if !has_snap {
+                    let fallback_snap = SimulationState::default().build_snapshot();
+                    sh.apply_telemetry_snapshot(&app_h, fallback_snap, 100);
+                }
+                let mut profile = sh.resolver.lock().unwrap().profile().clone();
+                profile.tray_mode = pacespirit_core::TrayMode::AutoParallel;
+                profile.tray_bindings.held_prop.enabled = true;
+                profile.tray_bindings.held_prop.prop = "builtin:windmill".to_string();
+                profile.tray_bindings.held_prop.metric = "cpu.usage".to_string();
+                profile.tray_bindings.held_prop.fallback = Some("mem.usage".to_string());
+                sh.apply_binding_profile(&app_h, profile);
+                let _ = sh.toggle_pause(&app_h);
+                let _ = sh.toggle_pause(&app_h);
+                sh.write_bench_info(&app_h, None);
+            });
+        });
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let bench = parse_cli_config();
+    let _single_instance_guard = if !bench.allow_multiple {
+        match win_platform::SingleInstanceGuard::acquire() {
+            Some(guard) => Some(guard),
+            None => {
+                eprintln!("[PaceSpirit] Another instance is already running; exiting cleanly.");
+                return;
+            }
+        }
+    } else {
+        None
+    };
+
+    let is_bench = bench.fixed_visual || bench.info_out.is_some();
+    let config = if is_bench {
+        Default::default()
+    } else {
+        load_app_config()
+    };
+
+    let app = tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if window.label() == SETTINGS_WINDOW_LABEL {
+                if let WindowEvent::Destroyed = event {
+                    let shared = window.state::<Arc<AppSharedState>>();
+                    shared.write_bench_info(window.app_handle(), Some(false));
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_full_state,
+            apply_preset,
+            save_binding_profile,
+            select_pack,
+            reload_packs,
+            get_pack_preview_frames,
+            set_simulation,
+            open_packs_folder,
+            import_pack_zip,
+            apply_pack_default_bindings,
+            set_autostart,
+            toggle_pause,
+            close_settings_window,
+            update_pet_config,
+            reset_pet_position,
+            save_scene_override,
+            reset_scene_override
+        ])
+        .setup(move |app| {
+            // Initialize shared state after Tauri configures Per-Monitor V2 DPI awareness so
+            // GetDpiForSystem() returns the real display scaling (e.g. 144 at 150%, not 96).
+            let shared = Arc::new(AppSharedState::init(bench, config));
+            app.manage(Arc::clone(&shared));
+
+            let handle = app.handle().clone();
+            build_tray(&handle, Arc::clone(&shared))?;
+            start_tray_ui_worker(handle.clone(), Arc::clone(&shared));
+
+            let pet_cfg = shared.config.lock().unwrap().pet.clone();
+            if let Ok((pet_handle, pet_rx)) = PetWindowHandle::spawn(PetWindowInit {
+                visible: pet_cfg.enabled,
+                click_through: pet_cfg.click_through,
+                show_metrics: pet_cfg.show_metrics,
+                size_px: pet_cfg.size_px,
+                opacity: pet_cfg.opacity,
+                x: pet_cfg.x,
+                y: pet_cfg.y,
+            }) {
+                *shared.pet_window.lock().unwrap() = Some(pet_handle);
+                shared.render_and_dispatch_pet_frame();
+
+                let app_pet = handle.clone();
+                let sh_pet = Arc::clone(&shared);
+                let _ = thread::Builder::new()
+                    .name("pet-event-worker".to_string())
+                    .spawn(move || {
+                        while let Ok(ev) = pet_rx.recv() {
+                            match ev {
+                                PetWindowEvent::PositionChanged(x, y) => {
+                                    sh_pet.update_pet_position(x, y);
+                                }
+                                PetWindowEvent::OpenSettings => {
+                                    let app_h = app_pet.clone();
+                                    let sh = Arc::clone(&sh_pet);
+                                    let _ = app_pet.run_on_main_thread(move || {
+                                        open_settings_window(&app_h, &sh);
+                                    });
+                                }
+                                PetWindowEvent::ToggleClickThrough => {
+                                    let mut cur = sh_pet.config.lock().unwrap().pet.clone();
+                                    cur.click_through = !cur.click_through;
+                                    sh_pet.apply_pet_config(cur);
+                                }
+                                PetWindowEvent::ToggleShowMetrics => {
+                                    let mut cur = sh_pet.config.lock().unwrap().pet.clone();
+                                    cur.show_metrics = !cur.show_metrics;
+                                    sh_pet.apply_pet_config(cur);
+                                }
+                                PetWindowEvent::SetSize(sz) => {
+                                    let mut cur = sh_pet.config.lock().unwrap().pet.clone();
+                                    cur.size_px = sz;
+                                    sh_pet.apply_pet_config(cur);
+                                }
+                                PetWindowEvent::Hide => {
+                                    let mut cur = sh_pet.config.lock().unwrap().pet.clone();
+                                    cur.enabled = false;
+                                    sh_pet.apply_pet_config(cur);
+                                }
+                            }
+                        }
+                    });
+            }
+
+            shared.write_bench_info(&handle, Some(false));
+            spawn_background_workers(handle, shared);
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building PaceSpirit Tauri application");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::ExitRequested { api, code, .. } = event {
+            if code.is_none() {
+                api.prevent_exit();
+            }
+        } else if let RunEvent::Exit = event {
+            if let Some(shared) = app_handle.try_state::<Arc<AppSharedState>>() {
+                shared.send_pet_command(PetWindowCommand::Shutdown);
+            }
+        }
+    });
+}

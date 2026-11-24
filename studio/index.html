@@ -1,0 +1,916 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PaceSpirit Studio · 芯灵角色创作台</title>
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <h1>PaceSpirit Studio</h1>
+      <span class="brand-sub">芯灵场景创作台</span>
+      <div class="workspace-switch" role="tablist" aria-label="创作模式">
+        <button id="btn-ws-scene" class="btn btn-xs active" type="button">场景创作</button>
+        <button id="btn-ws-tray" class="btn btn-xs" type="button">托盘图标 (高级)</button>
+      </div>
+      <div class="header-badges">
+        <span id="hdr-pack-id" class="pill pill-accent">custom_spirit_v2</span>
+        <span id="hdr-frame-count" class="pill">64×64 · 空白画布</span>
+        <span id="hdr-level-badge" class="pill">场景创作</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="top-toast" class="toast" role="status" aria-live="polite"></span>
+      <button id="btn-load-scene-zip" class="btn scene-only" type="button">打开配置</button>
+      <button id="btn-save-scene-zip" class="btn scene-only" type="button">保存配置</button>
+      <button id="btn-new-scene" class="btn scene-only" type="button">新建 / 模板</button>
+      <button id="btn-open-export" class="btn btn-primary scene-only" type="button">导出场景包</button>
+      <button id="btn-reset-default" class="btn tray-only hidden" type="button">重置默认</button>
+      <button id="btn-export-dir-top" class="btn tray-only hidden" type="button">导出文件夹</button>
+      <button id="btn-export-zip-top" class="btn btn-primary tray-only hidden" type="button">导出 .zip</button>
+      <input type="file" id="sc-import-zip-input" accept=".zip,application/zip" hidden />
+      <input type="file" id="sc-import-dir-input" webkitdirectory multiple hidden />
+    </div>
+  </header>
+
+  <!-- ==================== WORKSPACE 1: STREAMLINED 2-COLUMN SCENE EDITOR ==================== -->
+  <main class="scene-workbench" id="workspace-scene">
+    <!-- LEFT COLUMN: PURE TRANSPARENT STAGE -->
+    <section class="panel scene-stage-panel" aria-label="透明舞台预览">
+      <div class="sc-stage-toolbar">
+        <div class="sc-size-bar">
+          <div id="sc-size-presets" class="btn-group">
+            <button class="btn btn-xs active" data-w="64" data-h="64" type="button">64×64</button>
+            <button class="btn btn-xs" data-w="96" data-h="64" type="button">96×64</button>
+            <button class="btn btn-xs" data-w="160" data-h="64" type="button">160×64</button>
+          </div>
+          <div class="sc-custom-dims">
+            <label>宽 <input type="number" id="sc-width" min="32" max="256" value="64" /></label>
+            <label>高 <input type="number" id="sc-height" min="32" max="256" value="64" /></label>
+          </div>
+        </div>
+
+        <div class="sc-stage-ctrls">
+          <label class="inline-select">缩放
+            <select id="sc-zoom">
+              <option value="auto" selected>自动</option>
+              <option value="3">3×</option>
+              <option value="4">4×</option>
+              <option value="5">5×</option>
+            </select>
+          </label>
+          <button id="btn-sc-grid" class="btn btn-xs active" type="button">网格</button>
+          <button id="btn-sc-bg" class="btn btn-xs" type="button">深/浅底</button>
+          <button id="btn-sc-play" class="btn btn-xs btn-primary" type="button">暂停</button>
+        </div>
+      </div>
+
+      <div id="sc-stage-wrap" class="sc-stage-wrap dark">
+        <canvas id="sc-stage-canvas" width="320" height="320"></canvas>
+        <div id="sc-empty-overlay" class="sc-empty-overlay">
+          <div class="sc-empty-title">空白透明画布已就绪</div>
+          <div class="sc-empty-sub">一键新建空白图层后在右侧上传图片/动图或配置分档动画，也可直接导入内置素材或模板</div>
+          <div class="sc-empty-actions">
+            <button id="btn-sc-empty-add" class="btn btn-primary" type="button">+ 新建图层</button>
+            <button id="btn-sc-empty-builtin" class="btn" type="button">内置素材</button>
+            <button id="btn-sc-empty-tpl" class="btn" type="button">使用模板</button>
+            <button id="btn-sc-empty-open-zip" class="btn" type="button">打开已有配置 (.zip)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sc-stage-footer">
+        <div class="sc-status-left">
+          <span id="sc-status-line" class="muted-tag">--</span>
+          <div id="sc-comp-badges" class="badges"></div>
+        </div>
+        <div class="sc-sim-bar">
+          <div class="btn-group">
+            <button id="btn-sc-sim-nap" class="btn btn-xs" type="button">安静</button>
+            <button id="btn-sc-sim-sweat" class="btn btn-xs" type="button">高载</button>
+            <button id="btn-sc-sim-burn" class="btn btn-xs" type="button">满载发烫</button>
+          </div>
+          <button id="btn-sc-all-metrics" class="btn btn-xs" type="button">全部指标 ▾</button>
+        </div>
+      </div>
+
+      <div id="sc-all-metrics-pop" class="sc-all-metrics-pop hidden">
+        <div class="subcard-title-row">
+          <span>全部 9 项硬件指标手动调节（仅试玩）</span>
+          <span class="muted-tag">各图层主试玩滑块已内嵌至右侧编辑器</span>
+        </div>
+        <div id="sc-sim-grid" class="sim-metrics-grid"></div>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: UNIFIED LAYERS + PROPERTIES + INLINE TRIAL -->
+    <section class="panel scene-inspector-panel" aria-label="图层、状态绑定与试玩">
+      <div class="panel-head">
+        <div class="btn-group">
+          <button id="btn-insp-layer" class="btn btn-xs active" type="button">图层与单状态</button>
+          <button id="btn-insp-composite" class="btn btn-xs" type="button">综合状态规则</button>
+        </div>
+        <span class="muted-tag">直接拖动左侧画布调整位置</span>
+      </div>
+
+      <!-- TAB A: LAYERS STACK + SELECTED LAYER PROPERTIES & INLINE TRIAL -->
+      <div id="panel-insp-layer" class="sc-insp-body">
+        <div class="subcard sc-layers-card">
+          <div class="subcard-title-row">
+            <span>图层栈（<span id="sc-layer-count">0</span>）</span>
+            <div class="btn-group">
+              <button id="btn-sc-add-layer" class="btn btn-xs btn-primary" type="button">+ 新建图层</button>
+              <button id="btn-sc-add-builtin" class="btn btn-xs" type="button">内置素材</button>
+            </div>
+          </div>
+          <div id="sc-layers-list" class="sc-layers-list"></div>
+        </div>
+
+        <div id="sc-no-layer-hint" class="subcard sc-empty-insp-hint">
+          <div class="subcard-title">还没有任何图层</div>
+          <p class="hint">点击上方 <strong>+ 新建图层</strong> 立即创建空白图层，或点击 <strong>内置素材</strong> 直接导入角色、特效或道具。</p>
+        </div>
+
+        <div id="sc-layer-editor-wrap" class="sc-layer-editor hidden">
+          <div class="subcard">
+            <label>图层名称 <input type="text" id="sc-l-name" /></label>
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-title">硬件驱动与实时试玩</div>
+            <div class="form-grid-2">
+              <label>跟随指标 <select id="sc-l-metric"></select></label>
+              <label id="sc-l-playback-wrap">动画响应方式
+                <select id="sc-l-playback">
+                  <option value="loop">恒速循环播放</option>
+                  <option value="speed">随指标变快/变慢</option>
+                  <option value="level_frame">随指标换单帧 (1..N)</option>
+                  <option value="stage_anim">按数值分档播放动画（如少汗→多汗）</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="sc-l-speed-row" class="form-grid-2 hidden">
+              <label>最低倍速 <input type="number" id="sc-l-spd0" min="0.2" max="10" step="0.1" /></label>
+              <label>最高倍速 <input type="number" id="sc-l-spd1" min="0.2" max="10" step="0.1" /></label>
+            </div>
+
+            <div id="sc-l-level-row" class="form-grid-2 hidden">
+              <label>映射起始值 <input type="number" id="sc-l-lvl0" step="1" /></label>
+              <label>映射满值 <input type="number" id="sc-l-lvl1" step="1" /></label>
+            </div>
+
+            <div id="sc-vis-wrap" class="sc-vis-row">
+              <label>何时出现
+                <select id="sc-l-vis-mode">
+                  <option value="always">始终显示</option>
+                  <option value="gte">指标 ≥ 阈值时出现</option>
+                  <option value="lte">指标 ≤ 阈值时出现</option>
+                  <option value="range">在 [低, 高] 区间内出现</option>
+                  <option value="composite">仅由综合状态规则触发</option>
+                </select>
+              </label>
+              <label id="sc-l-vgte-wrap" class="hidden">≥ 阈值 <input type="number" id="sc-l-vgte" step="1" /></label>
+              <label id="sc-l-vlte-wrap" class="hidden">≤ 阈值 <input type="number" id="sc-l-vlte" step="1" /></label>
+            </div>
+
+            <div id="sc-l-metric-sim" class="inline-sim-strip"></div>
+          </div>
+
+          <div class="subcard">
+            <div id="sc-flat-frames-section">
+              <div class="subcard-title-row">
+                <span>动画帧</span>
+                <div class="btn-group">
+                  <button id="btn-sc-add-frame" class="btn btn-xs btn-primary" type="button">+ 加图/动图</button>
+                  <button id="btn-sc-add-sheet" class="btn btn-xs" type="button">+ 切大图</button>
+                  <button id="btn-sc-add-cutout" class="btn btn-xs" type="button">+ 单图去背</button>
+                </div>
+                <input type="file" id="sc-add-frame-input" accept="image/*,.gif,.png" multiple hidden />
+                <input type="file" id="sc-add-cutout-input" accept="image/*" hidden />
+              </div>
+              <div id="sc-layer-frames" class="sc-frames-strip"></div>
+            </div>
+
+            <div id="sc-l-stages-wrap" class="sc-stages-wrap hidden">
+              <div class="subcard-title-row">
+                <span>分档动画（点击展开或点 ▶ 在左侧预览）</span>
+                <button id="btn-sc-add-stage" class="btn btn-xs btn-primary" type="button">+ 添加档位</button>
+              </div>
+              <div id="sc-stage-preview-status" class="sc-stage-preview-status"></div>
+              <div id="sc-stages-summary-list" class="sc-stages-summary-list"></div>
+              <div id="sc-stage-detail-card" class="sc-stage-detail-card hidden"></div>
+              <input type="file" id="sc-stage-add-input" accept="image/*,.gif,.png" multiple hidden />
+            </div>
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-title-row">
+              <span>附加实时效果（作用于当前动态帧）</span>
+              <div class="sc-fx-toggles">
+                <button id="btn-toggle-tint" class="btn btn-xs" type="button">+ 随指标变色</button>
+                <button id="btn-toggle-opacity" class="btn btn-xs" type="button">+ 随指标变透明</button>
+              </div>
+            </div>
+
+            <div id="sc-l-tint-details" class="sc-fx-panel hidden">
+              <div class="sc-fx-label">颜色渐变（如奔跑时按温度变红）</div>
+              <div class="form-grid-2">
+                <label>染色色带 <select id="sc-l-tpal"></select></label>
+                <label>颜色跟随指标 <select id="sc-l-tmetric"></select></label>
+              </div>
+              <div id="sc-l-tint-bar" class="sc-tint-preview-bar" title="当前变色渐变预览"></div>
+              <div id="sc-l-tint-preset-range" class="sc-tint-preset-bar">
+                <div class="form-grid-2">
+                  <label>起始值 <input type="number" id="sc-l-tmin" step="1" /></label>
+                  <label>满染值 <input type="number" id="sc-l-tmax" step="1" /></label>
+                </div>
+                <button id="btn-sc-tint-to-custom" class="btn btn-xs" type="button">转为自定义编辑</button>
+              </div>
+              <div id="sc-l-tint-custom-wrap" class="sc-tint-custom-wrap hidden">
+                <div class="subcard-title-row">
+                  <span class="hint">自定义渐变节点（按指标值平滑变色，强度 0% = 原色）</span>
+                  <button id="btn-sc-add-tint-stop" class="btn btn-xs btn-primary" type="button">+ 添加颜色节点</button>
+                </div>
+                <div id="sc-l-tint-stops-list" class="sc-tint-stops-list"></div>
+              </div>
+              <div id="sc-l-tint-sim" class="inline-sim-strip"></div>
+            </div>
+
+            <div id="sc-l-op-details" class="sc-fx-panel hidden">
+              <div class="sc-fx-label">透明度渐变（如低电量变淡、高负载渐显）</div>
+              <label>透明度跟随指标 <select id="sc-l-ometric"></select></label>
+              <div class="form-grid-4">
+                <label>起始阈值 <input type="number" id="sc-l-omin" step="1" /></label>
+                <label>结束阈值 <input type="number" id="sc-l-omax" step="1" /></label>
+                <label>起始透明% <input type="number" id="sc-l-oa0" min="0" max="100" step="5" /></label>
+                <label>结束透明% <input type="number" id="sc-l-oa1" min="0" max="100" step="5" /></label>
+              </div>
+              <div id="sc-l-opacity-sim" class="inline-sim-strip"></div>
+            </div>
+          </div>
+
+          <details id="sc-l-transform-details" class="subcard">
+            <summary id="sc-l-transform-summary" class="details-summary">位置与外观 (X:0, Y:0 · 1× · 100%)</summary>
+            <div class="form-grid-4 sc-transform-grid">
+              <label>X <input type="number" id="sc-l-x" step="1" /></label>
+              <label>Y <input type="number" id="sc-l-y" step="1" /></label>
+              <label>缩放 <input type="number" id="sc-l-scale" min="0.25" max="8" step="0.25" /></label>
+              <label>Z层 <input type="number" id="sc-l-z" step="1" /></label>
+            </div>
+            <label>透明度 (%) <input type="number" id="sc-l-opacity" min="0" max="100" step="5" /></label>
+            <div class="btn-group sc-quick-place">
+              <button id="btn-sc-z-bottom" class="btn btn-xs" type="button">置底 (作为背景)</button>
+              <button id="btn-sc-z-top" class="btn btn-xs" type="button">置顶 (作为前景)</button>
+              <button id="btn-sc-fit-canvas" class="btn btn-xs" type="button">重置铺齐 (0,0)</button>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <!-- TAB B: COMPOSITE RULES + INLINE COMPOSITE TRIAL -->
+      <div id="panel-insp-composite" class="sc-insp-body hidden">
+        <div class="subcard">
+          <div class="subcard-title-row">
+            <span>综合状态规则（多指标联动）</span>
+            <button id="btn-sc-add-rule" class="btn btn-xs btn-primary" type="button">+ 新增规则</button>
+          </div>
+          <p class="hint">当多个硬件条件同时（或任一）满足时，统一显隐指定图层、全局染色或亮起警报光晕。</p>
+          <div id="sc-comp-sim-box" class="inline-sim-strip"></div>
+        </div>
+        <div id="sc-rules-list" class="compact-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <main class="workbench hidden" id="workspace-tray">
+    <!-- ==================== LEFT COLUMN: 4-LEVEL ASSET PIPELINE ==================== -->
+    <section class="panel col-left" aria-label="4档素材输入与烘焙">
+      <div class="panel-head">
+        <h2>1. 素材输入与整像素烘焙</h2>
+        <span class="muted-tag">4 档渐进输入</span>
+      </div>
+
+      <nav class="level-tabs" role="tablist">
+        <button class="level-tab active" data-level="lv0" type="button">Lv 0 模板</button>
+        <button class="level-tab" data-level="lv1" type="button">Lv 1 单图复活</button>
+        <button class="level-tab" data-level="lv2" type="button">Lv 2 动图拆帧</button>
+        <button class="level-tab" data-level="lv3" type="button">Lv 3 帧级精调</button>
+      </nav>
+
+      <!-- Lv 0: Starter Templates -->
+      <div id="panel-lv0" class="level-panel active">
+        <p class="hint">
+          无需作图：选用官方 16×16 黄金构图起点模板，自动离线烘焙 <code>calm / active / intense / hot / fan</code> 五套托盘状态序列。
+        </p>
+        <div id="lv0-templates" class="template-list"></div>
+      </div>
+
+      <!-- Lv 1: Single Image Revival -->
+      <div id="panel-lv1" class="level-panel">
+        <div id="lv1-dropzone" class="dropzone" tabindex="0">
+          <div>拖入 1 张静态图片（PNG / JPG / WebP）</div>
+          <div class="dropzone-sub">纯本地执行：去背景 → 脚底 (0.5, 1.0) 紧裁切 → 1px 外描边 → 5 状态整像素烘焙</div>
+          <div class="dropzone-actions">
+            <label class="btn btn-primary btn-xs file-btn">
+              选择图片
+              <input type="file" id="lv1-file-input" accept="image/*" hidden />
+            </label>
+            <button id="btn-lv1-demo" class="btn btn-xs" type="button">加载内置示例图</button>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <div class="subcard-title">单图复活预处理参数</div>
+          <div class="form-grid-2">
+            <label>去背 / 裁切模式
+              <select id="lv1-bg-mode">
+                <option value="floodfill">纯色边缘泛洪去背</option>
+                <option value="badge_circle">圆形徽章裁切</option>
+                <option value="badge_rounded">圆角徽章裁切</option>
+                <option value="none">保留原图透明通道</option>
+              </select>
+            </label>
+            <label>缩放采样
+              <select id="lv1-scaling-mode">
+                <option value="auto">自动 (≤64px 最近邻)</option>
+                <option value="nearest">强制最近邻 (像素风)</option>
+                <option value="smooth">硬Alpha Crisp 盒采样</option>
+              </select>
+            </label>
+          </div>
+          <div class="range-row">
+            <label for="lv1-tolerance">泛洪容差：<strong id="lv1-tolerance-val">34</strong></label>
+            <input type="range" id="lv1-tolerance" min="0" max="120" step="1" value="34" />
+          </div>
+          <label class="inline-check">
+            <input type="checkbox" id="lv1-add-outline" checked />
+            自动补齐 1px 深色外描边（防止浅色任务栏隐身）
+          </label>
+        </div>
+
+        <div class="subcard">
+          <div class="subcard-title">紧裁切与 16px 归一化诊断</div>
+          <div class="revival-compare">
+            <div class="mini-box">
+              <canvas id="lv1-preview-trimmed" width="64" height="64"></canvas>
+              <span>去背紧裁切</span>
+            </div>
+            <div class="mini-box">
+              <canvas id="lv1-preview-base16" width="64" height="64"></canvas>
+              <span>16×16 4×</span>
+            </div>
+            <div class="revival-stats" id="lv1-metrics">等待载入单图或点击“加载内置示例图”</div>
+          </div>
+          <div id="lv1-warning" class="warn-banner hidden"></div>
+        </div>
+
+        <div class="subcard">
+          <div class="subcard-title">5 状态 16px 整像素离线烘焙条（点击状态可去 Lv 3 精调）</div>
+          <div id="lv1-baked-strip" class="baked-strip"></div>
+        </div>
+      </div>
+
+      <!-- Lv 2: Animated Import & Smart Decimation -->
+      <div id="panel-lv2" class="level-panel">
+        <div class="subcard">
+          <div class="form-grid-2">
+            <label>导入到目标状态
+              <select id="lv2-target-state">
+                <option value="calm">calm (平静)</option>
+                <option value="active">active (活跃)</option>
+                <option value="intense">intense (高载)</option>
+                <option value="hot">hot (高温)</option>
+                <option value="fan">fan (吹风)</option>
+              </select>
+            </label>
+            <label>解析方式
+              <select id="lv2-import-mode">
+                <option value="auto">自动识别 GIF / APNG</option>
+                <option value="spritesheet">雪碧图网格切分</option>
+              </select>
+            </label>
+          </div>
+
+          <div id="lv2-sheet-params" class="form-grid-3 hidden">
+            <label>列数 Cols
+              <input type="number" id="lv2-cols" min="1" max="16" value="4" />
+            </label>
+            <label>行数 Rows
+              <input type="number" id="lv2-rows" min="1" max="16" value="1" />
+            </label>
+            <label>默认帧时长 ms
+              <input type="number" id="lv2-default-ms" min="120" max="3000" step="20" value="300" />
+            </label>
+          </div>
+
+          <div class="form-grid-2">
+            <label>防闪烁最大抽帧数
+              <select id="lv2-max-frames">
+                <option value="2">2 帧 (极简稳重)</option>
+                <option value="3">3 帧</option>
+                <option value="4" selected>4 帧 (上限防闪烁)</option>
+              </select>
+            </label>
+            <label class="inline-check align-bottom">
+              <input type="checkbox" id="lv2-add-outline" checked />
+              统一补 1px 外描边
+            </label>
+          </div>
+        </div>
+
+        <div id="lv2-dropzone" class="dropzone" tabindex="0">
+          <div>拖入 GIF / APNG / 雪碧图 PNG</div>
+          <div class="dropzone-sub">自动拆帧 → 联合透明包围盒裁切 → 智能抽帧 (2–4 帧)</div>
+          <div class="dropzone-actions">
+            <label class="btn btn-primary btn-xs file-btn">
+              选择动图 / 雪碧图
+              <input type="file" id="lv2-file-input" accept=".gif,.png,image/gif,image/png,image/webp" hidden />
+            </label>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <div class="subcard-title-row">
+            <span>拆帧与抽帧结果</span>
+            <span id="lv2-status" class="muted-tag">尚未导入文件</span>
+          </div>
+          <div id="lv2-decoded-strip" class="decoded-strip"></div>
+          <button id="btn-lv2-apply" class="btn btn-primary full-width" type="button" disabled>
+            应用到当前选定状态
+          </button>
+        </div>
+      </div>
+
+      <!-- Lv 3: Per-frame Duration & Pixel Sequence Editor -->
+      <div id="panel-lv3" class="level-panel">
+        <div class="subcard">
+          <div class="subcard-title-row">
+            <span>选择编辑状态</span>
+            <span id="lv3-state-stats" class="muted-tag">--</span>
+          </div>
+          <div id="lv3-state-pills" class="state-pills"></div>
+          <p class="hint">
+            支持非均匀帧时长（如睁眼 <code>1600ms</code> → 眨眼 <code>200ms</code>），运行时由 <code>FrameScheduler</code> 强制锁定均速 <code>≤ 4.0 fps</code> 防闪烁。
+          </p>
+        </div>
+
+        <div id="lv3-frames-list" class="frames-list"></div>
+
+        <div class="lv3-actions">
+          <button id="btn-lv3-batch-add" class="btn full-width" type="button">+ 批量导入 PNG 帧到当前状态</button>
+          <input type="file" id="lv3-batch-input" accept="image/*" multiple hidden />
+          <input type="file" id="lv3-replace-input" accept="image/*" hidden />
+        </div>
+      </div>
+
+      <!-- Always-visible 5-state overview -->
+      <div class="subcard overview-card">
+        <div class="subcard-title-row">
+          <span>当前 5 状态烘焙总览</span>
+          <span class="muted-tag">点击状态跳转 Lv 3</span>
+        </div>
+        <div id="all-states-strip" class="baked-strip"></div>
+      </div>
+    </section>
+
+    <!-- ==================== CENTER COLUMN: 1:1 TASKBAR PREVIEW + SIMULATOR ==================== -->
+    <section class="panel col-center" aria-label="任务栏1比1双实景预览与硬件模拟台">
+      <div class="panel-head">
+        <h2>2. Windows 11 任务栏 1:1 实景对比 &amp; 硬件模拟台</h2>
+        <div id="size-selector" class="btn-group">
+          <button class="btn btn-xs active" data-size="16" type="button">16px (100%)</button>
+          <button class="btn btn-xs" data-size="20" type="button">20px (125%)</button>
+          <button class="btn btn-xs" data-size="24" type="button">24px (150%)</button>
+          <button class="btn btn-xs" data-size="32" type="button">32px (200%)</button>
+        </div>
+      </div>
+
+      <div class="taskbar-compare">
+        <div class="tb-wrap">
+          <div class="tb-label">深色任务栏 1:1 实景 (Dark Taskbar)</div>
+          <div class="win11-taskbar dark">
+            <div class="tb-apps">
+              <span class="tb-dot"></span>
+              <span class="tb-dot active"></span>
+              <span class="tb-dot"></span>
+            </div>
+            <div class="tb-tray">
+              <span class="tb-chevron">^</span>
+              <span class="tb-icon-slot">
+                <canvas id="canvas-tb-dark" width="16" height="16"></canvas>
+              </span>
+              <span class="tb-sys">Wi-Fi</span>
+              <span class="tb-sys">中</span>
+              <div class="tb-clock">
+                <div>08:48</div>
+                <div>2026/11/22</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tb-wrap">
+          <div class="tb-label">浅色任务栏 1:1 实景 (Light Taskbar)</div>
+          <div class="win11-taskbar light">
+            <div class="tb-apps">
+              <span class="tb-dot"></span>
+              <span class="tb-dot active"></span>
+              <span class="tb-dot"></span>
+            </div>
+            <div class="tb-tray">
+              <span class="tb-chevron">^</span>
+              <span class="tb-icon-slot">
+                <canvas id="canvas-tb-light" width="16" height="16"></canvas>
+              </span>
+              <span class="tb-sys">Wi-Fi</span>
+              <span class="tb-sys">中</span>
+              <div class="tb-clock">
+                <div>08:48</div>
+                <div>2026/11/22</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="zoom-and-meta">
+        <div class="zoom-card">
+          <div class="zoom-head">
+            <span>6× 像素放大检视 (<span id="zoom-px-label">16</span>px)</span>
+            <div class="btn-group">
+              <button id="btn-zoom-grid" class="btn btn-xs active" type="button">网格</button>
+              <button id="btn-zoom-bg" class="btn btn-xs" type="button">深/浅底</button>
+            </div>
+          </div>
+          <div id="zoom-stage" class="zoom-stage dark show-grid">
+            <canvas id="canvas-zoom-6x" width="96" height="96"></canvas>
+          </div>
+        </div>
+
+        <div class="playback-card">
+          <div class="playback-controls">
+            <button id="btn-play-pause" class="btn btn-xs btn-primary" type="button">暂停动画</button>
+            <button id="btn-step-frame" class="btn btn-xs" type="button">单步下一帧</button>
+            <select id="preview-lock-mode">
+              <option value="auto">跟随模拟台 &amp; 自由连线</option>
+              <option value="manual">锁定检视指定组合</option>
+            </select>
+          </div>
+
+          <div id="preview-manual-wrap" class="manual-override hidden">
+            <label>姿态
+              <select id="preview-manual-state">
+                <option value="calm">calm</option>
+                <option value="active">active</option>
+                <option value="intense">intense</option>
+                <option value="hot">hot</option>
+                <option value="fan">fan</option>
+              </select>
+            </label>
+            <label>色调
+              <select id="preview-manual-mood">
+                <option value="normal">normal</option>
+                <option value="warm">warm</option>
+                <option value="hot">hot</option>
+              </select>
+            </label>
+            <label>道具
+              <select id="preview-manual-prop"></select>
+            </label>
+          </div>
+
+          <div class="readout-lines">
+            <div>姿态 / 色调 / 道具：<strong id="out-combo">--</strong></div>
+            <div>调度帧率与时长：<strong id="out-timing">--</strong></div>
+            <div>解析状态描述：<strong id="out-desc">--</strong></div>
+          </div>
+          <div id="out-hysteresis-badges" class="badges"></div>
+        </div>
+      </div>
+
+      <div class="sim-section">
+        <div class="subcard-title-row">
+          <span>9 指标硬件模拟台（验证自由连线 / 2进5出滞回告警 / 缺传感器 Fallback）</span>
+          <span class="muted-tag">每秒采样 1 次</span>
+        </div>
+        <div class="sim-scenarios">
+          <button class="btn btn-xs" data-scenario="low" type="button">日常低载</button>
+          <button class="btn btn-xs" data-scenario="gaming" type="button">游戏高载</button>
+          <button class="btn btn-xs" data-scenario="hot_alert" type="button">高温告警 (86°C)</button>
+          <button class="btn btn-xs" data-scenario="fan_alert" type="button">高风速 (3800rpm)</button>
+          <button class="btn btn-xs" data-scenario="no_sensors" type="button">缺传感器降级 (Fallback)</button>
+          <button class="btn btn-xs" data-scenario="mem_alert" type="button">内存告急 (95%)</button>
+          <button class="btn btn-xs btn-primary" id="btn-sim-step" type="button">步进 +1s</button>
+        </div>
+        <div id="sim-metrics-grid" class="sim-metrics-grid"></div>
+      </div>
+    </section>
+
+    <!-- ==================== RIGHT COLUMN: META, FREE WIRING & EXPORT ==================== -->
+    <section class="panel col-right" aria-label="角色包元信息、自由连线与导出">
+      <div class="panel-head">
+        <h2>3. 自由连线规则与角色包导出</h2>
+        <span class="muted-tag">Pack v2</span>
+      </div>
+
+      <div class="subcard">
+        <div class="subcard-title">Pack 元信息</div>
+        <div class="form-grid-2">
+          <label>Pack ID
+            <input type="text" id="meta-id" value="custom_spirit_v2" />
+          </label>
+          <label>显示名称
+            <input type="text" id="meta-name" value="芯灵水滴 (Studio 创作)" />
+          </label>
+        </div>
+        <div class="form-grid-2">
+          <label>作者
+            <input type="text" id="meta-author" value="PaceSpirit Studio User" />
+          </label>
+          <label class="inline-check align-bottom">
+            <input type="checkbox" id="meta-macos-template" />
+            标记 macOS Template 适配
+          </label>
+        </div>
+      </div>
+
+      <div class="subcard">
+        <div class="subcard-title">一键情景预设（同步右侧自由连线）</div>
+        <div id="presets-row" class="presets-col"></div>
+      </div>
+
+      <div class="subcard">
+        <div class="subcard-title">托盘主模式与核心槽位自由连线</div>
+        <div class="form-grid-2">
+          <label>托盘模式
+            <select id="bind-tray-mode">
+              <option value="AUTO_PARALLEL">AUTO_PARALLEL (主态+道具)</option>
+              <option value="AUTO_ROTATE">AUTO_ROTATE (4-6s 慢速轮播)</option>
+              <option value="PRIORITY_ONLY">PRIORITY_ONLY (仅主指标)</option>
+              <option value="PINNED">PINNED (固定姿态)</option>
+            </select>
+          </label>
+          <label>轮播间隔
+            <select id="bind-rot-interval">
+              <option value="4">4.0 秒</option>
+              <option value="5">5.0 秒</option>
+              <option value="6">6.0 秒</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-grid-2">
+          <label>PINNED 姿态
+            <select id="bind-pinned-state">
+              <option value="calm">calm (平静)</option>
+              <option value="active">active (活跃)</option>
+              <option value="intense">intense (高载)</option>
+              <option value="hot">hot (高温)</option>
+              <option value="fan">fan (吹风)</option>
+            </select>
+          </label>
+          <label>PINNED 道具
+            <select id="bind-pinned-prop"></select>
+          </label>
+        </div>
+
+        <div class="slot-group">
+          <div class="slot-name">槽位 1：主角动作 (<code>body_anim</code>)</div>
+          <div class="form-grid-2">
+            <label>绑定指标 <select id="body-metric"></select></label>
+            <label>Fallback <select id="body-fallback"></select></label>
+          </div>
+          <div class="form-grid-4">
+            <label>活跃≥ <input type="number" id="body-lvl0" step="1" /></label>
+            <label>高载≥ <input type="number" id="body-lvl1" step="1" /></label>
+            <label>低FPS <input type="number" id="body-fps0" min="0.5" max="4" step="0.1" /></label>
+            <label>高FPS <input type="number" id="body-fps1" min="0.5" max="4" step="0.1" /></label>
+          </div>
+        </div>
+
+        <div class="slot-group">
+          <div class="slot-head">
+            <span class="slot-name">槽位 2：冷暖色调 (<code>mood_tint</code>)</span>
+            <label class="inline-check"><input type="checkbox" id="mood-enabled" /> 启用</label>
+          </div>
+          <div class="form-grid-2">
+            <label>绑定指标 <select id="mood-metric"></select></label>
+            <label>Fallback <select id="mood-fallback"></select></label>
+          </div>
+          <div class="form-grid-2">
+            <label>温热阈值≥ <input type="number" id="mood-lvl0" step="1" /></label>
+            <label>高温阈值≥ <input type="number" id="mood-lvl1" step="1" /></label>
+          </div>
+        </div>
+
+        <div class="slot-group">
+          <div class="slot-head">
+            <span class="slot-name">槽位 3：手持道具 (<code>held_prop</code>)</span>
+            <label class="inline-check"><input type="checkbox" id="prop-enabled" /> 启用</label>
+          </div>
+          <div class="form-grid-2">
+            <label>绑定指标 <select id="prop-metric"></select></label>
+            <label>Fallback <select id="prop-fallback"></select></label>
+          </div>
+          <div class="form-grid-2">
+            <label>显示道具 <select id="prop-id"></select></label>
+            <label>驱动模式
+              <select id="prop-driver">
+                <option value="level">level (档位/液位)</option>
+                <option value="rate">rate (转速/频次)</option>
+                <option value="none">none</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <details class="subcard">
+        <summary class="details-summary">
+          <span>异常抢占告警表 (<code>alerts[]</code> · 2进5出滞回)</span>
+          <button id="btn-add-alert" class="btn btn-xs" type="button">+ 新增</button>
+        </summary>
+        <div id="alerts-list" class="compact-list"></div>
+      </details>
+
+      <details class="subcard">
+        <summary class="details-summary">
+          <span>轮播槽位列表 (<code>tray_rotation_slots[]</code>)</span>
+          <button id="btn-add-rot-slot" class="btn btn-xs" type="button">+ 新增</button>
+        </summary>
+        <div id="rot-slots-list" class="compact-list"></div>
+      </details>
+
+      <div class="subcard export-card">
+        <div class="subcard-title">导出标准角色包 (兼容 PaceSpirit.exe 热加载)</div>
+        <div id="export-stats" class="export-stats">--</div>
+        <div class="form-grid-2">
+          <button id="btn-export-zip" class="btn btn-primary" type="button">导出 .zip 角色包</button>
+          <button id="btn-export-dir" class="btn" type="button">导出到文件夹</button>
+        </div>
+        <details class="manifest-details">
+          <summary class="details-summary">
+            <span>实时 <code>manifest.json</code> 预览</span>
+            <button id="btn-copy-manifest" class="btn btn-xs" type="button">复制 JSON</button>
+          </summary>
+          <pre id="manifest-preview"></pre>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL 1: START / BLANK OR TEMPLATE ==================== -->
+  <div id="modal-start" class="sc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-start-title">
+    <div class="sc-modal sc-modal-wide">
+      <div class="sc-modal-head">
+        <div>
+          <h3 id="modal-start-title">开始创作 / 新建场景</h3>
+          <div class="hint">可随时点击顶部「新建 / 模板」重新选择</div>
+        </div>
+        <button id="btn-close-start" class="btn btn-xs" type="button">关闭</button>
+      </div>
+      <div class="start-grid">
+        <div class="subcard start-col">
+          <div class="subcard-title">从空白画布重头创建</div>
+          <p class="hint">自由定义画布尺寸，之后上传透明 PNG 帧 / GIF 动图 / 单图，像地图编辑器一样一层层搭建你的专属小灵或联动场景。</p>
+          <div id="start-size-presets" class="btn-group">
+            <button class="btn btn-xs active" data-w="64" data-h="64" type="button">64×64 (单灵)</button>
+            <button class="btn btn-xs" data-w="96" data-h="64" type="button">96×64 (桌面组合)</button>
+            <button class="btn btn-xs" data-w="160" data-h="64" type="button">160×64 (多灵并排)</button>
+          </div>
+          <div class="form-grid-2">
+            <label>画布宽 (px) <input type="number" id="start-w" min="32" max="256" value="64" /></label>
+            <label>画布高 (px) <input type="number" id="start-h" min="32" max="256" value="64" /></label>
+          </div>
+          <button id="btn-start-blank" class="btn btn-primary full-width" type="button">创建空白画布</button>
+        </div>
+
+        <div class="subcard start-col">
+          <div class="subcard-title">或从内置模板起步（含预置图层与示例绑定）</div>
+          <div id="sc-templates-list" class="start-tpl-list"></div>
+        </div>
+      </div>
+      <div class="subcard start-open-bar">
+        <div class="start-open-text">
+          <strong>打开已有配置 / 角色包继续编辑</strong>
+          <span class="hint">支持直接导入 Studio 导出的 <code>.zip</code> 场景包或解压后的角色包文件夹</span>
+        </div>
+        <div class="btn-group">
+          <button id="btn-start-open-zip" class="btn btn-primary" type="button">导入 .zip 配置</button>
+          <button id="btn-start-open-dir" class="btn" type="button">导入文件夹</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: IMPORT BUILTIN SCENE ASSETS ==================== -->
+  <div id="modal-builtin-assets" class="sc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-builtin-title">
+    <div class="sc-modal">
+      <div class="sc-modal-head">
+        <div>
+          <h3 id="modal-builtin-title">导入内置素材</h3>
+          <div class="hint">点选任一内置角色、情绪特效或道具即可直接生成图层</div>
+        </div>
+        <button id="btn-close-builtin" class="btn btn-xs" type="button">关闭</button>
+      </div>
+      <div class="sc-modal-body">
+        <div id="sc-asset-cats" class="btn-group">
+          <button class="btn btn-xs active" data-cat="all" type="button">全部</button>
+          <button class="btn btn-xs" data-cat="character" type="button">角色</button>
+          <button class="btn btn-xs" data-cat="effect" type="button">情绪 / 特效</button>
+          <button class="btn btn-xs" data-cat="prop" type="button">道具 / 仪表</button>
+        </div>
+        <div id="sc-builtin-assets" class="sc-assets-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 3: EXPORT SCENE PACK ==================== -->
+  <div id="modal-export" class="sc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-export-title">
+    <div class="sc-modal">
+      <div class="sc-modal-head">
+        <h3 id="modal-export-title">导出场景包 (Pack v2)</h3>
+        <button id="btn-close-export" class="btn btn-xs" type="button">关闭</button>
+      </div>
+      <div class="sc-modal-body">
+        <div class="form-grid-3">
+          <label>Pack ID <input type="text" id="sc-meta-id" value="custom_spirit_v2" /></label>
+          <label>显示名称 <input type="text" id="sc-meta-name" value="芯灵场景包" /></label>
+          <label>作者 <input type="text" id="sc-meta-author" value="PaceSpirit Studio" /></label>
+        </div>
+        <div id="sc-export-empty-warn" class="warn-banner hidden">当前场景还没有任何透明图层，请至少添加 1 个图层后再导出。</div>
+        <div id="sc-export-stats" class="export-stats">--</div>
+        <div class="form-grid-2">
+          <button id="btn-sc-export-zip" class="btn btn-primary" type="button">导出 .zip 场景包</button>
+          <button id="btn-sc-export-dir" class="btn" type="button">导出到文件夹</button>
+        </div>
+        <details class="manifest-details">
+          <summary class="details-summary"><span>实时场景 <code>manifest.json</code> 预览</span></summary>
+          <pre id="sc-manifest-preview"></pre>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 4: GODOT-STYLE SPRITESHEET SLICER ==================== -->
+  <div id="modal-spritesheet" class="sc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-ss-title">
+    <div class="sc-modal sc-modal-wide">
+      <div class="sc-modal-head">
+        <div>
+          <h3 id="modal-ss-title">从多帧大图切帧（雪碧图）</h3>
+          <div class="hint">设定行列网格后，逐格点击即可按顺序挑选动画帧（支持 Shift 连选整段）</div>
+        </div>
+        <button id="btn-close-ss" class="btn btn-xs" type="button">关闭</button>
+      </div>
+
+      <input type="file" id="ss-file-input" accept="image/*" hidden />
+
+      <div id="ss-empty-picker" class="dropzone add-dropzone">
+        <div>拖入包含多帧的大图（如横向连帧条、网格雪碧图 PNG）</div>
+        <div class="dropzone-sub">也可点击下方按钮浏览文件</div>
+        <button id="btn-ss-pick-file" class="btn btn-primary" type="button">选择多帧大图</button>
+      </div>
+
+      <div id="ss-editor-body" class="sc-modal-body hidden">
+        <div class="ss-toolbar">
+          <div class="ss-file-meta">
+            <span id="ss-file-info" class="pill">--</span>
+            <button id="btn-ss-repick" class="btn btn-xs" type="button">换图</button>
+          </div>
+          <div class="ss-grid-inputs">
+            <label>列 <input type="number" id="ss-cols" min="1" max="32" value="4" /></label>
+            <label>行 <input type="number" id="ss-rows" min="1" max="32" value="1" /></label>
+            <label>FPS <input type="number" id="ss-fps" min="0.5" max="15" step="0.5" value="5" /></label>
+            <label class="inline-check"><input type="checkbox" id="ss-crop-union" checked /> 自动对齐去透明边</label>
+          </div>
+        </div>
+
+        <div class="ss-select-bar">
+          <div class="btn-group">
+            <button id="btn-ss-select-nonempty" class="btn btn-xs" type="button">全选非空</button>
+            <button id="btn-ss-select-all" class="btn btn-xs" type="button">全选</button>
+            <button id="btn-ss-clear" class="btn btn-xs" type="button">清空</button>
+          </div>
+          <div id="ss-row-btns" class="btn-group ss-row-btns"></div>
+        </div>
+
+        <div id="ss-grid-wrap" class="ss-grid-wrap">
+          <canvas id="ss-grid-canvas" width="256" height="128"></canvas>
+        </div>
+
+        <div class="ss-footer">
+          <div class="ss-preview-box">
+            <canvas id="ss-anim-preview" width="48" height="48"></canvas>
+            <span id="ss-sel-stats" class="muted-tag">已选 0 帧</span>
+          </div>
+          <button id="btn-ss-confirm" class="btn btn-primary" type="button" disabled>确认导入选中帧</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
