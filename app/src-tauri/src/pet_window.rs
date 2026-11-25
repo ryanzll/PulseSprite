@@ -1,3 +1,4 @@
+use crate::i18n::{self, AppLanguage};
 use pacespirit_core::RgbaImage;
 use std::sync::mpsc::Receiver;
 
@@ -11,6 +12,7 @@ pub enum PetWindowCommand {
         show_metrics: bool,
         size_px: u32,
     },
+    SetLanguage(AppLanguage),
     ResetPosition,
     Shutdown,
 }
@@ -34,6 +36,7 @@ pub struct PetWindowInit {
     pub opacity: u8,
     pub x: Option<i32>,
     pub y: Option<i32>,
+    pub language: AppLanguage,
 }
 
 /// Clamps window top-left coordinate so at least the full widget remains visible inside virtual desktop bounds.
@@ -198,6 +201,7 @@ mod imp {
         show_metrics: bool,
         size_px: u32,
         opacity: u8,
+        language: AppLanguage,
         pos: Option<(i32, i32)>,
         last_frame: Option<RgbaImage>,
         dib: DibBuffer,
@@ -416,6 +420,13 @@ mod imp {
                         apply_click_through_style(hwnd, click_through);
                     }
                 }
+                PetWindowCommand::SetLanguage(lang) => {
+                    WIN_STATE.with(|cell| {
+                        if let Some(st) = cell.borrow_mut().as_mut() {
+                            st.language = lang;
+                        }
+                    });
+                }
                 PetWindowCommand::ResetPosition => {
                     WIN_STATE.with(|cell| {
                         if let Some(st) = cell.borrow_mut().as_mut() {
@@ -443,13 +454,15 @@ mod imp {
                     st.click_through,
                     st.show_metrics,
                     st.size_px,
+                    st.language,
                     st.event_tx.clone(),
                 )
             })
         });
-        let Some((click_through, show_metrics, size_px, event_tx)) = snapshot else {
+        let Some((click_through, show_metrics, size_px, language, event_tx)) = snapshot else {
             return;
         };
+        let s = i18n::strings(language);
 
         unsafe {
             let Ok(hmenu) = CreatePopupMenu() else {
@@ -460,41 +473,41 @@ mod imp {
                 let _ = AppendMenuW(menu, flags, id, PCWSTR::from_raw(wide.as_ptr()));
             };
 
-            append_item(hmenu, MF_STRING, CMD_MENU_SETTINGS, "打开设置面板");
+            append_item(hmenu, MF_STRING, CMD_MENU_SETTINGS, s.pet_menu_settings);
             let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
             append_item(
                 hmenu,
                 MF_STRING | if click_through { MF_CHECKED } else { MF_UNCHECKED },
                 CMD_MENU_LOCK,
-                "锁定位置（鼠标穿透）",
+                s.pet_menu_lock,
             );
             append_item(
                 hmenu,
                 MF_STRING | if show_metrics { MF_CHECKED } else { MF_UNCHECKED },
                 CMD_MENU_METRICS,
-                "底部显示多指标读数",
+                s.pet_menu_metrics,
             );
             let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
             append_item(
                 hmenu,
                 MF_STRING | if size_px == 48 { MF_CHECKED } else { MF_UNCHECKED },
                 CMD_MENU_SIZE_48,
-                "尺寸：小 (48px)",
+                s.pet_menu_size_48,
             );
             append_item(
                 hmenu,
                 MF_STRING | if size_px == 64 { MF_CHECKED } else { MF_UNCHECKED },
                 CMD_MENU_SIZE_64,
-                "尺寸：中 (64px)",
+                s.pet_menu_size_64,
             );
             append_item(
                 hmenu,
                 MF_STRING | if size_px == 96 { MF_CHECKED } else { MF_UNCHECKED },
                 CMD_MENU_SIZE_96,
-                "尺寸：大 (96px)",
+                s.pet_menu_size_96,
             );
             let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
-            append_item(hmenu, MF_STRING, CMD_MENU_HIDE, "隐藏悬浮小灵");
+            append_item(hmenu, MF_STRING, CMD_MENU_HIDE, s.pet_menu_hide);
 
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
@@ -733,6 +746,7 @@ mod imp {
                             show_metrics: init.show_metrics,
                             size_px: init.size_px,
                             opacity: init.opacity,
+                            language: init.language,
                             pos,
                             last_frame: None,
                             dib: DibBuffer {

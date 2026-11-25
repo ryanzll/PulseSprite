@@ -51,6 +51,20 @@ import {
   type BuiltPackV2Result,
   type PackMeta
 } from "./core/zipExporter.ts";
+import {
+  applyDomTranslations,
+  getLang,
+  localizeErrorMessage,
+  localizeResolverDesc,
+  localizeRevivalWarning,
+  lv0TemplateName,
+  metricLabel,
+  presetName,
+  propLabel,
+  setLang,
+  t,
+  type StudioLang
+} from "./i18n.ts";
 import { SceneEditorController } from "./sceneEditor.ts";
 
 interface SimMetricEntry {
@@ -92,7 +106,7 @@ let manualProp = "builtin:mem_bar";
 
 let packMeta: PackMeta = {
   id: "custom_spirit_v2",
-  name: "芯灵水滴 (Studio 创作)",
+  name: t("tray.metaDefaultName"),
   author: "PaceSpirit Studio User",
   macosTemplate: false
 };
@@ -187,13 +201,13 @@ function fillMetricSelect(selectEl: HTMLSelectElement, allowNone: boolean, selec
   if (allowNone) {
     const noneOpt = document.createElement("option");
     noneOpt.value = "";
-    noneOpt.textContent = "(无降级)";
+    noneOpt.textContent = t("tray.noFallback");
     selectEl.appendChild(noneOpt);
   }
   for (const m of STANDARD_METRICS) {
     const opt = document.createElement("option");
     opt.value = m.key;
-    opt.textContent = `${m.key} (${m.label})`;
+    opt.textContent = `${m.key} (${metricLabel(m.key)})`;
     selectEl.appendChild(opt);
   }
   selectEl.value = selectedVal;
@@ -204,7 +218,7 @@ function fillPropSelect(selectEl: HTMLSelectElement, selectedVal: string): void 
   for (const p of BUILTIN_PROP_CATALOG) {
     const opt = document.createElement("option");
     opt.value = p.id;
-    opt.textContent = `${p.label} [${p.id}]`;
+    opt.textContent = `${propLabel(p.id, p.label)} [${p.id}]`;
     selectEl.appendChild(opt);
   }
   selectEl.value = selectedVal || "builtin:none";
@@ -378,16 +392,18 @@ function updateHeaderBadges(): void {
     const dims = sceneEditor.getSceneDims();
     const count = sceneEditor.getSceneLayerCount();
     el("hdr-frame-count").textContent =
-      count === 0 ? `${dims.w}×${dims.h} · 空白画布` : `${dims.w}×${dims.h} · ${count} 图层`;
-    el("hdr-level-badge").textContent = "场景创作";
+      count === 0
+        ? t("hdr.blankCanvasBadge", { w: dims.w, h: dims.h })
+        : t("hdr.sceneLayersBadge", { w: dims.w, h: dims.h, count });
+    el("hdr-level-badge").textContent = t("hdr.wsScene");
     return;
   }
-  el("hdr-frame-count").textContent = `${getTotalFrameCount()} 帧 × 3 尺寸`;
+  el("hdr-frame-count").textContent = t("hdr.trayFramesBadge", { count: getTotalFrameCount() });
   const labels: Record<typeof activeLevel, string> = {
-    lv0: "Lv 0 模板",
-    lv1: "Lv 1 单图复活",
-    lv2: "Lv 2 动图拆帧",
-    lv3: "Lv 3 帧级精调"
+    lv0: t("tray.lv0Tab"),
+    lv1: t("tray.lv1Tab"),
+    lv2: t("tray.lv2Tab"),
+    lv3: t("tray.lv3Tab")
   };
   el("hdr-level-badge").textContent = labels[activeLevel];
 }
@@ -424,6 +440,7 @@ function renderLv0Templates(): void {
     const card = document.createElement("div");
     card.className = "template-card" + (selectedTemplateId === tpl.id ? " active" : "");
 
+    const tplTitle = lv0TemplateName(tpl.id, tpl.name);
     const left = document.createElement("div");
     left.className = "template-left";
     const cvs = document.createElement("canvas");
@@ -431,23 +448,23 @@ function renderLv0Templates(): void {
     const info = document.createElement("div");
     const title = document.createElement("div");
     title.className = "subcard-title";
-    title.textContent = tpl.name;
+    title.textContent = tplTitle;
     const sub = document.createElement("div");
     sub.className = "muted-tag";
-    sub.textContent = `ID: ${tpl.id} · 16×16 黄金构图`;
+    sub.textContent = t("tray.tplSub", { id: tpl.id });
     info.append(title, sub);
     left.append(cvs, info);
 
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn btn-xs" + (selectedTemplateId === tpl.id ? " btn-primary" : "");
-    btn.textContent = selectedTemplateId === tpl.id ? "使用中" : "选用模板";
+    btn.textContent = selectedTemplateId === tpl.id ? t("tray.tplUsing") : t("tray.tplUse");
     btn.onclick = () => {
       selectedTemplateId = tpl.id;
       bakedStates = bakePixelSafeTrayStates(tpl.base16);
       renderLv0Templates();
       markPackDirty();
-      showToast(`已选用模板并烘焙 5 状态：${tpl.name}`);
+      showToast(t("toast.tplBaked", { name: tplTitle }));
     };
 
     card.append(left, btn);
@@ -461,7 +478,7 @@ function renderStateStripInto(container: HTMLElement): void {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "baked-state-chip" + (lv3ActiveState === stateName ? " active" : "");
-    chip.title = `点击进入 Lv 3 编辑 ${stateName}`;
+    chip.title = t("tray.chipTitle", { state: stateName });
 
     const thumbs = document.createElement("div");
     thumbs.className = "baked-state-thumbs";
@@ -507,14 +524,23 @@ function runLv1Revival(bakeToPack: boolean): void {
   const statsEl = el("lv1-metrics");
   statsEl.innerHTML = "";
   const line1 = document.createElement("div");
-  line1.textContent = `原图尺寸：${lv1SourceImage.width}×${lv1SourceImage.height} → 裁剪：${res.trimmedPreview.width}×${res.trimmedPreview.height}`;
+  line1.textContent = t("tray.lv1Stats1", {
+    w: lv1SourceImage.width,
+    h: lv1SourceImage.height,
+    cw: res.trimmedPreview.width,
+    ch: res.trimmedPreview.height
+  });
   const line2 = document.createElement("div");
-  line2.textContent = `有效轮廓占比：${(res.opaqueRatio * 100).toFixed(1)}% · 边缘对比度：${res.edgeContrast.toFixed(1)}`;
+  line2.textContent = t("tray.lv1Stats2", {
+    ratio: (res.opaqueRatio * 100).toFixed(1),
+    contrast: res.edgeContrast.toFixed(1)
+  });
   statsEl.append(line1, line2);
 
   const warnEl = el("lv1-warning");
-  if (res.warning) {
-    warnEl.textContent = `可读性提醒：${res.warning}`;
+  const localizedWarn = localizeRevivalWarning(res.warning);
+  if (localizedWarn) {
+    warnEl.textContent = t("tray.lv1WarnPrefix", { msg: localizedWarn });
     warnEl.classList.remove("hidden");
   } else {
     warnEl.textContent = "";
@@ -524,7 +550,7 @@ function runLv1Revival(bakeToPack: boolean): void {
   if (bakeToPack) {
     bakedStates = bakePixelSafeTrayStates(res.base16);
     markPackDirty();
-    showToast("单图复活完成，已离线烘焙 5 状态 14 帧");
+    showToast(t("toast.lv1Done"));
   }
 }
 
@@ -533,7 +559,7 @@ async function handleLv1File(file: File): Promise<void> {
     lv1SourceImage = await decodeFileToRgba(file);
     runLv1Revival(true);
   } catch (err) {
-    showToast(`图片加载失败: ${String(err)}`);
+    showToast(t("toast.imgLoadFailed", { err: String(err) }));
   }
 }
 
@@ -557,7 +583,7 @@ async function processLv2Source(): Promise<void> {
       const rows = parseInt(el<HTMLInputElement>("lv2-rows").value, 10) || 1;
       const defaultMs = parseInt(el<HTMLInputElement>("lv2-default-ms").value, 10) || 300;
       rawFrames = sliceSpriteSheet(rgba, cols, rows, defaultMs);
-      sourceDesc = `雪碧图 ${cols}×${rows}`;
+      sourceDesc = t("tray.lv2SrcSheet", { cols, rows });
     } else if (lowerName.endsWith(".gif") || (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46)) {
       rawFrames = decodeGif(bytes);
       sourceDesc = "GIF";
@@ -566,19 +592,23 @@ async function processLv2Source(): Promise<void> {
       (bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71)
     ) {
       rawFrames = await decodeApngFramesInBrowser(bytes);
-      sourceDesc = rawFrames.length > 1 ? "APNG" : "静态 PNG";
+      sourceDesc = rawFrames.length > 1 ? "APNG" : t("tray.lv2SrcStaticPng");
     } else {
       const rgba = await decodeFileToRgba(lv2SourceFile);
       rawFrames = [{ image: rgba, ms: 500 }];
-      sourceDesc = "静态位图";
+      sourceDesc = t("tray.lv2SrcStaticBmp");
     }
 
     if (rawFrames.length === 0) {
-      throw new Error("未解析出有效非透明帧");
+      throw new Error(t("tray.lv2ErrNoFrames"));
     }
 
     lv2DecodedFrames = decimateFrames(rawFrames, maxFrames, addOutline);
-    statusEl.textContent = `${sourceDesc}: ${rawFrames.length} 帧 → 抽帧 ${lv2DecodedFrames.length} 帧`;
+    statusEl.textContent = t("tray.lv2DecodedSummary", {
+      src: sourceDesc,
+      raw: rawFrames.length,
+      out: lv2DecodedFrames.length
+    });
     applyBtn.disabled = lv2DecodedFrames.length === 0;
 
     const strip = el("lv2-decoded-strip");
@@ -596,7 +626,7 @@ async function processLv2Source(): Promise<void> {
   } catch (err) {
     lv2DecodedFrames = [];
     applyBtn.disabled = true;
-    statusEl.textContent = `解析失败: ${String(err)}`;
+    statusEl.textContent = t("tray.lv2DecodeErr", { err: String(err) });
   }
 }
 
@@ -624,7 +654,11 @@ function renderLv3Frames(): void {
   const totalMs = frames.reduce((a, b) => a + b.ms, 0);
   const avgMs = frames.length > 0 ? totalMs / frames.length : 500;
   const avgFps = 1000 / Math.max(1, avgMs);
-  el("lv3-state-stats").textContent = `${frames.length} 帧 · 总 ${totalMs}ms · 基准 ${avgFps.toFixed(2)} fps`;
+  el("lv3-state-stats").textContent = t("tray.lv3StateStats", {
+    count: frames.length,
+    total: totalMs,
+    fps: avgFps.toFixed(2)
+  });
 
   const list = el("lv3-frames-list");
   list.innerHTML = "";
@@ -672,7 +706,7 @@ function renderLv3Frames(): void {
       qBtn.type = "button";
       qBtn.className = "btn btn-xs";
       qBtn.textContent = `${presetMs}`;
-      qBtn.title = `设为 ${presetMs}ms`;
+      qBtn.title = t("tray.lv3PresetMsTitle", { ms: presetMs });
       qBtn.onclick = () => {
         frame.ms = presetMs;
         markPackDirty();
@@ -703,7 +737,7 @@ function renderLv3Frames(): void {
     const dupBtn = document.createElement("button");
     dupBtn.type = "button";
     dupBtn.className = "btn btn-xs";
-    dupBtn.textContent = "复制";
+    dupBtn.textContent = t("tray.lv3Dup");
     dupBtn.onclick = () => {
       frames.splice(idx + 1, 0, makeMultiSizeFrame(cloneRgba(frame.img16), frame.ms));
       markPackDirty();
@@ -712,7 +746,7 @@ function renderLv3Frames(): void {
     const repBtn = document.createElement("button");
     repBtn.type = "button";
     repBtn.className = "btn btn-xs";
-    repBtn.textContent = "替换图";
+    repBtn.textContent = t("tray.lv3Replace");
     repBtn.onclick = () => {
       lv3ReplaceIdx = idx;
       el<HTMLInputElement>("lv3-replace-input").click();
@@ -721,7 +755,7 @@ function renderLv3Frames(): void {
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.className = "btn btn-xs btn-danger";
-    delBtn.textContent = "删";
+    delBtn.textContent = t("sc.delShort");
     delBtn.disabled = frames.length <= 1;
     delBtn.onclick = () => {
       if (frames.length <= 1) return;
@@ -752,7 +786,7 @@ function getActiveVisualTuple(): {
       mood: manualMood,
       prop: manualProp,
       speedMultiplier: 1.0,
-      desc: `手动锁定预览 (${manualState} + ${manualProp})`,
+      desc: t("tray.manualDesc", { state: manualState, prop: manualProp }),
       targetFps: 2.0
     };
   }
@@ -761,7 +795,7 @@ function getActiveVisualTuple(): {
     mood: lastResolved.moodTint,
     prop: lastResolved.prop,
     speedMultiplier: lastResolved.speedMultiplier,
-    desc: lastResolved.statusDesc,
+    desc: localizeResolverDesc(lastResolved.statusDesc),
     targetFps: lastResolved.targetFps
   };
 }
@@ -785,8 +819,13 @@ function drawCurrentPreviewFrame(): void {
   );
   el("zoom-px-label").textContent = String(displaySize);
   el("out-combo").textContent = `${vis.state} / ${vis.mood} / ${vis.prop}`;
-  el("out-timing").textContent =
-    `${vis.targetFps.toFixed(1)} fps · 倍速 ${vis.speedMultiplier.toFixed(2)}× · 当前帧 ${delayMs}ms (帧 ${idx + 1}/${currentCompositedFrames.length})`;
+  el("out-timing").textContent = t("tray.timingLine", {
+    fps: vis.targetFps.toFixed(1),
+    speed: vis.speedMultiplier.toFixed(2),
+    delay: delayMs,
+    idx: idx + 1,
+    total: currentCompositedFrames.length
+  });
   el("out-desc").textContent = vis.desc;
 }
 
@@ -861,7 +900,7 @@ function renderSimMetricsGrid(): void {
     const top = document.createElement("div");
     top.className = "sim-card-top";
     const nameEl = document.createElement("strong");
-    nameEl.textContent = meta.label;
+    nameEl.textContent = metricLabel(meta.key);
     const valEl = document.createElement("span");
     valEl.textContent = entry.available ? `${entry.value} ${meta.unit}` : "N/A";
     top.append(nameEl, valEl);
@@ -898,7 +937,7 @@ function renderSimMetricsGrid(): void {
       syncPreviewCombo(true);
     };
     const chkSpan = document.createElement("span");
-    chkSpan.textContent = "传感器可用 (available)";
+    chkSpan.textContent = t("tray.simAvail");
     chkLabel.append(chk, chkSpan);
 
     card.append(top, keyEl, slider, chkLabel);
@@ -957,14 +996,14 @@ function applySimScenario(scenario: string): void {
   } else {
     stepSimulationTick(1000);
   }
-  showToast(`已切换模拟情景：${scenario}`);
+  showToast(t("toast.simScenario", { scenario }));
 }
 
 // ==================== RIGHT COLUMN: META, FREE WIRING & EXPORT ====================
 
 function onBindingProfileEdited(): void {
   bindingProfile.id = "custom";
-  bindingProfile.name = "自定义配置";
+  bindingProfile.name = t("preset.custom");
   resolver.setProfile(bindingProfile);
   cachedBuildResult = null;
   lastResolved = resolver.process(buildSimSnapshot(), simClockMs);
@@ -983,13 +1022,14 @@ function renderPresetsList(): void {
     btn.type = "button";
     btn.className = "preset-btn" + (bindingProfile.id === preset.id ? " active" : "");
 
-    const t = document.createElement("div");
-    t.className = "preset-btn-title";
-    t.textContent = preset.name;
+    const displayName = presetName(preset.id, preset.name);
+    const tEl = document.createElement("div");
+    tEl.className = "preset-btn-title";
+    tEl.textContent = displayName;
     const s = document.createElement("div");
     s.className = "preset-btn-sub";
     s.textContent = preset.tray_mode;
-    btn.append(t, s);
+    btn.append(tEl, s);
 
     btn.onclick = () => {
       bindingProfile = getPresetById(preset.id);
@@ -1000,7 +1040,7 @@ function renderPresetsList(): void {
       renderHysteresisBadges();
       syncPreviewCombo(true);
       refreshExportSummary();
-      showToast(`已切换情景预设：${preset.name}`);
+      showToast(t("toast.presetSwitched", { name: displayName }));
     };
     row.appendChild(btn);
   }
@@ -1036,7 +1076,7 @@ function renderAlertsList(): void {
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.className = "btn btn-xs btn-danger";
-    delBtn.textContent = "删";
+    delBtn.textContent = t("sc.delShort");
     delBtn.onclick = () => {
       bindingProfile.alerts.splice(idx, 1);
       renderAlertsList();
@@ -1057,7 +1097,7 @@ function renderAlertsList(): void {
     const gteInp = document.createElement("input");
     gteInp.type = "number";
     gteInp.value = String(rule.gte);
-    gteInp.title = "触发阈值 >=";
+    gteInp.title = t("tray.alertGteTitle");
     gteInp.oninput = () => {
       rule.gte = parseFloat(gteInp.value) || 0;
       onBindingProfileEdited();
@@ -1067,7 +1107,7 @@ function renderAlertsList(): void {
     enterInp.type = "number";
     enterInp.min = "1";
     enterInp.value = String(rule.enter);
-    enterInp.title = "进入连续次数";
+    enterInp.title = t("tray.alertEnterTitle");
     enterInp.oninput = () => {
       rule.enter = Math.max(1, parseInt(enterInp.value, 10) || 2);
       onBindingProfileEdited();
@@ -1077,7 +1117,7 @@ function renderAlertsList(): void {
     exitInp.type = "number";
     exitInp.min = "1";
     exitInp.value = String(rule.exit);
-    exitInp.title = "退出连续次数";
+    exitInp.title = t("tray.alertExitTitle");
     exitInp.oninput = () => {
       rule.exit = Math.max(1, parseInt(exitInp.value, 10) || 5);
       onBindingProfileEdited();
@@ -1111,7 +1151,7 @@ function renderAlertsList(): void {
     prioInp.type = "number";
     prioInp.min = "1";
     prioInp.value = String(rule.priority);
-    prioInp.title = "优先级 (越小越优先)";
+    prioInp.title = t("tray.alertPrioTitle");
     prioInp.oninput = () => {
       rule.priority = Math.max(1, parseInt(prioInp.value, 10) || 1);
       onBindingProfileEdited();
@@ -1142,7 +1182,7 @@ function renderRotationSlotsList(): void {
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.className = "btn btn-xs btn-danger";
-    delBtn.textContent = "删";
+    delBtn.textContent = t("sc.delShort");
     delBtn.disabled = bindingProfile.tray_rotation_slots.length <= 1;
     delBtn.onclick = () => {
       if (bindingProfile.tray_rotation_slots.length <= 1) return;
@@ -1157,7 +1197,7 @@ function renderRotationSlotsList(): void {
 
     const bmSel = document.createElement("select");
     fillMetricSelect(bmSel, false, slot.body_anim.metric);
-    bmSel.title = "动作指标";
+    bmSel.title = t("tray.rotBodyTitle");
     bmSel.onchange = () => {
       slot.body_anim.metric = bmSel.value;
       onBindingProfileEdited();
@@ -1165,7 +1205,7 @@ function renderRotationSlotsList(): void {
 
     const pmSel = document.createElement("select");
     fillMetricSelect(pmSel, false, slot.held_prop.metric);
-    pmSel.title = "道具指标";
+    pmSel.title = t("tray.rotPropMetricTitle");
     pmSel.onchange = () => {
       slot.held_prop.metric = pmSel.value;
       onBindingProfileEdited();
@@ -1173,7 +1213,7 @@ function renderRotationSlotsList(): void {
 
     const propSel = document.createElement("select");
     fillPropSelect(propSel, slot.held_prop.prop);
-    propSel.title = "槽位道具";
+    propSel.title = t("tray.rotPropTitle");
     propSel.onchange = () => {
       slot.held_prop.prop = propSel.value;
       onBindingProfileEdited();
@@ -1232,8 +1272,11 @@ function refreshExportSummary(): void {
   const built = getOrBuildPackResult();
   const totalFrames = getTotalFrameCount();
   const kb = (built.zipBytes.length / 1024).toFixed(1);
-  el("export-stats").textContent =
-    `5 状态 · ${totalFrames} 帧 × 3 尺寸 · 共 ${built.files.size} 个文件 · ZIP 体积 ${kb} KB`;
+  el("export-stats").textContent = t("tray.exportStats", {
+    frames: totalFrames,
+    files: built.files.size,
+    kb
+  });
   el("manifest-preview").textContent = built.manifestJson;
 }
 
@@ -1241,20 +1284,62 @@ function doExportZip(): void {
   const built = getOrBuildPackResult();
   const safeId = packMeta.id.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "custom_spirit_v2";
   triggerZipDownload(safeId, built.zipBytes);
-  showToast(`已导出 ${safeId}.zip (${(built.zipBytes.length / 1024).toFixed(1)} KB)`);
+  showToast(t("toast.exportedZip", { id: safeId, kb: (built.zipBytes.length / 1024).toFixed(1) }));
 }
 
 async function doExportDirectory(): Promise<void> {
   try {
     const built = getOrBuildPackResult();
     const count = await exportPackToDirectory(built.files);
-    showToast(`已写入目录，共生成 ${count} 个文件`);
+    showToast(t("toast.exportedDir", { count }));
   } catch (err) {
-    showToast(err instanceof Error ? err.message : String(err));
+    const raw = err instanceof Error ? err.message : String(err);
+    showToast(localizeErrorMessage(raw));
   }
 }
 
+function applyLanguage(lang: StudioLang): void {
+  const normalized = setLang(lang);
+  el("btn-lang-zh").classList.toggle("active", normalized === "zh-CN");
+  el("btn-lang-en").classList.toggle("active", normalized === "en-US");
+  applyDomTranslations(document);
+
+  el("btn-play-pause").textContent = isPlaying ? t("tray.playPause") : t("tray.playResume");
+
+  const metaNameInp = el<HTMLInputElement>("meta-name");
+  if (
+    metaNameInp.value === "芯灵水滴 (Studio 创作)" ||
+    metaNameInp.value === "Aqua Droplet (Studio)"
+  ) {
+    packMeta.name = t("tray.metaDefaultName");
+    metaNameInp.value = packMeta.name;
+    cachedBuildResult = null;
+  }
+
+  updateHeaderBadges();
+  renderLv0Templates();
+  renderAllStatesStrips();
+  renderLv3Frames();
+  renderSimMetricsGrid();
+  syncBindingsControlsFromProfile();
+  fillPropSelect(el<HTMLSelectElement>("preview-manual-prop"), manualProp);
+  drawCurrentPreviewFrame();
+  renderHysteresisBadges();
+  refreshExportSummary();
+
+  if (lv1SourceImage) {
+    runLv1Revival(false);
+  }
+  if (lv2SourceFile) {
+    void processLv2Source();
+  }
+  sceneEditor?.onLanguageChanged();
+}
+
 function bindEvents(): void {
+  el("btn-lang-zh").onclick = () => applyLanguage("zh-CN");
+  el("btn-lang-en").onclick = () => applyLanguage("en-US");
+
   // Level tabs
   document.querySelectorAll<HTMLButtonElement>(".level-tab").forEach((btn) => {
     btn.onclick = () => {
@@ -1278,7 +1363,7 @@ function bindEvents(): void {
     syncBindingsControlsFromProfile();
     renderLv0Templates();
     markPackDirty();
-    showToast("已恢复默认水滴模板与日常综合预设");
+    showToast(t("toast.resetDefault"));
   };
   el("btn-export-zip-top").onclick = doExportZip;
   el("btn-export-dir-top").onclick = () => void doExportDirectory();
@@ -1289,9 +1374,9 @@ function bindEvents(): void {
     const built = getOrBuildPackResult();
     try {
       await navigator.clipboard.writeText(built.manifestJson);
-      showToast("已复制 manifest.json 到剪贴板");
+      showToast(t("toast.copiedManifest"));
     } catch {
-      showToast("剪贴板不可用，请直接从下方预览复制");
+      showToast(t("toast.copyUnavailable"));
     }
   };
 
@@ -1379,7 +1464,7 @@ function bindEvents(): void {
     bakedStates[targetState] = lv2DecodedFrames.map((f) => makeMultiSizeFrame(f.image, f.ms));
     lv3ActiveState = targetState;
     markPackDirty();
-    showToast(`已将 ${lv2DecodedFrames.length} 帧写入状态 ${targetState}`);
+    showToast(t("toast.lv2Applied", { count: lv2DecodedFrames.length, state: targetState }));
   };
 
   // Lv 3 batch & single-frame replace
@@ -1397,7 +1482,7 @@ function bindEvents(): void {
     }
     (e.target as HTMLInputElement).value = "";
     markPackDirty();
-    showToast(`已向 ${lv3ActiveState} 批量追加 ${files.length} 帧`);
+    showToast(t("toast.lv3Appended", { state: lv3ActiveState, count: files.length }));
   };
   el<HTMLInputElement>("lv3-replace-input").onchange = async (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
@@ -1408,7 +1493,7 @@ function bindEvents(): void {
     if (target) {
       bakedStates[lv3ActiveState][lv3ReplaceIdx] = makeMultiSizeFrame(res.base16, target.ms);
       markPackDirty();
-      showToast(`已替换 ${lv3ActiveState} 第 ${lv3ReplaceIdx + 1} 帧`);
+      showToast(t("toast.lv3Replaced", { state: lv3ActiveState, idx: lv3ReplaceIdx + 1 }));
     }
     lv3ReplaceIdx = null;
     (e.target as HTMLInputElement).value = "";
@@ -1439,7 +1524,7 @@ function bindEvents(): void {
   };
   el("btn-play-pause").onclick = () => {
     isPlaying = !isPlaying;
-    el("btn-play-pause").textContent = isPlaying ? "暂停动画" : "播放动画";
+    el("btn-play-pause").textContent = isPlaying ? t("tray.playPause") : t("tray.playResume");
     scheduleNextAnimTick();
   };
   el("btn-step-frame").onclick = () => {
@@ -1476,7 +1561,7 @@ function bindEvents(): void {
   });
   el("btn-sim-step").onclick = () => {
     stepSimulationTick(1000);
-    showToast(`模拟时钟步进至 ${Math.round(simClockMs / 1000)}s`);
+    showToast(t("toast.simStep", { sec: Math.round(simClockMs / 1000) }));
   };
 
   // Right column Pack Meta
@@ -1614,7 +1699,7 @@ function bindEvents(): void {
     e.preventDefault();
     e.stopPropagation();
     bindingProfile.tray_rotation_slots.push({
-      label: `槽位 ${bindingProfile.tray_rotation_slots.length + 1}`,
+      label: t("tray.slotDefaultName", { n: bindingProfile.tray_rotation_slots.length + 1 }),
       body_anim: {
         metric: "cpu.usage",
         fallback: null,
@@ -1679,6 +1764,7 @@ function init(): void {
 
   refreshExportSummary();
   bindEvents();
+  applyLanguage(getLang());
   syncPreviewCombo(false);
 
   // Smooth ~30fps preview loop for multi-layer Scene Stage (supports up to 15 FPS stages)

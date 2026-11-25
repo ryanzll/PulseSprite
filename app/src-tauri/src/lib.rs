@@ -1,9 +1,11 @@
 mod config;
+mod i18n;
 mod pet_window;
 mod tray;
 mod win_platform;
 
 use config::{load_app_config, FloatingPetConfig};
+use i18n::AppLanguage;
 use pacespirit_core::{
     builtin_prop_catalog, extract_zip_entries, load_pack_from_path, parse_manifest_json,
     preset_by_id, preset_profiles, BindingProfile, BuiltinPropInfo, HysteresisChannel,
@@ -62,6 +64,7 @@ struct FullStateResponse {
     active_composites: Vec<String>,
     packs_dir: String,
     user_packs_dir: String,
+    language: AppLanguage,
 }
 
 #[derive(Serialize)]
@@ -105,9 +108,13 @@ async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullSt
     let channels = shared.channel_states();
     let paused = *shared.paused.lock().unwrap();
     let simulation = shared.simulation.lock().unwrap().clone();
-    let (pet_config, scene_override) = {
+    let (pet_config, scene_override, language) = {
         let cfg = shared.config.lock().unwrap();
-        (cfg.pet.clone(), cfg.scene_overrides.get(&active_pack.id).cloned())
+        (
+            cfg.pet.clone(),
+            cfg.scene_overrides.get(&active_pack.id).cloned(),
+            cfg.language,
+        )
     };
     let active_composites = shared.active_composites.lock().unwrap().clone();
 
@@ -128,6 +135,7 @@ async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullSt
         active_composites,
         packs_dir: primary_packs_dir().to_string_lossy().to_string(),
         user_packs_dir: user_packs_dir().to_string_lossy().to_string(),
+        language,
     })
 }
 
@@ -261,22 +269,23 @@ async fn import_pack_zip(
     apply_default_bindings: bool,
 ) -> Result<PackSummary, String> {
     const MAX_ZIP_BYTES: usize = 20 * 1024 * 1024;
+    let s = i18n::strings(shared.current_language());
     if bytes.is_empty() {
-        return Err("导入文件为空".to_string());
+        return Err(s.err_import_empty.to_string());
     }
     if bytes.len() > MAX_ZIP_BYTES {
-        return Err(format!("角色包体积超过 20 MiB 上限 ({} bytes)", bytes.len()));
+        return Err(format!("{} ({} bytes)", s.err_import_too_large_prefix, bytes.len()));
     }
     if !filename.to_ascii_lowercase().ends_with(".zip") {
-        return Err("仅支持导入 .zip 格式角色包".to_string());
+        return Err(s.err_import_zip_only.to_string());
     }
 
     let entries = extract_zip_entries(&bytes)?;
     let manifest_bytes = entries
         .get("manifest.json")
-        .ok_or_else(|| "压缩包内缺少 manifest.json".to_string())?;
+        .ok_or_else(|| s.err_import_missing_manifest.to_string())?;
     let manifest_str = std::str::from_utf8(manifest_bytes)
-        .map_err(|e| format!("manifest.json 不是有效 UTF-8: {e}"))?;
+        .map_err(|e| format!("{}: {e}", s.err_import_invalid_utf8))?;
     let manifest = parse_manifest_json(manifest_str)?;
 
     let sanitized_id: String = manifest
@@ -298,11 +307,11 @@ async fn import_pack_zip(
 
     let target_dir = user_packs_dir();
     std::fs::create_dir_all(&target_dir)
-        .map_err(|e| format!("创建用户角色包目录失败: {e}"))?;
+        .map_err(|e| format!("{}: {e}", s.err_import_create_dir))?;
     let stage_zip = target_dir.join(format!("{safe_stem}.importing.zip"));
     let target_zip = target_dir.join(format!("{safe_stem}.zip"));
 
-    std::fs::write(&stage_zip, &bytes).map_err(|e| format!("写入暂存包失败: {e}"))?;
+    std::fs::write(&stage_zip, &bytes).map_err(|e| format!("{}: {e}", s.err_import_write_stage))?;
     let validate_res = load_pack_from_path(
         &stage_zip,
         shared.tray_px,
@@ -312,7 +321,7 @@ async fn import_pack_zip(
     );
     if let Err(err) = validate_res {
         let _ = std::fs::remove_file(&stage_zip);
-        return Err(format!("角色包资源校验失败: {err}"));
+        return Err(format!("{}: {err}", s.err_import_validate));
     }
 
     if target_zip.exists() {
@@ -320,7 +329,7 @@ async fn import_pack_zip(
     }
     if let Err(err) = std::fs::rename(&stage_zip, &target_zip) {
         let _ = std::fs::remove_file(&stage_zip);
-        return Err(format!("保存角色包失败: {err}"));
+        return Err(format!("{}: {err}", s.err_import_save));
     }
 
     let summary = shared.rescan_and_reload(&app, Some(&target_zip))?;
@@ -391,6 +400,15 @@ async fn reset_scene_override(
 ) -> Result<(), String> {
     shared.reset_scene_override(&pack_id);
     Ok(())
+}
+
+#[tauri::command]
+async fn set_language(
+    app: AppHandle,
+    shared: State<'_, Arc<AppSharedState>>,
+    language: AppLanguage,
+) -> Result<AppLanguage, String> {
+    Ok(shared.set_language(&app, language))
 }
 
 fn parse_cli_config() -> BenchConfig {
@@ -615,7 +633,8 @@ pub fn run() {
             update_pet_config,
             reset_pet_position,
             save_scene_override,
-            reset_scene_override
+            reset_scene_override,
+            set_language
         ])
         .setup(move |app| {
             // Initialize shared state after Tauri configures Per-Monitor V2 DPI awareness so
@@ -627,7 +646,10 @@ pub fn run() {
             build_tray(&handle, Arc::clone(&shared))?;
             start_tray_ui_worker(handle.clone(), Arc::clone(&shared));
 
-            let pet_cfg = shared.config.lock().unwrap().pet.clone();
+            let (pet_cfg, init_lang) = {
+                let cfg = shared.config.lock().unwrap();
+                (cfg.pet.clone(), cfg.language)
+            };
             if let Ok((pet_handle, pet_rx)) = PetWindowHandle::spawn(PetWindowInit {
                 visible: pet_cfg.enabled,
                 click_through: pet_cfg.click_through,
@@ -636,6 +658,7 @@ pub fn run() {
                 opacity: pet_cfg.opacity,
                 x: pet_cfg.x,
                 y: pet_cfg.y,
+                language: init_lang,
             }) {
                 *shared.pet_window.lock().unwrap() = Some(pet_handle);
                 shared.render_and_dispatch_pet_frame();

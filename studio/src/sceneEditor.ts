@@ -34,6 +34,15 @@ import {
   type PackMeta
 } from "./core/zipExporter.ts";
 import { importPackFromFileMap, importPackV2Zip } from "./core/zipImporter.ts";
+import {
+  builtinAssetName,
+  localizeErrorMessage,
+  metricLabel,
+  sceneTemplateDesc,
+  sceneTemplateName,
+  t,
+  tintPaletteLabel
+} from "./i18n.ts";
 
 export interface SceneEditorHost {
   simMetrics: Record<string, { value: number; available: boolean }>;
@@ -53,14 +62,14 @@ type SpriteSheetTarget =
   | { kind: "append_layer" }
   | { kind: "append_stage"; stageIdx: number };
 
-const TINT_OPTIONS: { id: TintPalette; label: string }[] = [
-  { id: "none", label: "不染色（关闭）" },
-  { id: "thermal", label: "热力暖红（正常→橙→红）" },
-  { id: "cool_blue", label: "清凉青蓝" },
-  { id: "neon_purple", label: "霓虹魅紫" },
-  { id: "alert_red", label: "警示鲜红" },
-  { id: "eco_green", label: "生态渐变（绿→红）" },
-  { id: "custom", label: "自定义渐变（自选颜色与数值范围）" }
+const TINT_PALETTE_IDS: TintPalette[] = [
+  "none",
+  "thermal",
+  "cool_blue",
+  "neon_purple",
+  "alert_red",
+  "eco_green",
+  "custom"
 ];
 
 function el<T extends HTMLElement>(id: string): T {
@@ -120,9 +129,8 @@ function subsampleSceneFrames(
 }
 
 function metricShortLabel(key: string | null): string {
-  if (!key) return "固定";
-  const m = STANDARD_METRICS.find((item) => item.key === key);
-  return m ? m.label : key;
+  if (!key) return t("sc.layerStatic");
+  return metricLabel(key);
 }
 
 function inferVisMode(layer: SceneLayerDef): VisMode {
@@ -136,30 +144,30 @@ function inferVisMode(layer: SceneLayerDef): VisMode {
 function summarizeLayer(layer: SceneLayerDef): string {
   const parts: string[] = [];
   if (!layer.enabled) {
-    parts.push("已隐藏");
+    parts.push(t("sc.layerHidden"));
   } else if (layer.only_when_composite) {
-    parts.push("综合触发");
+    parts.push(t("sc.layerComp"));
   } else if (!layer.metric) {
     if (layer.frames.length === 0) {
-      parts.push("未绑状态 · 待加图");
+      parts.push(t("sc.layerUnboundEmpty"));
     } else {
-      parts.push(layer.frames.length > 1 ? "循环动图" : "静态图");
+      parts.push(layer.frames.length > 1 ? t("sc.layerLoop") : t("sc.layerStatic"));
     }
   } else if (layer.playback === "stage_anim") {
-    parts.push(`${metricShortLabel(layer.metric)}·分档(${layer.stages.length})`);
+    parts.push(t("sc.layerStageSummary", { metric: metricShortLabel(layer.metric), count: layer.stages.length }));
   } else {
     const modeLabel =
       layer.playback === "speed"
-        ? "调速"
+        ? t("sc.layerModeSpeed")
         : layer.playback === "level_frame"
-          ? "随值切帧"
-          : "循环";
-    parts.push(`${metricShortLabel(layer.metric)}·${modeLabel}`);
+          ? t("sc.layerModeLevel")
+          : t("sc.layerModeLoop");
+    parts.push(t("sc.layerModeSummary", { metric: metricShortLabel(layer.metric), mode: modeLabel }));
   }
-  if (layer.tint_palette !== "none") parts.push("变色");
-  if (layer.opacity_metric) parts.push("透明");
+  if (layer.tint_palette !== "none") parts.push(t("sc.layerTagTint"));
+  if (layer.opacity_metric) parts.push(t("sc.layerTagOpacity"));
   if (layer.frames.length > 0 || layer.metric !== null) {
-    parts.push(`${layer.frames.length}帧`);
+    parts.push(t("sc.layerTagFrames", { count: layer.frames.length }));
   }
   return parts.join(" · ");
 }
@@ -256,11 +264,11 @@ export class SceneEditorController {
 
   private getExportBlockReason(): string | null {
     if (this.sceneDef.layers.length === 0) {
-      return "当前场景还没有任何透明图层，请至少添加 1 个图层后再导出。";
+      return t("modal.exportEmptyWarn");
     }
     for (const l of this.sceneDef.layers) {
       if (l.frames.length === 0) {
-        return `图层「${l.name}」还没有添加任何动画帧，请在动画帧区添加后再导出。`;
+        return t("modal.exportNoFramesWarn", { name: l.name });
       }
     }
     return null;
@@ -326,7 +334,7 @@ export class SceneEditorController {
     for (const m of STANDARD_METRICS) {
       const o = document.createElement("option");
       o.value = m.key;
-      o.textContent = `${m.label} (${m.key})`;
+      o.textContent = `${metricLabel(m.key)} (${m.key})`;
       sel.appendChild(o);
     }
     sel.value = value ?? "";
@@ -403,11 +411,11 @@ export class SceneEditorController {
     this.engine.reset();
     this.closeStartModal();
     this.renderAll();
-    this.host.showToast(`已创建 ${this.sceneDef.width}×${this.sceneDef.height} 空白透明画布`);
+    this.host.showToast(t("toast.blankCreated", { w: this.sceneDef.width, h: this.sceneDef.height }));
   }
 
   public loadTemplate(id: string): void {
-    const tpl = this.templates.find((t) => t.id === id);
+    const tpl = this.templates.find((tItem) => tItem.id === id);
     if (!tpl) return;
     this.selectedTemplateId = tpl.id;
     this.sceneDef = JSON.parse(JSON.stringify(tpl.def)) as SceneDef;
@@ -420,7 +428,7 @@ export class SceneEditorController {
     this.engine.reset();
     this.closeStartModal();
     this.renderAll();
-    this.host.showToast(`已载入场景模板：${tpl.name}`);
+    this.host.showToast(t("toast.tplLoaded", { name: sceneTemplateName(tpl.id, tpl.name) }));
   }
 
   private uniqueLayerId(prefix = "layer"): string {
@@ -435,8 +443,12 @@ export class SceneEditorController {
 
   private nextDefaultLayerName(): string {
     let n = 1;
-    while (this.sceneDef.layers.some((l) => l.name === `图层 ${n}`)) n++;
-    return `图层 ${n}`;
+    while (
+      this.sceneDef.layers.some((l) => l.name === `图层 ${n}` || l.name === `Layer ${n}`)
+    ) {
+      n++;
+    }
+    return t("sc.layerDefaultName", { n });
   }
 
   public createEmptyLayer(): void {
@@ -478,7 +490,7 @@ export class SceneEditorController {
     this.inspectorTab = "layer";
     this.syncInspectorTabs();
     this.renderAll();
-    this.host.showToast(`已新建空白图层：${layer.name}（可在右侧改名、绑定状态或导入图片）`);
+    this.host.showToast(t("toast.layerCreated", { name: layer.name }));
   }
 
   private maybeCenterLayerOnFirstFrame(layer: SceneLayerDef, firstRgba: RgbaBuffer, hadZeroFrames: boolean): void {
@@ -525,7 +537,7 @@ export class SceneEditorController {
   private appendFramesToFlatLayer(
     layer: SceneLayerDef,
     newFrames: { rgba: RgbaBuffer; ms: number }[],
-    toastAction = "导入"
+    toastAction = t("toast.actionImport")
   ): void {
     if (newFrames.length === 0) return;
     const fitted = newFrames.map((f) => ({
@@ -544,7 +556,7 @@ export class SceneEditorController {
     this.renderLayerInspector();
     this.renderLayersList();
     this.markDirty();
-    this.host.showToast(`已向「${layer.name}」${toastAction} ${fitted.length} 帧`);
+    this.host.showToast(t("toast.layerAppended", { name: layer.name, action: toastAction, count: fitted.length }));
   }
 
   public addLayerFromFrames(rawName: string, frames: { rgba: RgbaBuffer; ms: number }[]): void {
@@ -597,7 +609,7 @@ export class SceneEditorController {
     this.syncInspectorTabs();
     this.closeBuiltinAssetsModal();
     this.renderAll();
-    this.host.showToast(`已导入内置素材：${name} (${fittedFrames.length} 帧)`);
+    this.host.showToast(t("toast.builtinImported", { name, count: fittedFrames.length }));
   }
 
   public duplicateLayer(layerId: string): void {
@@ -606,7 +618,7 @@ export class SceneEditorController {
     const srcFrames = this.layerFrames.get(layerId) ?? [];
     const copy = JSON.parse(JSON.stringify(src)) as SceneLayerDef;
     copy.id = this.uniqueLayerId("copy");
-    copy.name = `${src.name} (副本)`;
+    copy.name = `${src.name}${t("sc.layerCopySuffix")}`;
     copy.x = Math.min(Math.max(0, src.x + 4), Math.max(0, this.sceneDef.width - 8));
     copy.y = Math.min(Math.max(0, src.y + 4), Math.max(0, this.sceneDef.height - 8));
     copy.z_index = this.sceneDef.layers.reduce((m, l) => Math.max(m, l.z_index), 0) + 1;
@@ -616,7 +628,7 @@ export class SceneEditorController {
     this.selectedLayerId = copy.id;
     this.selectedStageIdx = 0;
     this.renderAll();
-    this.host.showToast(`已复制图层：${copy.name}`);
+    this.host.showToast(t("toast.layerDuplicated", { name: copy.name }));
   }
 
   // ==================== SPRITESHEET MODAL LOGIC ====================
@@ -681,7 +693,7 @@ export class SceneEditorController {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "btn btn-xs";
-      btn.textContent = `选第 ${r + 1} 行`;
+      btn.textContent = t("modal.ssSelRow", { row: r + 1 });
       btn.onclick = () => {
         const picked: number[] = [];
         for (let c = 0; c < this.ssCols; c++) {
@@ -775,7 +787,7 @@ export class SceneEditorController {
     if (!this.ssSourceImg || this.ssSelected.length === 0) {
       this.ssPreviewFrames = [];
       confirmBtn.disabled = true;
-      el("ss-sel-stats").textContent = "已选 0 帧（请至少点选 1 个格子）";
+      el("ss-sel-stats").textContent = t("modal.ssSelEmpty");
       const pCanvas = el<HTMLCanvasElement>("ss-anim-preview");
       pCanvas.getContext("2d")?.clearRect(0, 0, pCanvas.width, pCanvas.height);
       return;
@@ -793,7 +805,12 @@ export class SceneEditorController {
     this.ssPreviewIdx = 0;
     this.ssPreviewAccMs = 0;
     confirmBtn.disabled = false;
-    el("ss-sel-stats").textContent = `已选 ${sliced.length} 帧 · 单帧 ${this.ssCellW}×${this.ssCellH} · ${this.ssFps} FPS`;
+    el("ss-sel-stats").textContent = t("modal.ssSelStats", {
+      count: sliced.length,
+      cw: this.ssCellW,
+      ch: this.ssCellH,
+      fps: this.ssFps
+    });
     this.drawSpriteSheetPreviewFrame();
   }
 
@@ -844,7 +861,7 @@ export class SceneEditorController {
       this.appendFramesToFlatLayer(
         sel,
         sliced.map((f) => ({ rgba: f.image, ms: f.ms })),
-        "切帧导入"
+        t("toast.actionSheet")
       );
       return;
     }
@@ -858,7 +875,7 @@ export class SceneEditorController {
       sel.stages[target.stageIdx].fps = this.ssFps;
     }
     this.appendFramesToStage(sel, target.stageIdx, newFrames);
-    this.host.showToast(`已导入 ${newFrames.length} 帧到档位 ${sel.stages[target.stageIdx]?.name ?? ""}`);
+    this.host.showToast(t("toast.stageImported", { count: newFrames.length, name: sel.stages[target.stageIdx]?.name ?? "" }));
   }
 
   // ==================== ACCORDION STAGE_ANIM HELPERS ====================
@@ -896,7 +913,7 @@ export class SceneEditorController {
     layer.frames = [];
     layer.stages = [
       {
-        name: "档位 1",
+        name: t("sc.stageDefaultName", { n: 1 }),
         min_value: layer.visible_gte ?? 50,
         frame_start: 0,
         frame_count: 0,
@@ -950,7 +967,7 @@ export class SceneEditorController {
     }
     if (forceUnpause && !this.playing) {
       this.playing = true;
-      el("btn-sc-play").textContent = "暂停";
+      el("btn-sc-play").textContent = t("sc.pause");
     }
     this.syncMetricSliderDisplays(layer.metric);
     this.renderStage(0);
@@ -1005,24 +1022,40 @@ export class SceneEditorController {
     const meta = STANDARD_METRICS.find((m) => m.key === sel.metric);
     const reading = sel.metric ? snap[sel.metric] : undefined;
     const unit = meta?.unit ?? "";
-    const mLabel = meta?.label ?? (sel.metric ?? "指标");
+    const mLabel = sel.metric ? metricLabel(sel.metric) : t("sc.compPickMetric");
 
     statusEl.classList.remove("is-active", "is-hidden");
     if (!reading || !reading.available) {
       statusEl.classList.add("is-hidden");
-      statusEl.textContent = `当前隐藏：${mLabel} 传感器未启用（勾选上方开关或点击下方档位「▶」预览）`;
+      statusEl.textContent = t("sc.stagePreviewHintNoSensor", { metric: mLabel });
     } else if (playingIdx === null || !sel.stages[playingIdx]) {
       const lowestMin = sel.stages.length > 0 ? Math.min(...sel.stages.map((s) => s.min_value)) : 0;
       statusEl.classList.add("is-hidden");
-      statusEl.textContent = `当前隐藏：${mLabel} ${reading.value}${unit} 低于最低档 ≥${lowestMin}（点击下方档位或拉高滑块预览）`;
+      statusEl.textContent = t("sc.stagePreviewHintBelow", {
+        metric: mLabel,
+        val: reading.value,
+        unit,
+        min: lowestMin
+      });
     } else if (sel.stages[playingIdx].frame_count <= 0) {
       const st = sel.stages[playingIdx];
       statusEl.classList.add("is-hidden");
-      statusEl.textContent = `当前命中「${st.name}」（${mLabel} ${reading.value}${unit}），该档尚未添加动画帧`;
+      statusEl.textContent = t("sc.stagePreviewHintEmpty", {
+        name: st.name,
+        metric: mLabel,
+        val: reading.value,
+        unit
+      });
     } else {
       const st = sel.stages[playingIdx];
       statusEl.classList.add("is-active");
-      statusEl.textContent = `正在左侧画布预览：${st.name} · ${st.fps ?? 5} FPS（${mLabel} ${reading.value}${unit}）`;
+      statusEl.textContent = t("sc.stagePreviewing", {
+        name: st.name,
+        fps: st.fps ?? 5,
+        metric: mLabel,
+        val: reading.value,
+        unit
+      });
     }
   }
 
@@ -1051,8 +1084,9 @@ export class SceneEditorController {
 
   private stageSummaryText(st: LayerStageDef): string {
     const fps = st.fps ?? 5;
-    const countLabel = st.frame_count > 0 ? `${st.frame_count}帧` : "待加帧";
-    return `${st.name} · ≥${st.min_value} · ${fps} FPS · ${countLabel}`;
+    const countLabel =
+      st.frame_count > 0 ? t("sc.stageFramesCount", { count: st.frame_count }) : t("sc.stageNeedFrames");
+    return t("sc.stageSummary", { name: st.name, min: st.min_value, fps, countLabel });
   }
 
   private renderStagesAccordion(layer: SceneLayerDef): void {
@@ -1101,7 +1135,7 @@ export class SceneEditorController {
       prevBtn.className = "btn btn-xs" + (playingIdx === sIdx ? " active" : "");
       prevBtn.dataset.stagePreview = String(sIdx);
       prevBtn.textContent = "▶";
-      prevBtn.title = "在左侧画布预览此档位";
+      prevBtn.title = t("sc.stagePreviewTitle");
       prevBtn.onclick = (e) => {
         e.stopPropagation();
         this.selectedStageIdx = sIdx;
@@ -1112,8 +1146,8 @@ export class SceneEditorController {
       const dupBtn = document.createElement("button");
       dupBtn.type = "button";
       dupBtn.className = "btn btn-xs";
-      dupBtn.textContent = "复";
-      dupBtn.title = "复制此档位";
+      dupBtn.textContent = t("sc.stageDupShort");
+      dupBtn.title = t("sc.stageDupTitle");
       dupBtn.onclick = (e) => {
         e.stopPropagation();
         const nextSlices = this.getStageSlices(layer);
@@ -1121,7 +1155,7 @@ export class SceneEditorController {
         const maxVal = STANDARD_METRICS.find((m) => m.key === layer.metric)?.max ?? 100;
         const inc = maxVal > 500 ? 500 : 20;
         const newStage: LayerStageDef = {
-          name: `${stage.name} (副本)`,
+          name: `${stage.name}${t("sc.layerCopySuffix")}`,
           min_value: Math.min(maxVal, Math.round(stage.min_value + inc)),
           frame_start: 0,
           frame_count: copiedFrames.length,
@@ -1140,7 +1174,7 @@ export class SceneEditorController {
       delBtn.type = "button";
       delBtn.className = "btn btn-xs btn-danger";
       delBtn.textContent = "×";
-      delBtn.title = "删除此档位";
+      delBtn.title = t("sc.stageDelTitle");
       delBtn.disabled = layer.stages.length <= 1;
       delBtn.onclick = (e) => {
         e.stopPropagation();
@@ -1204,7 +1238,8 @@ export class SceneEditorController {
     grid.className = "sc-stage-detail-grid";
 
     const nameLbl = document.createElement("label");
-    nameLbl.textContent = "档位名";
+    const nameCap = document.createElement("span");
+    nameCap.textContent = t("sc.stageName");
     const nameInp = document.createElement("input");
     nameInp.type = "text";
     nameInp.value = stage.name;
@@ -1213,10 +1248,11 @@ export class SceneEditorController {
       updateSummaryLine();
       this.markDirty();
     };
-    nameLbl.appendChild(nameInp);
+    nameLbl.append(nameCap, nameInp);
 
     const minLbl = document.createElement("label");
-    minLbl.textContent = "≥ 阈值";
+    const minCap = document.createElement("span");
+    minCap.textContent = t("sc.stageMinVal");
     const minInp = document.createElement("input");
     minInp.type = "number";
     minInp.step = "1";
@@ -1226,10 +1262,11 @@ export class SceneEditorController {
       updateSummaryLine();
       this.markDirty();
     };
-    minLbl.appendChild(minInp);
+    minLbl.append(minCap, minInp);
 
     const fpsLbl = document.createElement("label");
-    fpsLbl.textContent = "FPS (帧/秒)";
+    const fpsCap = document.createElement("span");
+    fpsCap.textContent = t("sc.stageFps");
     const fpsInp = document.createElement("input");
     fpsInp.type = "number";
     fpsInp.min = "0.5";
@@ -1244,7 +1281,7 @@ export class SceneEditorController {
       }
       this.markDirty();
     };
-    fpsLbl.appendChild(fpsInp);
+    fpsLbl.append(fpsCap, fpsInp);
 
     grid.append(nameLbl, minLbl, fpsLbl);
     detailCard.appendChild(grid);
@@ -1252,14 +1289,14 @@ export class SceneEditorController {
     const headRow = document.createElement("div");
     headRow.className = "subcard-title-row";
     const fTitle = document.createElement("span");
-    fTitle.textContent = `本档动画帧（${stageFrames.length}）`;
+    fTitle.textContent = t("sc.stageFramesTitle", { count: stageFrames.length });
     const btnGroup = document.createElement("div");
     btnGroup.className = "btn-group";
 
     const addImgsBtn = document.createElement("button");
     addImgsBtn.type = "button";
     addImgsBtn.className = "btn btn-xs btn-primary";
-    addImgsBtn.textContent = "+ 加图/动图";
+    addImgsBtn.textContent = t("sc.addFrame");
     addImgsBtn.onclick = () => {
       this.activeStageUploadIdx = sIdx;
       el<HTMLInputElement>("sc-stage-add-input").click();
@@ -1268,7 +1305,7 @@ export class SceneEditorController {
     const addSheetBtn = document.createElement("button");
     addSheetBtn.type = "button";
     addSheetBtn.className = "btn btn-xs";
-    addSheetBtn.textContent = "+ 切大图";
+    addSheetBtn.textContent = t("sc.addSheet");
     addSheetBtn.onclick = () => this.openSpriteSheetModal({ kind: "append_stage", stageIdx: sIdx });
 
     btnGroup.append(addImgsBtn, addSheetBtn);
@@ -1278,7 +1315,7 @@ export class SceneEditorController {
     if (stageFrames.length === 0) {
       const emptyHint = document.createElement("div");
       emptyHint.className = "hint";
-      emptyHint.textContent = "暂无动画帧，可将 PNG / GIF / APNG 拖入此处，或点击右上方「+ 加图/动图」「+ 切大图」导入。";
+      emptyHint.textContent = t("sc.stageEmptyHint");
       detailCard.appendChild(emptyHint);
     } else {
       const strip = document.createElement("div");
@@ -1292,7 +1329,7 @@ export class SceneEditorController {
         const rmBtn = document.createElement("button");
         rmBtn.type = "button";
         rmBtn.className = "btn btn-xs btn-danger";
-        rmBtn.textContent = "删";
+        rmBtn.textContent = t("sc.delShort");
         rmBtn.onclick = () => {
           const nextSlices = this.getStageSlices(layer);
           nextSlices[sIdx].splice(fIdx, 1);
@@ -1312,6 +1349,24 @@ export class SceneEditorController {
   }
 
   // ==================== FULL WORKSPACE RENDER ====================
+
+  public onLanguageChanged(): void {
+    el("btn-sc-play").textContent = this.playing ? t("sc.pause") : t("sc.play");
+    el("btn-sc-all-metrics").textContent = this.allMetricsOpen
+      ? t("sc.allMetricsOpen")
+      : t("sc.allMetricsClosed");
+    this.renderAll();
+    if (!el("modal-start").classList.contains("hidden")) {
+      this.renderTemplates();
+    }
+    if (!el("modal-builtin-assets").classList.contains("hidden")) {
+      this.renderBuiltinAssets();
+    }
+    if (!el("modal-spritesheet").classList.contains("hidden") && this.ssSourceImg) {
+      this.renderSpriteSheetRowButtons();
+      this.rebuildSpriteSheetPreview();
+    }
+  }
 
   public renderAll(): void {
     this.syncCanvasControls();
@@ -1365,10 +1420,10 @@ export class SceneEditorController {
       text.className = "start-tpl-text";
       const title = document.createElement("div");
       title.className = "tpl-title";
-      title.textContent = tpl.name;
+      title.textContent = sceneTemplateName(tpl.id, tpl.name);
       const sub = document.createElement("div");
       sub.className = "tpl-sub";
-      sub.textContent = tpl.desc;
+      sub.textContent = sceneTemplateDesc(tpl.id, tpl.desc);
       text.append(title, sub);
 
       btn.append(thumb, text);
@@ -1429,8 +1484,8 @@ export class SceneEditorController {
       const visBtn = document.createElement("button");
       visBtn.type = "button";
       visBtn.className = "btn btn-xs" + (layer.enabled ? " active" : "");
-      visBtn.textContent = layer.enabled ? "显" : "隐";
-      visBtn.title = "切换显示/隐藏";
+      visBtn.textContent = layer.enabled ? t("sc.visBtnShow") : t("sc.visBtnHide");
+      visBtn.title = t("sc.visBtnTitle");
       visBtn.onclick = (e) => {
         e.stopPropagation();
         layer.enabled = !layer.enabled;
@@ -1442,7 +1497,7 @@ export class SceneEditorController {
       upBtn.type = "button";
       upBtn.className = "btn btn-xs";
       upBtn.textContent = "↑";
-      upBtn.title = "上移一层 (提高 z-index)";
+      upBtn.title = t("sc.upBtnTitle");
       upBtn.onclick = (e) => {
         e.stopPropagation();
         layer.z_index += 1;
@@ -1457,7 +1512,7 @@ export class SceneEditorController {
       dnBtn.type = "button";
       dnBtn.className = "btn btn-xs";
       dnBtn.textContent = "↓";
-      dnBtn.title = "下移一层 (降低 z-index)";
+      dnBtn.title = t("sc.dnBtnTitle");
       dnBtn.onclick = (e) => {
         e.stopPropagation();
         layer.z_index -= 1;
@@ -1471,8 +1526,8 @@ export class SceneEditorController {
       const dupBtn = document.createElement("button");
       dupBtn.type = "button";
       dupBtn.className = "btn btn-xs";
-      dupBtn.textContent = "复";
-      dupBtn.title = "复制此图层";
+      dupBtn.textContent = t("sc.stageDupShort");
+      dupBtn.title = t("sc.dupBtnTitle");
       dupBtn.onclick = (e) => {
         e.stopPropagation();
         this.duplicateLayer(layer.id);
@@ -1482,7 +1537,7 @@ export class SceneEditorController {
       delBtn.type = "button";
       delBtn.className = "btn btn-xs btn-danger";
       delBtn.textContent = "×";
-      delBtn.title = "删除图层";
+      delBtn.title = t("sc.delBtnTitle");
       delBtn.onclick = (e) => {
         e.stopPropagation();
         this.sceneDef.layers = this.sceneDef.layers.filter((l) => l.id !== layer.id);
@@ -1515,10 +1570,11 @@ export class SceneEditorController {
       btn.className = "sc-asset-chip";
       const cvs = document.createElement("canvas");
       drawRgbaBuf(cvs, asset.frames[0].rgba);
+      const displayAssetName = builtinAssetName(asset.id, asset.name);
       const span = document.createElement("span");
-      span.textContent = `+ ${asset.name} (${asset.frames.length}帧)`;
+      span.textContent = t("modal.assetItem", { name: displayAssetName, count: asset.frames.length });
       btn.append(cvs, span);
-      btn.onclick = () => this.addLayerFromFrames(asset.name, asset.frames);
+      btn.onclick = () => this.addLayerFromFrames(displayAssetName, asset.frames);
       wrap.appendChild(btn);
     }
   }
@@ -1568,7 +1624,7 @@ export class SceneEditorController {
       this.renderStage(0);
     };
     const title = document.createElement("span");
-    title.textContent = `${rolePrefix}${meta.label}`;
+    title.textContent = `${rolePrefix}${metricLabel(meta.key)}`;
     lbl.append(chk, title);
 
     const valStrong = document.createElement("strong");
@@ -1598,12 +1654,12 @@ export class SceneEditorController {
     const primaryWrap = el("sc-l-metric-sim");
     primaryWrap.innerHTML = "";
     if (layer.metric) {
-      this.renderInlineSliderRow(layer.metric, primaryWrap, "试玩调值 · ");
+      this.renderInlineSliderRow(layer.metric, primaryWrap, t("sc.simPrefixTrial"));
       primaryWrap.classList.remove("hidden");
     } else {
       const emptyNote = document.createElement("div");
       emptyNote.className = "hint";
-      emptyNote.textContent = "未关联状态：该图层作为纯静态图或循环动图持续展示（适合背景或前景装饰）。";
+      emptyNote.textContent = t("sc.simStaticNote");
       primaryWrap.appendChild(emptyNote);
       primaryWrap.classList.remove("hidden");
     }
@@ -1615,15 +1671,15 @@ export class SceneEditorController {
       if (!effectiveTintMetric) {
         const note = document.createElement("div");
         note.className = "hint";
-        note.textContent = "固定强度的颜色染印（选择“颜色跟随指标”可随负载渐变）。";
+        note.textContent = t("sc.simTintFixedNote");
         tintWrap.appendChild(note);
       } else if (effectiveTintMetric === layer.metric) {
         const note = document.createElement("div");
         note.className = "hint";
-        note.textContent = `当前复用上方「${metricShortLabel(effectiveTintMetric)}」滑块同步测试变色。`;
+        note.textContent = t("sc.simTintReuseNote", { metric: metricShortLabel(effectiveTintMetric) });
         tintWrap.appendChild(note);
       } else {
-        this.renderInlineSliderRow(effectiveTintMetric, tintWrap, "试玩变色 · ");
+        this.renderInlineSliderRow(effectiveTintMetric, tintWrap, t("sc.simPrefixTint"));
       }
     }
 
@@ -1633,10 +1689,10 @@ export class SceneEditorController {
       if (layer.opacity_metric === layer.metric || layer.opacity_metric === effectiveTintMetric) {
         const note = document.createElement("div");
         note.className = "hint";
-        note.textContent = `当前复用「${metricShortLabel(layer.opacity_metric)}」滑块同步测试透明度渐变。`;
+        note.textContent = t("sc.simOpReuseNote", { metric: metricShortLabel(layer.opacity_metric) });
         opWrap.appendChild(note);
       } else {
-        this.renderInlineSliderRow(layer.opacity_metric, opWrap, "试玩透明 · ");
+        this.renderInlineSliderRow(layer.opacity_metric, opWrap, t("sc.simPrefixOp"));
       }
     }
   }
@@ -1653,12 +1709,12 @@ export class SceneEditorController {
     if (keys.size === 0) {
       const note = document.createElement("div");
       note.className = "hint";
-      note.textContent = "暂无联动条件；点击「+ 新增规则」后，此处将自动呈现相关指标的实时测试滑块。";
+      note.textContent = t("sc.compEmptySim");
       box.appendChild(note);
       return;
     }
     for (const key of keys) {
-      this.renderInlineSliderRow(key, box, "试玩触发 · ");
+      this.renderInlineSliderRow(key, box, t("sc.simPrefixComp"));
     }
   }
 
@@ -1666,8 +1722,13 @@ export class SceneEditorController {
 
   private updateTransformSummary(layer: SceneLayerDef): void {
     const pct = Math.round(layer.opacity * 100);
-    el("sc-l-transform-summary").textContent =
-      `位置与外观 (X:${layer.x}, Y:${layer.y} · 缩放 ${layer.scale}× · Z:${layer.z_index} · 透明度 ${pct}%)`;
+    el("sc-l-transform-summary").textContent = t("sc.transformSummary", {
+      x: layer.x,
+      y: layer.y,
+      scale: layer.scale,
+      z: layer.z_index,
+      pct
+    });
   }
 
   private syncLayerConditionalUi(layer: SceneLayerDef): void {
@@ -1690,7 +1751,7 @@ export class SceneEditorController {
     const tintActive = layer.tint_palette !== "none";
     const tintBtn = el("btn-toggle-tint");
     tintBtn.classList.toggle("active", tintActive);
-    tintBtn.textContent = tintActive ? "✓ 随指标变色" : "+ 随指标变色";
+    tintBtn.textContent = tintActive ? t("sc.fxTintOn") : t("sc.fxTintOff");
     el("sc-l-tint-details").classList.toggle("hidden", !tintActive);
     const isCustomTint = layer.tint_palette === "custom";
     el("sc-l-tint-preset-range").classList.toggle("hidden", isCustomTint);
@@ -1702,7 +1763,7 @@ export class SceneEditorController {
     const opActive = layer.opacity_metric !== null;
     const opBtn = el("btn-toggle-opacity");
     opBtn.classList.toggle("active", opActive);
-    opBtn.textContent = opActive ? "✓ 随指标变透明" : "+ 随指标变透明";
+    opBtn.textContent = opActive ? t("sc.fxOpacityOn") : t("sc.fxOpacityOff");
     el("sc-l-op-details").classList.toggle("hidden", !opActive);
 
     this.updateTransformSummary(layer);
@@ -1790,7 +1851,7 @@ export class SceneEditorController {
       colorInp.type = "color";
       colorInp.className = "sc-tint-color-inp";
       colorInp.value = /^#[0-9a-fA-F]{6}$/.test(stop.color) ? stop.color : "#ff3a2c";
-      colorInp.title = "选择该阈值节点的目标颜色";
+      colorInp.title = t("sc.tintStopColorTitle");
       colorInp.oninput = () => {
         stop.color = colorInp.value;
         this.updateTintPreviewBar(layer);
@@ -1800,7 +1861,7 @@ export class SceneEditorController {
       const valWrap = document.createElement("label");
       valWrap.className = "sc-tint-stop-field";
       const valLbl = document.createElement("span");
-      valLbl.textContent = unit ? `值(${unit})` : "阈值";
+      valLbl.textContent = unit ? t("sc.tintStopValUnit", { unit }) : t("sc.tintStopVal");
       const valInp = document.createElement("input");
       valInp.type = "number";
       valInp.step = "1";
@@ -1818,14 +1879,14 @@ export class SceneEditorController {
       const strWrap = document.createElement("label");
       strWrap.className = "sc-tint-stop-field";
       const strLbl = document.createElement("span");
-      strLbl.textContent = "强度%";
+      strLbl.textContent = t("sc.tintStopStr");
       const strInp = document.createElement("input");
       strInp.type = "number";
       strInp.min = "0";
       strInp.max = "100";
       strInp.step = "5";
       strInp.value = String(Math.round(stop.strength * 100));
-      strInp.title = "染色混合强度（0%=保持原色，100%=纯目标色，黑描边始终保留）";
+      strInp.title = t("sc.tintStopStrTitle");
       strInp.oninput = () => {
         const pct = parseFloat(strInp.value);
         if (Number.isFinite(pct)) {
@@ -1841,7 +1902,7 @@ export class SceneEditorController {
       delBtn.className = "btn btn-xs btn-danger";
       delBtn.textContent = "×";
       delBtn.disabled = stops.length <= 1;
-      delBtn.title = "删除此颜色节点";
+      delBtn.title = t("sc.tintStopDelTitle");
       delBtn.onclick = () => {
         if (stops.length <= 1) return;
         stops.splice(idx, 1);
@@ -1868,7 +1929,7 @@ export class SceneEditorController {
 
     this.fillMetricDropdown(
       el<HTMLSelectElement>("sc-l-metric"),
-      "不关联状态（纯背景 / 前景 / 装饰）",
+      t("sc.metricNone"),
       layer.metric
     );
     el<HTMLSelectElement>("sc-l-playback").value = layer.playback;
@@ -1879,13 +1940,13 @@ export class SceneEditorController {
     el<HTMLInputElement>("sc-l-vgte").value = layer.visible_gte === null ? "70" : String(layer.visible_gte);
     el<HTMLInputElement>("sc-l-vlte").value = layer.visible_lte === null ? "30" : String(layer.visible_lte);
 
-    this.fillMetricDropdown(el<HTMLSelectElement>("sc-l-tmetric"), "（跟随上方绑定指标）", layer.tint_metric);
+    this.fillMetricDropdown(el<HTMLSelectElement>("sc-l-tmetric"), t("sc.tintFollowPrimary"), layer.tint_metric);
     const palSel = el<HTMLSelectElement>("sc-l-tpal");
     palSel.innerHTML = "";
-    for (const p of TINT_OPTIONS) {
+    for (const pid of TINT_PALETTE_IDS) {
       const o = document.createElement("option");
-      o.value = p.id;
-      o.textContent = p.label;
+      o.value = pid;
+      o.textContent = tintPaletteLabel(pid);
       palSel.appendChild(o);
     }
     palSel.value = layer.tint_palette;
@@ -1894,7 +1955,7 @@ export class SceneEditorController {
     layer.tint_stops = layer.tint_stops ?? [];
     this.renderTintStopsEditor(layer);
 
-    this.fillMetricDropdown(el<HTMLSelectElement>("sc-l-ometric"), "（选定跟随指标）", layer.opacity_metric);
+    this.fillMetricDropdown(el<HTMLSelectElement>("sc-l-ometric"), t("sc.opSelectMetric"), layer.opacity_metric);
     el<HTMLInputElement>("sc-l-omin").value = String(layer.opacity_metric_range?.[0] ?? 0);
     el<HTMLInputElement>("sc-l-omax").value = String(layer.opacity_metric_range?.[1] ?? 100);
     el<HTMLInputElement>("sc-l-oa0").value = String(Math.round((layer.opacity_output_range?.[0] ?? 0.2) * 100));
@@ -1913,8 +1974,7 @@ export class SceneEditorController {
     if (frames.length === 0) {
       const emptyDrop = document.createElement("div");
       emptyDrop.className = "sc-frames-empty-drop";
-      emptyDrop.textContent =
-        "暂无动画帧 — 拖入 PNG / GIF / APNG 到此，或点击上方「+ 加图/动图」「+ 切大图」「+ 单图去背」";
+      emptyDrop.textContent = t("sc.framesEmptyDrop");
       emptyDrop.onclick = () => el<HTMLInputElement>("sc-add-frame-input").click();
       framesWrap.appendChild(emptyDrop);
     } else {
@@ -1930,7 +1990,7 @@ export class SceneEditorController {
         msInp.max = "5000";
         msInp.step = "40";
         msInp.value = String(f.ms);
-        msInp.title = "帧时长 (ms)";
+        msInp.title = t("sc.frameMsTitle");
         msInp.onchange = () => {
           f.ms = Math.max(80, parseInt(msInp.value, 10) || 250);
           if (layer.frames[idx]) layer.frames[idx].ms = f.ms;
@@ -1940,7 +2000,7 @@ export class SceneEditorController {
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "btn btn-xs btn-danger";
-        delBtn.textContent = "删";
+        delBtn.textContent = t("sc.delShort");
         delBtn.onclick = () => {
           frames.splice(idx, 1);
           layer.frames = frames.map((item, fIdx) => ({
@@ -1987,7 +2047,7 @@ export class SceneEditorController {
       };
 
       const matchSel = document.createElement("select");
-      matchSel.innerHTML = `<option value="all">全部条件满足 (AND)</option><option value="any">任一条件满足 (OR)</option>`;
+      matchSel.innerHTML = `<option value="all">${t("sc.compMatchAll")}</option><option value="any">${t("sc.compMatchAny")}</option>`;
       matchSel.value = rule.match_mode;
       matchSel.onchange = () => {
         rule.match_mode = matchSel.value as "all" | "any";
@@ -1997,7 +2057,7 @@ export class SceneEditorController {
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn btn-xs btn-danger";
-      delBtn.textContent = "删除";
+      delBtn.textContent = t("sc.delete");
       delBtn.onclick = () => {
         this.sceneDef.composite_rules.splice(rIdx, 1);
         this.renderCompositeRules();
@@ -2015,7 +2075,7 @@ export class SceneEditorController {
         crow.className = "rule-row-top";
 
         const mSel = document.createElement("select");
-        this.fillMetricDropdown(mSel, "选指标", cond.metric);
+        this.fillMetricDropdown(mSel, t("sc.compPickMetric"), cond.metric);
         mSel.onchange = () => {
           cond.metric = mSel.value || "cpu.usage";
           this.renderCompositeInlineSims();
@@ -2058,7 +2118,7 @@ export class SceneEditorController {
       const addCond = document.createElement("button");
       addCond.type = "button";
       addCond.className = "btn btn-xs";
-      addCond.textContent = "+ 添加触发条件";
+      addCond.textContent = t("sc.compAddCond");
       addCond.onclick = () => {
         rule.conditions.push({ metric: "mem.usage", op: "gte", value: 80 });
         this.renderCompositeRules();
@@ -2072,12 +2132,12 @@ export class SceneEditorController {
       layerPick.className = "sc-rule-layers";
       const lbl = document.createElement("span");
       lbl.className = "muted-tag";
-      lbl.textContent = "点亮图层：";
+      lbl.textContent = t("sc.compShowLayers");
       layerPick.appendChild(lbl);
       if (this.sceneDef.layers.length === 0) {
         const emptyTag = document.createElement("span");
         emptyTag.className = "muted-tag";
-        emptyTag.textContent = "（请先添加图层）";
+        emptyTag.textContent = t("sc.compNoLayers");
         layerPick.appendChild(emptyTag);
       } else {
         for (const l of this.sceneDef.layers) {
@@ -2105,11 +2165,17 @@ export class SceneEditorController {
       const extras = document.createElement("div");
       extras.className = "rule-row-top";
       const tintSel = document.createElement("select");
-      tintSel.innerHTML =
-        `<option value="">不强制改色</option>` +
-        TINT_OPTIONS.filter((t) => t.id !== "none" && t.id !== "custom")
-          .map((t) => `<option value="${t.id}">全体染色：${t.label}</option>`)
-          .join("");
+      const noneOpt = document.createElement("option");
+      noneOpt.value = "";
+      noneOpt.textContent = t("sc.compNoForceTint");
+      tintSel.appendChild(noneOpt);
+      for (const pid of TINT_PALETTE_IDS) {
+        if (pid === "none" || pid === "custom") continue;
+        const opt = document.createElement("option");
+        opt.value = pid;
+        opt.textContent = t("sc.compTintPrefix", { label: tintPaletteLabel(pid) });
+        tintSel.appendChild(opt);
+      }
       tintSel.value = rule.override_tint ?? "";
       tintSel.onchange = () => {
         rule.override_tint = (tintSel.value || null) as TintPalette | null;
@@ -2126,7 +2192,7 @@ export class SceneEditorController {
         this.markDirty();
       };
       const haloTxt = document.createElement("span");
-      haloTxt.textContent = "红光警报";
+      haloTxt.textContent = t("sc.compAlertHalo");
       haloLbl.append(haloChk, haloTxt);
 
       extras.append(tintSel, haloLbl);
@@ -2158,7 +2224,7 @@ export class SceneEditorController {
         this.renderStage(0);
       };
       const nameSpan = document.createElement("span");
-      nameSpan.textContent = meta.label;
+      nameSpan.textContent = metricLabel(meta.key);
       lbl.append(chk, nameSpan);
 
       const valStrong = document.createElement("strong");
@@ -2323,16 +2389,22 @@ export class SceneEditorController {
       for (const name of out.activeComposites) {
         const sp = document.createElement("span");
         sp.className = "badge active";
-        sp.textContent = `触发：${name}`;
+        sp.textContent = t("sc.badgeTriggered", { name });
         badges.appendChild(sp);
       }
     }
     const selInfo = this.selectedLayer();
+    const extra = out.isAlert ? t("sc.statusAlert") : out.isHot ? t("sc.statusHot") : "";
     el("sc-status-line").textContent =
       this.sceneDef.layers.length === 0
-        ? `画布 ${this.sceneDef.width}×${this.sceneDef.height} · 空白画布 (${scale}×)`
-        : `${this.sceneDef.width}×${this.sceneDef.height} (${scale}×) · 选中：${selInfo?.name ?? "--"}` +
-          (out.isAlert ? " · 红光告警中" : out.isHot ? " · 高热染色" : "");
+        ? t("sc.statusEmpty", { w: this.sceneDef.width, h: this.sceneDef.height, scale })
+        : t("sc.statusActive", {
+            w: this.sceneDef.width,
+            h: this.sceneDef.height,
+            scale,
+            name: selInfo?.name ?? "--",
+            extra
+          });
 
     this.refreshStageActiveDots();
   }
@@ -2347,15 +2419,24 @@ export class SceneEditorController {
     el<HTMLButtonElement>("btn-sc-export-dir").disabled = blockReason !== null;
 
     if (blockReason) {
-      el("sc-export-stats").textContent = `画布 ${this.sceneDef.width}×${this.sceneDef.height} · ${this.sceneDef.layers.length} 图层`;
-      el("sc-manifest-preview").textContent = `（${blockReason}）`;
+      el("sc-export-stats").textContent = t("modal.exportBlockedStats", {
+        w: this.sceneDef.width,
+        h: this.sceneDef.height,
+        layers: this.sceneDef.layers.length
+      });
+      el("sc-manifest-preview").textContent = `(${blockReason})`;
       return;
     }
 
     const built = this.getBuiltPack();
     const kb = (built.zipBytes.length / 1024).toFixed(1);
-    el("sc-export-stats").textContent =
-      `场景 ${this.sceneDef.width}×${this.sceneDef.height} · ${this.sceneDef.layers.length} 图层 · ${this.sceneDef.composite_rules.length} 条综合规则 · ZIP ${kb} KB`;
+    el("sc-export-stats").textContent = t("modal.exportStats", {
+      w: this.sceneDef.width,
+      h: this.sceneDef.height,
+      layers: this.sceneDef.layers.length,
+      rules: this.sceneDef.composite_rules.length,
+      kb
+    });
     el("sc-manifest-preview").textContent = built.manifestJson;
   }
 
@@ -2406,7 +2487,7 @@ export class SceneEditorController {
     };
     el("btn-sc-play").onclick = () => {
       this.playing = !this.playing;
-      el("btn-sc-play").textContent = this.playing ? "暂停" : "播放";
+      el("btn-sc-play").textContent = this.playing ? t("sc.pause") : t("sc.play");
     };
 
     // Direct pixel-alpha stage hit-testing & drag
@@ -2673,7 +2754,7 @@ export class SceneEditorController {
       const stepVal = maxVal > 500 ? 500 : 25;
       const defaultMin = lastStage ? lastStage.min_value + stepVal : stepVal;
       const newStage: LayerStageDef = {
-        name: `档位 ${l.stages.length + 1}`,
+        name: t("sc.stageDefaultName", { n: l.stages.length + 1 }),
         min_value: Math.min(maxVal, Math.round(defaultMin)),
         frame_start: allLen,
         frame_count: 0,
@@ -2849,7 +2930,7 @@ export class SceneEditorController {
       if (sel && file) {
         const raw = await this.host.decodeFileToRgba(file);
         const res = preprocessSingleImage(raw, { ...DEFAULT_REVIVAL_OPTIONS, bgMode: "floodfill" });
-        this.appendFramesToFlatLayer(sel, [{ rgba: res.trimmedPreview, ms: 400 }], "去背导入");
+        this.appendFramesToFlatLayer(sel, [{ rgba: res.trimmedPreview, ms: 400 }], t("toast.actionCutout"));
       }
       (e.target as HTMLInputElement).value = "";
     };
@@ -2893,7 +2974,7 @@ export class SceneEditorController {
     el("btn-sc-all-metrics").onclick = () => {
       this.allMetricsOpen = !this.allMetricsOpen;
       el("btn-sc-all-metrics").classList.toggle("active", this.allMetricsOpen);
-      el("btn-sc-all-metrics").textContent = this.allMetricsOpen ? "全部指标 ▴" : "全部指标 ▾";
+      el("btn-sc-all-metrics").textContent = this.allMetricsOpen ? t("sc.allMetricsOpen") : t("sc.allMetricsClosed");
       el("sc-all-metrics-pop").classList.toggle("hidden", !this.allMetricsOpen);
     };
 
@@ -2901,7 +2982,7 @@ export class SceneEditorController {
     el("btn-sc-add-rule").onclick = () => {
       this.sceneDef.composite_rules.push({
         id: `comp_${this.sceneDef.composite_rules.length + 1}`,
-        name: `综合状态 ${this.sceneDef.composite_rules.length + 1}`,
+        name: t("sc.compDefaultName", { n: this.sceneDef.composite_rules.length + 1 }),
         enabled: true,
         match_mode: "all",
         conditions: [{ metric: "cpu.usage", op: "gte", value: 75 }],
@@ -3108,7 +3189,7 @@ export class SceneEditorController {
 
   public saveProjectZip(): void {
     if (this.sceneDef.layers.length === 0) {
-      this.host.showToast("当前空白画布暂无图层，请先新建至少 1 个图层后再保存配置");
+      this.host.showToast(t("toast.saveEmptyBlocked"));
       return;
     }
     const built = this.getBuiltPack();
@@ -3118,8 +3199,8 @@ export class SceneEditorController {
     const kb = (built.zipBytes.length / 1024).toFixed(1);
     this.host.showToast(
       hasEmptyLayer
-        ? `已保存完整配置 ${safeId}.zip (${kb} KB，含未加帧空图层，可随时点击「打开配置」继续编辑)`
-        : `已保存完整配置 ${safeId}.zip (${kb} KB，可直接导入 Studio 或 PaceSpirit.exe)`
+        ? t("toast.savedWithEmptyLayer", { id: safeId, kb })
+        : t("toast.savedPack", { id: safeId, kb })
     );
   }
 
@@ -3143,9 +3224,15 @@ export class SceneEditorController {
     this.renderAll();
 
     const totalFrames = Array.from(this.layerFrames.values()).reduce((sum, list) => sum + list.length, 0);
-    const note = imported.importedFromClassicTray ? "（由经典托盘包自动转为 64×64 场景）" : "";
+    const note = imported.importedFromClassicTray ? t("toast.loadedClassicNote") : "";
     this.host.showToast(
-      `已加载配置「${imported.meta.name}」${note}：${this.sceneDef.layers.length} 个图层 · 共 ${totalFrames} 帧 (${sourceLabel})`
+      t("toast.loadedConfig", {
+        name: imported.meta.name,
+        note,
+        layers: this.sceneDef.layers.length,
+        frames: totalFrames,
+        source: sourceLabel
+      })
     );
   }
 
@@ -3155,7 +3242,8 @@ export class SceneEditorController {
       const imported = await importPackV2Zip(bytes, this.host.decodePngBytes);
       this.applyImportedPack(imported, file.name);
     } catch (err) {
-      this.host.showToast(`加载配置失败：${err instanceof Error ? err.message : String(err)}`);
+      const raw = err instanceof Error ? err.message : String(err);
+      this.host.showToast(t("toast.loadConfigFailed", { err: localizeErrorMessage(raw) }));
     }
   }
 
@@ -3167,9 +3255,10 @@ export class SceneEditorController {
         fileMap.set(rel, new Uint8Array(await f.arrayBuffer()));
       }
       const imported = await importPackFromFileMap(fileMap, this.host.decodePngBytes);
-      this.applyImportedPack(imported, "文件夹");
+      this.applyImportedPack(imported, t("toast.dirSourceLabel"));
     } catch (err) {
-      this.host.showToast(`导入文件夹配置失败：${err instanceof Error ? err.message : String(err)}`);
+      const raw = err instanceof Error ? err.message : String(err);
+      this.host.showToast(t("toast.loadDirFailed", { err: localizeErrorMessage(raw) }));
     }
   }
 
@@ -3182,7 +3271,7 @@ export class SceneEditorController {
     const built = this.getBuiltPack();
     const safeId = this.host.packMeta.id.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "custom_spirit_v2";
     triggerZipDownload(safeId, built.zipBytes);
-    this.host.showToast(`已导出场景包 ${safeId}.zip (${(built.zipBytes.length / 1024).toFixed(1)} KB)`);
+    this.host.showToast(t("toast.exportedSceneZip", { id: safeId, kb: (built.zipBytes.length / 1024).toFixed(1) }));
   }
 
   public async exportDir(): Promise<void> {
@@ -3194,9 +3283,10 @@ export class SceneEditorController {
     try {
       const built = this.getBuiltPack();
       const count = await exportPackToDirectory(built.files);
-      this.host.showToast(`已写入目录，共 ${count} 个文件`);
+      this.host.showToast(t("toast.exportedSceneDir", { count }));
     } catch (err) {
-      this.host.showToast(err instanceof Error ? err.message : String(err));
+      const raw = err instanceof Error ? err.message : String(err);
+      this.host.showToast(localizeErrorMessage(raw));
     }
   }
 }

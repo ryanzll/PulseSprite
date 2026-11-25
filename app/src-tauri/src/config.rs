@@ -1,3 +1,4 @@
+use crate::i18n::AppLanguage;
 use pacespirit_core::{preset_daily_balanced, BindingProfile, ScenePackOverride};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -76,6 +77,8 @@ pub struct AppConfig {
     pub pet: FloatingPetConfig,
     #[serde(default)]
     pub scene_overrides: BTreeMap<String, ScenePackOverride>,
+    #[serde(default)]
+    pub language: AppLanguage,
 }
 
 impl Default for AppConfig {
@@ -88,6 +91,7 @@ impl Default for AppConfig {
             simulation_enabled: false,
             pet: FloatingPetConfig::default(),
             scene_overrides: BTreeMap::new(),
+            language: AppLanguage::ZhCn,
         }
     }
 }
@@ -135,6 +139,16 @@ mod tests {
         assert!(parsed.pet.show_metrics);
         assert!(!parsed.pet.click_through);
         assert!(parsed.scene_overrides.is_empty());
+        assert_eq!(parsed.language, AppLanguage::ZhCn);
+    }
+
+    #[test]
+    fn config_language_round_trips_cleanly() {
+        let mut cfg = AppConfig::default();
+        cfg.language = AppLanguage::EnUs;
+        let json = serde_json::to_string(&cfg).unwrap();
+        let parsed: AppConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.language, AppLanguage::EnUs);
     }
 
     #[test]

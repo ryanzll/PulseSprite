@@ -79,7 +79,8 @@ code {
   flex-wrap: wrap;
 }
 
-.mode-switch {
+.mode-switch,
+.lang-switch {
   display: inline-flex;
   background: #0c121d;
   border: 1px solid var(--border);
@@ -855,6 +856,12 @@ details.adv-section[open] > .section-summary::before {
 }
 
 /* ==================== RESPONSIVE ==================== */
+@media (max-width: 820px) {
+  .quick-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 740px) {
   .hero-card,
   .presets-row,

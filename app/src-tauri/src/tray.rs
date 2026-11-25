@@ -1,4 +1,5 @@
 use crate::config::{save_app_config, AppConfig, FloatingPetConfig};
+use crate::i18n::{self, AppLanguage};
 use crate::pet_window::{PetWindowCommand, PetWindowHandle};
 use crate::win_platform::{is_autostart_enabled, set_autostart_enabled};
 use pacespirit_core::{
@@ -25,6 +26,38 @@ pub const MAIN_TRAY_ID: &str = "main-tray";
 pub const SETTINGS_WINDOW_LABEL: &str = "settings";
 const FALLBACK_PNG_BYTES: &[u8] = include_bytes!("../icons/32x32.png");
 
+#[derive(Clone)]
+pub struct TrayMenuLabels {
+    pub settings: &'static str,
+    pub pet_toggle: &'static str,
+    pub pet_lock: &'static str,
+    pub pet_reset: &'static str,
+    pub preset_daily: &'static str,
+    pub preset_gaming: &'static str,
+    pub preset_quiet: &'static str,
+    pub pause: &'static str,
+    pub reload: &'static str,
+    pub autostart: &'static str,
+    pub language: &'static str,
+    pub quit: &'static str,
+}
+
+#[derive(Clone)]
+pub struct TrayMenuItems {
+    pub settings: MenuItem<Wry>,
+    pub pet_toggle: MenuItem<Wry>,
+    pub pet_lock: MenuItem<Wry>,
+    pub pet_reset: MenuItem<Wry>,
+    pub preset_daily: MenuItem<Wry>,
+    pub preset_gaming: MenuItem<Wry>,
+    pub preset_quiet: MenuItem<Wry>,
+    pub pause: MenuItem<Wry>,
+    pub reload: MenuItem<Wry>,
+    pub autostart: MenuItem<Wry>,
+    pub language: MenuItem<Wry>,
+    pub quit: MenuItem<Wry>,
+}
+
 pub enum TrayUiUpdate {
     SetIcon(Image<'static>),
     SetTooltip(String),
@@ -32,6 +65,7 @@ pub enum TrayUiUpdate {
     SetAutostartText(&'static str),
     SetPetToggleText(&'static str),
     SetPetLockText(&'static str),
+    RefreshAllMenuTexts(TrayMenuLabels),
 }
 
 #[derive(Debug, Clone)]
@@ -253,10 +287,7 @@ pub struct AppSharedState {
     pub frame_index: Mutex<usize>,
     pub snapshot: Mutex<Option<TelemetrySnapshot>>,
     pub last_tooltip: Mutex<String>,
-    pub toggle_pause_item: Mutex<Option<MenuItem<Wry>>>,
-    pub autostart_item: Mutex<Option<MenuItem<Wry>>>,
-    pub pet_toggle_item: Mutex<Option<MenuItem<Wry>>>,
-    pub pet_lock_item: Mutex<Option<MenuItem<Wry>>>,
+    pub menu_items: Mutex<Option<TrayMenuItems>>,
     pub ui_tx: Mutex<Option<Sender<TrayUiUpdate>>>,
     pub pet_window: Mutex<Option<PetWindowHandle>>,
     pub scene_runtime: Mutex<SceneRuntime>,
@@ -359,10 +390,7 @@ impl AppSharedState {
             frame_index: Mutex::new(0),
             snapshot: Mutex::new(None),
             last_tooltip: Mutex::new(String::new()),
-            toggle_pause_item: Mutex::new(None),
-            autostart_item: Mutex::new(None),
-            pet_toggle_item: Mutex::new(None),
-            pet_lock_item: Mutex::new(None),
+            menu_items: Mutex::new(None),
             ui_tx: Mutex::new(None),
             pet_window: Mutex::new(None),
             scene_runtime: Mutex::new(SceneRuntime::default()),
@@ -478,6 +506,90 @@ impl AppSharedState {
 
     pub fn dispatch_pet_lock_label(&self, label: &'static str) {
         self.send_ui_update(TrayUiUpdate::SetPetLockText(label));
+    }
+
+    pub fn current_language(&self) -> AppLanguage {
+        self.config.lock().unwrap().language
+    }
+
+    fn build_tray_menu_labels(
+        lang: AppLanguage,
+        paused: bool,
+        autostart: bool,
+        pet_enabled: bool,
+        pet_click_through: bool,
+    ) -> TrayMenuLabels {
+        let s = i18n::strings(lang);
+        TrayMenuLabels {
+            settings: s.menu_settings,
+            pet_toggle: if pet_enabled { s.menu_pet_hide } else { s.menu_pet_show },
+            pet_lock: if pet_click_through { s.menu_pet_lock_on } else { s.menu_pet_lock_off },
+            pet_reset: s.menu_pet_reset,
+            preset_daily: s.menu_preset_daily,
+            preset_gaming: s.menu_preset_gaming,
+            preset_quiet: s.menu_preset_quiet,
+            pause: if paused { s.menu_resume } else { s.menu_pause },
+            reload: s.menu_reload,
+            autostart: if autostart { s.menu_autostart_on } else { s.menu_autostart_off },
+            language: s.menu_language,
+            quit: s.menu_quit,
+        }
+    }
+
+    pub fn refresh_all_tray_texts(&self) {
+        let paused = *self.paused.lock().unwrap();
+        let (lang, pet_enabled, pet_click_through) = {
+            let cfg = self.config.lock().unwrap();
+            (cfg.language, cfg.pet.enabled, cfg.pet.click_through)
+        };
+        let labels = Self::build_tray_menu_labels(
+            lang,
+            paused,
+            is_autostart_enabled(),
+            pet_enabled,
+            pet_click_through,
+        );
+        self.send_ui_update(TrayUiUpdate::RefreshAllMenuTexts(labels));
+    }
+
+    pub fn format_tooltip(
+        &self,
+        lang: AppLanguage,
+        snap: Option<&TelemetrySnapshot>,
+        vis: &ResolvedVisual,
+    ) -> String {
+        let s = i18n::strings(lang);
+        let Some(snap) = snap else {
+            return s.tray_init_tooltip.to_string();
+        };
+        let summary = snap.format_metrics_summary();
+        let tail = if self.bench.fixed_visual {
+            format!("{} + {} @ {:.1}fps", vis.state, vis.prop, vis.target_fps)
+        } else {
+            i18n::localize_status_desc(lang, &vis.status_desc)
+        };
+        format!("{} | {} | {}", s.tray_brand, summary, tail)
+    }
+
+    pub fn set_language(&self, app: &AppHandle, lang: AppLanguage) -> AppLanguage {
+        {
+            let mut cfg = self.config.lock().unwrap();
+            cfg.language = lang;
+        }
+        self.save_config_if_normal();
+        self.refresh_all_tray_texts();
+        self.send_pet_command(PetWindowCommand::SetLanguage(lang));
+
+        let snap_opt = self.snapshot.lock().unwrap().clone();
+        let vis = self.active_visual.lock().unwrap().clone();
+        let full_tip = self.format_tooltip(lang, snap_opt.as_ref(), &vis);
+        *self.last_tooltip.lock().unwrap() = full_tip.clone();
+        self.dispatch_tray_tooltip(full_tip);
+
+        if let Some(win) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
+            let _ = win.set_title(i18n::strings(lang).settings_window_title);
+        }
+        lang
     }
 
     pub fn send_pet_command(&self, cmd: PetWindowCommand) {
@@ -597,23 +709,24 @@ impl AppSharedState {
 
     pub fn apply_pet_config(&self, next: FloatingPetConfig) -> FloatingPetConfig {
         let normalized = next.normalized();
-        let prev = {
+        let (prev, lang) = {
             let mut cfg = self.config.lock().unwrap();
             let old = cfg.pet.clone();
             cfg.pet = normalized.clone();
-            old
+            (old, cfg.language)
         };
         self.save_config_if_normal();
 
+        let s = i18n::strings(lang);
         self.dispatch_pet_toggle_label(if normalized.enabled {
-            "隐藏悬浮小灵"
+            s.menu_pet_hide
         } else {
-            "显示悬浮小灵"
+            s.menu_pet_show
         });
         self.dispatch_pet_lock_label(if normalized.click_through {
-            "悬浮小灵穿透：已开启"
+            s.menu_pet_lock_on
         } else {
-            "悬浮小灵穿透：未开启"
+            s.menu_pet_lock_off
         });
 
         self.send_pet_command(PetWindowCommand::SetMenuState {
@@ -663,26 +776,22 @@ impl AppSharedState {
     }
 
     pub fn apply_telemetry_snapshot(&self, _app: &AppHandle, snap: TelemetrySnapshot, now_ms: u64) {
-        let summary = snap.format_metrics_summary();
-        let tooltip_tail = if self.bench.fixed_visual {
-            let vis = self.active_visual.lock().unwrap();
-            format!("{} + {} @ {:.1}fps", vis.state, vis.prop, vis.target_fps)
-        } else {
+        if !self.bench.fixed_visual {
             let resolved = self.resolver.lock().unwrap().process_telemetry(&snap, now_ms);
             let switched = resolved.visual_switched;
-            let tail = resolved.status_desc.clone();
             *self.active_visual.lock().unwrap() = resolved;
             if switched {
                 *self.frame_index.lock().unwrap() = 0;
                 let (icon, _) = self.current_tray_icon_and_delay(false);
                 self.dispatch_tray_icon(icon);
             }
-            tail
-        };
+        }
 
+        let lang = self.current_language();
+        let vis = self.active_visual.lock().unwrap().clone();
+        let full_tip = self.format_tooltip(lang, Some(&snap), &vis);
         *self.snapshot.lock().unwrap() = Some(snap);
 
-        let full_tip = format!("PaceSpirit | {summary} | {tooltip_tail}");
         let changed = {
             let mut prev = self.last_tooltip.lock().unwrap();
             if *prev != full_tip {
@@ -840,10 +949,15 @@ impl AppSharedState {
             *paused = !*paused;
             *paused
         };
-        self.config.lock().unwrap().paused = next;
+        let lang = {
+            let mut cfg = self.config.lock().unwrap();
+            cfg.paused = next;
+            cfg.language
+        };
         self.save_config_if_normal();
 
-        let label = if next { "恢复动画" } else { "暂停动画" };
+        let s = i18n::strings(lang);
+        let label = if next { s.menu_resume } else { s.menu_pause };
         self.dispatch_pause_label(label);
         self.write_bench_info(app, None);
         next
@@ -854,17 +968,18 @@ impl AppSharedState {
             let pack = self.pack.lock().unwrap();
             pack.manifest.default_bindings.clone()
         };
-        let profile = maybe_profile
-            .ok_or_else(|| "当前角色包未包含 default_bindings 推荐连线".to_string())?;
+        let s = i18n::strings(self.current_language());
+        let profile = maybe_profile.ok_or_else(|| s.err_no_default_bindings.to_string())?;
         self.apply_binding_profile(app, profile.clone());
         Ok(profile)
     }
 
     pub fn sync_autostart_menu(&self, enabled: bool) {
+        let s = i18n::strings(self.current_language());
         let label = if enabled {
-            "开机自启动：已开启"
+            s.menu_autostart_on
         } else {
-            "开机自启动：未开启"
+            s.menu_autostart_off
         };
         self.dispatch_autostart_label(label);
     }
@@ -894,27 +1009,44 @@ pub fn start_tray_ui_worker(app: AppHandle, shared: Arc<AppSharedState>) {
                         }
                     }
                     TrayUiUpdate::SetPauseText(label) => {
-                        let item = shared.toggle_pause_item.lock().unwrap().clone();
+                        let item = shared.menu_items.lock().unwrap().as_ref().map(|m| m.pause.clone());
                         if let Some(it) = item {
                             let _ = it.set_text(label);
                         }
                     }
                     TrayUiUpdate::SetAutostartText(label) => {
-                        let item = shared.autostart_item.lock().unwrap().clone();
+                        let item = shared.menu_items.lock().unwrap().as_ref().map(|m| m.autostart.clone());
                         if let Some(it) = item {
                             let _ = it.set_text(label);
                         }
                     }
                     TrayUiUpdate::SetPetToggleText(label) => {
-                        let item = shared.pet_toggle_item.lock().unwrap().clone();
+                        let item = shared.menu_items.lock().unwrap().as_ref().map(|m| m.pet_toggle.clone());
                         if let Some(it) = item {
                             let _ = it.set_text(label);
                         }
                     }
                     TrayUiUpdate::SetPetLockText(label) => {
-                        let item = shared.pet_lock_item.lock().unwrap().clone();
+                        let item = shared.menu_items.lock().unwrap().as_ref().map(|m| m.pet_lock.clone());
                         if let Some(it) = item {
                             let _ = it.set_text(label);
+                        }
+                    }
+                    TrayUiUpdate::RefreshAllMenuTexts(labels) => {
+                        let items = shared.menu_items.lock().unwrap().clone();
+                        if let Some(m) = items {
+                            let _ = m.settings.set_text(labels.settings);
+                            let _ = m.pet_toggle.set_text(labels.pet_toggle);
+                            let _ = m.pet_lock.set_text(labels.pet_lock);
+                            let _ = m.pet_reset.set_text(labels.pet_reset);
+                            let _ = m.preset_daily.set_text(labels.preset_daily);
+                            let _ = m.preset_gaming.set_text(labels.preset_gaming);
+                            let _ = m.preset_quiet.set_text(labels.preset_quiet);
+                            let _ = m.pause.set_text(labels.pause);
+                            let _ = m.reload.set_text(labels.reload);
+                            let _ = m.autostart.set_text(labels.autostart);
+                            let _ = m.language.set_text(labels.language);
+                            let _ = m.quit.set_text(labels.quit);
                         }
                     }
                 }
@@ -923,7 +1055,9 @@ pub fn start_tray_ui_worker(app: AppHandle, shared: Arc<AppSharedState>) {
 }
 
 pub fn open_settings_window(app: &AppHandle, shared: &Arc<AppSharedState>) {
+    let title = i18n::strings(shared.current_language()).settings_window_title;
     if let Some(win) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
+        let _ = win.set_title(title);
         let _ = win.show();
         let _ = win.set_focus();
         shared.write_bench_info(app, Some(true));
@@ -935,7 +1069,7 @@ pub fn open_settings_window(app: &AppHandle, shared: &Arc<AppSharedState>) {
         SETTINGS_WINDOW_LABEL,
         WebviewUrl::App("index.html".into()),
     )
-    .title("PaceSpirit 芯灵 - 设置")
+    .title(title)
     .inner_size(860.0, 650.0)
     .min_inner_size(680.0, 520.0)
     .resizable(true)
@@ -956,49 +1090,56 @@ pub fn close_settings_window(app: &AppHandle, _shared: &Arc<AppSharedState>) {
 
 pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result<()> {
     let paused = *shared.paused.lock().unwrap();
-    let pause_label = if paused { "恢复动画" } else { "暂停动画" };
-    let autostart_label = if is_autostart_enabled() {
-        "开机自启动：已开启"
-    } else {
-        "开机自启动：未开启"
+    let (lang, pet_cfg) = {
+        let cfg = shared.config.lock().unwrap();
+        (cfg.language, cfg.pet.clone())
     };
-    let pet_cfg = shared.config.lock().unwrap().pet.clone();
-    let pet_toggle_label = if pet_cfg.enabled {
-        "隐藏悬浮小灵"
-    } else {
-        "显示悬浮小灵"
-    };
-    let pet_lock_label = if pet_cfg.click_through {
-        "悬浮小灵穿透：已开启"
-    } else {
-        "悬浮小灵穿透：未开启"
-    };
+    let labels = AppSharedState::build_tray_menu_labels(
+        lang,
+        paused,
+        is_autostart_enabled(),
+        pet_cfg.enabled,
+        pet_cfg.click_through,
+    );
+    let init_tooltip = i18n::strings(lang).tray_init_tooltip;
 
-    let item_settings = MenuItem::with_id(app, "settings", "打开设置面板", true, None::<&str>)?;
+    let item_settings = MenuItem::with_id(app, "settings", labels.settings, true, None::<&str>)?;
     let item_pet_toggle =
-        MenuItem::with_id(app, "toggle_pet_visible", pet_toggle_label, true, None::<&str>)?;
+        MenuItem::with_id(app, "toggle_pet_visible", labels.pet_toggle, true, None::<&str>)?;
     let item_pet_lock =
-        MenuItem::with_id(app, "toggle_pet_lock", pet_lock_label, true, None::<&str>)?;
+        MenuItem::with_id(app, "toggle_pet_lock", labels.pet_lock, true, None::<&str>)?;
     let item_pet_reset =
-        MenuItem::with_id(app, "reset_pet_pos", "悬浮小灵回到右下角", true, None::<&str>)?;
+        MenuItem::with_id(app, "reset_pet_pos", labels.pet_reset, true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let item_preset_daily =
-        MenuItem::with_id(app, "preset:daily_balanced", "预设：日常综合", true, None::<&str>)?;
+        MenuItem::with_id(app, "preset:daily_balanced", labels.preset_daily, true, None::<&str>)?;
     let item_preset_gaming =
-        MenuItem::with_id(app, "preset:gaming_ai", "预设：游戏与 AI", true, None::<&str>)?;
+        MenuItem::with_id(app, "preset:gaming_ai", labels.preset_gaming, true, None::<&str>)?;
     let item_preset_quiet =
-        MenuItem::with_id(app, "preset:quiet_office", "预设：静音办公", true, None::<&str>)?;
+        MenuItem::with_id(app, "preset:quiet_office", labels.preset_quiet, true, None::<&str>)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let item_pause = MenuItem::with_id(app, "toggle_pause", pause_label, true, None::<&str>)?;
-    let item_reload = MenuItem::with_id(app, "reload_packs", "重新扫描角色包", true, None::<&str>)?;
+    let item_pause = MenuItem::with_id(app, "toggle_pause", labels.pause, true, None::<&str>)?;
+    let item_reload = MenuItem::with_id(app, "reload_packs", labels.reload, true, None::<&str>)?;
     let item_autostart =
-        MenuItem::with_id(app, "toggle_autostart", autostart_label, true, None::<&str>)?;
-    let item_quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+        MenuItem::with_id(app, "toggle_autostart", labels.autostart, true, None::<&str>)?;
+    let item_language =
+        MenuItem::with_id(app, "toggle_language", labels.language, true, None::<&str>)?;
+    let item_quit = MenuItem::with_id(app, "quit", labels.quit, true, None::<&str>)?;
 
-    *shared.toggle_pause_item.lock().unwrap() = Some(item_pause.clone());
-    *shared.autostart_item.lock().unwrap() = Some(item_autostart.clone());
-    *shared.pet_toggle_item.lock().unwrap() = Some(item_pet_toggle.clone());
-    *shared.pet_lock_item.lock().unwrap() = Some(item_pet_lock.clone());
+    *shared.menu_items.lock().unwrap() = Some(TrayMenuItems {
+        settings: item_settings.clone(),
+        pet_toggle: item_pet_toggle.clone(),
+        pet_lock: item_pet_lock.clone(),
+        pet_reset: item_pet_reset.clone(),
+        preset_daily: item_preset_daily.clone(),
+        preset_gaming: item_preset_gaming.clone(),
+        preset_quiet: item_preset_quiet.clone(),
+        pause: item_pause.clone(),
+        reload: item_reload.clone(),
+        autostart: item_autostart.clone(),
+        language: item_language.clone(),
+        quit: item_quit.clone(),
+    });
 
     let menu = Menu::with_items(
         app,
@@ -1015,6 +1156,7 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
             &item_pause,
             &item_reload,
             &item_autostart,
+            &item_language,
             &item_quit,
         ],
     )?;
@@ -1026,7 +1168,7 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
 
     TrayIconBuilder::with_id(MAIN_TRAY_ID)
         .icon(initial_icon)
-        .tooltip("PaceSpirit 芯灵 | 初始化中...")
+        .tooltip(init_tooltip)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| {
@@ -1056,6 +1198,9 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
                 if let Ok(actual) = set_autostart_enabled(target) {
                     shared_menu.sync_autostart_menu(actual);
                 }
+            } else if id == "toggle_language" {
+                let next = shared_menu.current_language().toggle();
+                shared_menu.set_language(app, next);
             } else if id == "quit" {
                 shared_menu.send_pet_command(PetWindowCommand::Shutdown);
                 app.exit(0);

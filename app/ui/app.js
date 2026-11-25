@@ -1,42 +1,19 @@
 (function () {
   const UI_MODE_STORAGE_KEY = "pacespirit_ui_mode_v2";
+  const I18N = window.PaceSpiritI18n;
+  const t = I18N.t;
 
   const METRIC_OPTIONS = [
-    { key: "cpu.usage", shortLabel: "CPU 占用", label: "CPU 占用率 (%)", max: 100, step: 1, unit: "%" },
-    { key: "mem.usage", shortLabel: "内存占用", label: "内存占用率 (%)", max: 100, step: 1, unit: "%" },
-    { key: "gpu.usage", shortLabel: "显卡 (GPU)", label: "显卡 (GPU) 占用率 (%)", max: 100, step: 1, unit: "%" },
-    { key: "disk.usage", shortLabel: "磁盘活动", label: "磁盘忙碌度 (%)", max: 100, step: 1, unit: "%" },
-    { key: "net.speed", shortLabel: "网络速率", label: "网络速率 (Mbps)", max: 100, step: 0.5, unit: "Mbps" },
-    { key: "temp.cpu", shortLabel: "CPU 温度", label: "CPU 温度 (°C)", max: 110, step: 1, unit: "°C" },
-    { key: "temp.gpu", shortLabel: "显卡温度", label: "显卡温度 (°C)", max: 110, step: 1, unit: "°C" },
-    { key: "fan.rpm", shortLabel: "风扇转速", label: "风扇转速 (rpm)", max: 5000, step: 100, unit: "rpm" },
-    { key: "battery.level", shortLabel: "电池电量", label: "电池电量 (%)", max: 100, step: 1, unit: "%" }
+    { key: "cpu.usage", max: 100, step: 1, unit: "%" },
+    { key: "mem.usage", max: 100, step: 1, unit: "%" },
+    { key: "gpu.usage", max: 100, step: 1, unit: "%" },
+    { key: "disk.usage", max: 100, step: 1, unit: "%" },
+    { key: "net.speed", max: 100, step: 0.5, unit: "Mbps" },
+    { key: "temp.cpu", max: 110, step: 1, unit: "°C" },
+    { key: "temp.gpu", max: 110, step: 1, unit: "°C" },
+    { key: "fan.rpm", max: 5000, step: 100, unit: "rpm" },
+    { key: "battery.level", max: 100, step: 1, unit: "%" }
   ];
-
-  const STATE_LABELS = {
-    calm: "轻松待机",
-    active: "忙碌运行",
-    intense: "满载冲刺",
-    hot: "温度偏高",
-    fan: "高速散热"
-  };
-
-  const MOOD_LABELS = {
-    normal: "正常色调",
-    warm: "微热偏暖",
-    hot: "高温变红"
-  };
-
-  const PROP_LABELS = {
-    "builtin:none": "不拿道具",
-    "builtin:mem_bar": "内存条",
-    "builtin:windmill": "旋转风车",
-    "builtin:thermometer": "温度计",
-    "builtin:battery": "电池格",
-    "builtin:bolt": "高压闪电",
-    "builtin:disk": "磁盘读写灯",
-    "builtin:alert": "三角告警标"
-  };
 
   const QUICK_PROP_CONFIGS = {
     "builtin:mem_bar": { metric: "mem.usage", fallback: null, driver: "level", levels: [50, 80, 92] },
@@ -48,20 +25,14 @@
     "builtin:none": { metric: "mem.usage", fallback: null, driver: "none", levels: [50, 80, 92] }
   };
 
-  const PRESET_DESCS = {
-    daily_balanced: "最省心：小灵跟着 CPU 动，手里拿内存条，发烫会变红",
-    gaming_ai: "玩游戏 / 跑模型：重点盯住显卡 (GPU) 与内存，高热立即提醒",
-    quiet_office: "柔和低打扰：每 5 秒慢速轮流看 CPU、电池/内存、磁盘与网络"
-  };
-
-  const TINT_PALETTES = [
-    { id: "none", label: "不染色" },
-    { id: "thermal", label: "热力暖红" },
-    { id: "cool_blue", label: "清凉青蓝" },
-    { id: "neon_purple", label: "霓虹魅紫" },
-    { id: "alert_red", label: "警示鲜红" },
-    { id: "eco_green", label: "生态渐变" },
-    { id: "custom", label: "自定义渐变" }
+  const TINT_PALETTE_IDS = [
+    "none",
+    "thermal",
+    "cool_blue",
+    "neon_purple",
+    "alert_red",
+    "eco_green",
+    "custom"
   ];
 
   const STATE_OPTIONS = ["calm", "active", "intense", "hot", "fan"];
@@ -115,11 +86,54 @@
     return Promise.reject(new Error("Tauri IPC unavailable"));
   }
 
+  function syncThemeButtonLabel() {
+    const stage = document.getElementById("tray-stage");
+    const btn = document.getElementById("btn-theme-toggle");
+    if (!stage || !btn) return;
+    btn.textContent = stage.classList.contains("dark") ? t("preview.toLight") : t("preview.toDark");
+  }
+
+  function syncRotationIntervalOptionLabels() {
+    const sel = document.getElementById("bind-rot-interval");
+    if (!sel) return;
+    sel.querySelectorAll("option[data-rot-sec]").forEach((opt) => {
+      opt.textContent = t("adv.rotSec", { sec: opt.getAttribute("data-rot-sec") });
+    });
+  }
+
+  function applyLanguageUi(lang, persistToBackend) {
+    const normalized = I18N.setLang(lang);
+    document.getElementById("btn-lang-zh").classList.toggle("active", normalized === "zh-CN");
+    document.getElementById("btn-lang-en").classList.toggle("active", normalized === "en-US");
+
+    I18N.applyDomTranslations(document);
+    syncThemeButtonLabel();
+    syncRotationIntervalOptionLabels();
+
+    lastPresetsSigs = {};
+    lastPacksSig = "";
+    lastSceneSig = "";
+
+    if (stateCache) {
+      stateCache.language = normalized;
+      renderGlobalAndDev(stateCache);
+      renderSimpleMode(stateCache);
+      renderSimulationControls(stateCache.simulation, true);
+      if (uiMode === "advanced" || draftProfile) {
+        renderBindingsEditor(stateCache);
+      }
+    }
+
+    if (persistToBackend) {
+      mutationEpoch++;
+      void invoke("set_language", { language: normalized }).catch((err) => {
+        console.error("set_language failed:", err);
+      });
+    }
+  }
+
   function propDisplayName(propId) {
-    if (!propId || propId === "none") return "不拿道具";
-    if (PROP_LABELS[propId]) return PROP_LABELS[propId];
-    if (PROP_LABELS["builtin:" + propId]) return PROP_LABELS["builtin:" + propId];
-    return propId;
+    return I18N.propLabel(propId, propId);
   }
 
   function fillMetricSelect(selectEl, allowNone, selectedVal) {
@@ -127,13 +141,13 @@
     if (allowNone) {
       const opt = document.createElement("option");
       opt.value = "";
-      opt.textContent = "（不使用替补）";
+      opt.textContent = t("adv.noFallback");
       selectEl.appendChild(opt);
     }
     for (const m of METRIC_OPTIONS) {
       const opt = document.createElement("option");
       opt.value = m.key;
-      opt.textContent = m.label;
+      opt.textContent = I18N.metricLabel(m.key);
       selectEl.appendChild(opt);
     }
     selectEl.value = selectedVal || "";
@@ -146,12 +160,12 @@
     const out = [];
     for (const b of builtins) {
       seen.add(b.id);
-      out.push({ id: b.id, label: b.label });
+      out.push({ id: b.id, label: I18N.propLabel(b.id, b.label) });
     }
     for (const p of packProps) {
       if (!seen.has(p) && !seen.has("builtin:" + p) && p !== "none") {
         seen.add(p);
-        out.push({ id: p, label: "皮肤内置道具：" + p });
+        out.push({ id: p, label: t("prop.packPrefix", { id: p }) });
       }
     }
     return out;
@@ -239,18 +253,25 @@
     const res = data.resolved;
     const profile = data.binding_profile;
 
-    const stateCn = STATE_LABELS[res.state] || res.state;
-    const propCn = propDisplayName(res.prop);
-    const moodCn = MOOD_LABELS[res.mood_tint] || "";
-    const statusText = propCn === "不拿道具" ? stateCn : stateCn + " · 手持" + propCn;
+    const stateTxt = I18N.stateLabel(res.state);
+    const propTxt = propDisplayName(res.prop);
+    const moodTxt = I18N.moodLabel(res.mood_tint);
+    const noProp = !res.prop || res.prop === "none" || res.prop === "builtin:none";
+    const statusText = noProp
+      ? stateTxt
+      : t("preview.statusWithProp", { state: stateTxt, prop: propTxt });
 
     document.getElementById("simple-status-line").textContent = statusText;
-    document.getElementById("simple-fps-line").textContent =
-      "动画节奏 " + res.target_fps.toFixed(1) + " fps" + (moodCn ? " · " + moodCn : "");
+    document.getElementById("simple-fps-line").textContent = t("preview.fpsLine", {
+      fps: res.target_fps.toFixed(1),
+      mood: moodTxt ? " · " + moodTxt : ""
+    });
 
     document.getElementById("adv-status-line").textContent = statusText;
-    document.getElementById("adv-fps-line").textContent =
-      "当前节奏 " + res.target_fps.toFixed(1) + " fps · " + res.status_desc;
+    document.getElementById("adv-fps-line").textContent = t("preview.advFpsLine", {
+      fps: res.target_fps.toFixed(1),
+      desc: I18N.localizeStatusDesc(res.status_desc)
+    });
 
     // Simple Metrics: only show sensors available on this machine
     const list = document.getElementById("simple-metrics-list");
@@ -271,7 +292,7 @@
       const top = document.createElement("div");
       top.className = "simple-metric-top";
       const nameSpan = document.createElement("span");
-      nameSpan.textContent = meta.shortLabel;
+      nameSpan.textContent = I18N.metricShortLabel(meta.key);
       const valStrong = document.createElement("strong");
       valStrong.textContent = formatMetricValue(meta, m.value);
       top.append(nameSpan, valStrong);
@@ -289,9 +310,9 @@
 
     const availNote = document.getElementById("simple-avail-note");
     if (!snap) {
-      availNote.textContent = "正在首次采样...";
+      availNote.textContent = t("metrics.sampling");
     } else if (hiddenCount > 0) {
-      availNote.textContent = "已隐藏 " + hiddenCount + " 项本机未接入传感器";
+      availNote.textContent = t("metrics.hiddenSensors", { count: hiddenCount });
     } else {
       availNote.textContent = "";
     }
@@ -358,6 +379,7 @@
     applyDefaultBtn.disabled = !data.active_pack.has_default_bindings;
 
     const packsSig =
+      I18N.getLang() + "|" +
       data.active_pack.id + "|" + data.active_pack.path + "|" +
       data.available_packs.map((p) => p.id + ":" + p.path + ":" + p.name).join(",");
     if (packsSig !== lastPacksSig) {
@@ -376,27 +398,27 @@
         strong.textContent = p.name;
         const badge = document.createElement("span");
         badge.className = "pack-badge";
-        badge.textContent = p.source_kind === "zip" ? "导入皮肤 (.zip)" : "内置皮肤";
+        badge.textContent = p.source_kind === "zip" ? t("skins.badgeZip") : t("skins.badgeBuiltin");
         titleRow.append(strong, badge);
 
         const metaDiv = document.createElement("div");
         metaDiv.className = "pack-meta";
-        metaDiv.textContent = "作者：" + p.author;
+        metaDiv.textContent = t("skins.author", { author: p.author });
         info.append(titleRow, metaDiv);
 
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "btn btn-xs" + (isActive ? " btn-primary" : "");
-        btn.textContent = isActive ? "使用中" : "切换";
+        btn.textContent = isActive ? t("skins.inUse") : t("skins.switch");
         btn.onclick = async () => {
           mutationEpoch++;
           try {
             await invoke("select_pack", { packPath: p.path });
             previewKey = "";
             await refreshAll(true);
-            document.getElementById("pack-import-toast").textContent = "已切换为：" + p.name;
+            document.getElementById("pack-import-toast").textContent = t("toast.switchedPack", { name: p.name });
           } catch (err) {
-            document.getElementById("pack-import-toast").textContent = "切换失败：" + String(err);
+            document.getElementById("pack-import-toast").textContent = t("toast.switchFailed", { err: String(err) });
           }
         };
 
@@ -417,14 +439,14 @@
   async function pushSceneOverride(packId, ovDraft, toastMsg) {
     mutationEpoch++;
     const toast = document.getElementById("scene-save-toast");
-    toast.textContent = "正在应用...";
+    toast.textContent = t("toast.applying");
     try {
       await invoke("save_scene_override", { packId, overrideCfg: ovDraft });
       lastSceneSig = "";
       await refreshAll(false);
-      toast.textContent = toastMsg || "已保存生效";
+      toast.textContent = toastMsg || t("toast.saved");
     } catch (err) {
-      toast.textContent = "保存失败：" + String(err);
+      toast.textContent = t("toast.saveFailed", { err: String(err) });
     }
   }
 
@@ -443,6 +465,7 @@
     const activeComps = data.active_composites || [];
 
     const sig =
+      I18N.getLang() + "|" +
       packId + "|" +
       JSON.stringify(sceneDef) + "|" +
       JSON.stringify(ov) + "|" +
@@ -467,10 +490,10 @@
       chk.onchange = () => {
         const next = buildSceneOverrideDraft(stateCache);
         next.composite_enabled[rule.id] = chk.checked;
-        void pushSceneOverride(packId, next, "综合状态规则已更新");
+        void pushSceneOverride(packId, next, t("toast.sceneCompositeSaved"));
       };
       const span = document.createElement("span");
-      span.textContent = "综合状态：" + rule.name + (triggered ? "（触发中）" : "");
+      span.textContent = t("scene.compPrefix") + rule.name + (triggered ? t("scene.compTriggered") : "");
       pill.append(chk, span);
       compWrap.appendChild(pill);
     }
@@ -497,22 +520,22 @@
       enChk.onchange = () => {
         const next = buildSceneOverrideDraft(stateCache);
         next.layer_overrides[layer.id] = Object.assign({}, next.layer_overrides[layer.id], { enabled: enChk.checked });
-        void pushSceneOverride(packId, next, "图层显示已更新");
+        void pushSceneOverride(packId, next, t("toast.sceneLayerEnabled"));
       };
       const nameSpan = document.createElement("span");
       nameSpan.textContent = layer.name;
       enLbl.append(enChk, nameSpan);
 
       const mSel = document.createElement("select");
-      mSel.title = "动作/显隐绑定状态";
+      mSel.title = t("scene.layerMetricTitle");
       const constOpt = document.createElement("option");
       constOpt.value = "";
-      constOpt.textContent = "状态：恒定/不绑";
+      constOpt.textContent = t("scene.layerMetricNone");
       mSel.appendChild(constOpt);
       for (const m of METRIC_OPTIONS) {
         const o = document.createElement("option");
         o.value = m.key;
-        o.textContent = "跟随 " + m.shortLabel;
+        o.textContent = t("scene.layerMetricFollow", { metric: I18N.metricShortLabel(m.key) });
         mSel.appendChild(o);
       }
       mSel.value = effMetric || "";
@@ -521,14 +544,14 @@
         next.layer_overrides[layer.id] = Object.assign({}, next.layer_overrides[layer.id], {
           metric: mSel.value || null
         });
-        void pushSceneOverride(packId, next, "图层绑定指标已保存");
+        void pushSceneOverride(packId, next, t("toast.sceneMetricSaved"));
       };
 
       const gteInp = document.createElement("input");
       gteInp.type = "number";
       gteInp.step = "1";
-      gteInp.placeholder = "常显";
-      gteInp.title = "仅当指标 >= 此阈值时显示（留空=常显）";
+      gteInp.placeholder = t("scene.layerGtePlaceholder");
+      gteInp.title = t("scene.layerGteTitle");
       gteInp.value = effVisGte !== null && effVisGte !== undefined ? String(effVisGte) : "";
       gteInp.onchange = () => {
         const raw = gteInp.value.trim();
@@ -537,19 +560,19 @@
         next.layer_overrides[layer.id] = Object.assign({}, next.layer_overrides[layer.id], {
           visible_gte: Number.isFinite(val) ? val : null
         });
-        void pushSceneOverride(packId, next, "显示阈值已保存");
+        void pushSceneOverride(packId, next, t("toast.sceneGteSaved"));
       };
 
       const tmSel = document.createElement("select");
-      tmSel.title = "颜色绑定指标";
+      tmSel.title = t("scene.layerTintTitle");
       const tmNone = document.createElement("option");
       tmNone.value = "";
-      tmNone.textContent = "颜色：跟随主指标";
+      tmNone.textContent = t("scene.layerTintFollowPrimary");
       tmSel.appendChild(tmNone);
       for (const m of METRIC_OPTIONS) {
         const o = document.createElement("option");
         o.value = m.key;
-        o.textContent = "变色←" + m.shortLabel;
+        o.textContent = t("scene.layerTintFollow", { metric: I18N.metricShortLabel(m.key) });
         tmSel.appendChild(o);
       }
       tmSel.value = effTintMetric || "";
@@ -558,15 +581,15 @@
         next.layer_overrides[layer.id] = Object.assign({}, next.layer_overrides[layer.id], {
           tint_metric: tmSel.value || null
         });
-        void pushSceneOverride(packId, next, "染色绑定已保存");
+        void pushSceneOverride(packId, next, t("toast.sceneTintMetricSaved"));
       };
 
       const palSel = document.createElement("select");
-      palSel.title = "变色色带";
-      for (const p of TINT_PALETTES) {
+      palSel.title = t("scene.layerPaletteTitle");
+      for (const pid of TINT_PALETTE_IDS) {
         const o = document.createElement("option");
-        o.value = p.id;
-        o.textContent = p.label;
+        o.value = pid;
+        o.textContent = I18N.tintPaletteLabel(pid);
         palSel.appendChild(o);
       }
       palSel.value = effPalette || "none";
@@ -575,7 +598,7 @@
         next.layer_overrides[layer.id] = Object.assign({}, next.layer_overrides[layer.id], {
           tint_palette: palSel.value
         });
-        void pushSceneOverride(packId, next, "颜色风格已保存");
+        void pushSceneOverride(packId, next, t("toast.scenePaletteSaved"));
       };
 
       row.append(enLbl, mSel, gteInp, tmSel, palSel);
@@ -585,6 +608,7 @@
 
   function renderPresetCards(container, data, toastId, sigKey) {
     const sig =
+      I18N.getLang() + "|" +
       data.binding_profile.id + "|" + data.presets.map((p) => p.id + ":" + p.name).join(",");
     if (lastPresetsSigs[sigKey] === sig) return;
     lastPresetsSigs[sigKey] = sig;
@@ -595,13 +619,14 @@
       btn.type = "button";
       btn.className = "preset-card" + (data.binding_profile.id === p.id ? " active" : "");
 
+      const displayName = I18N.presetName(p.id, p.name);
       const title = document.createElement("div");
       title.className = "p-title";
-      title.textContent = p.name;
+      title.textContent = displayName;
 
       const desc = document.createElement("div");
       desc.className = "p-desc";
-      desc.textContent = PRESET_DESCS[p.id] || p.tray_mode;
+      desc.textContent = I18N.presetDesc(p.id, p.tray_mode);
 
       btn.append(title, desc);
       btn.onclick = async () => {
@@ -611,10 +636,10 @@
           draftProfile = null;
           await refreshAll(true);
           const toast = document.getElementById(toastId);
-          if (toast) toast.textContent = "已切换到预设：" + p.name;
+          if (toast) toast.textContent = t("toast.switchedPreset", { name: displayName });
         } catch (err) {
           const toast = document.getElementById(toastId);
-          if (toast) toast.textContent = "切换失败：" + String(err);
+          if (toast) toast.textContent = t("toast.switchFailed", { err: String(err) });
         }
       };
       container.appendChild(btn);
@@ -628,8 +653,8 @@
     document.getElementById("wrap-pinned-prop").classList.toggle("hidden", mode !== "PINNED");
   }
 
-  function renderSimulationControls(sim) {
-    if (simDraft) return;
+  function renderSimulationControls(sim, forceRebuild) {
+    if (simDraft && !forceRebuild) return;
     simDraft = JSON.parse(JSON.stringify(sim));
     const chk = document.getElementById("sim-enabled");
     chk.checked = simDraft.enabled;
@@ -649,7 +674,7 @@
       const head = document.createElement("div");
       head.className = "sim-item-head";
       const lbl = document.createElement("span");
-      lbl.textContent = meta.shortLabel;
+      lbl.textContent = I18N.metricShortLabel(meta.key);
       const valStrong = document.createElement("strong");
       valStrong.textContent = entry.value + meta.unit;
       head.append(lbl, valStrong);
@@ -676,7 +701,7 @@
         if (simDraft.enabled) void pushSimulation();
       };
       const availSpan = document.createElement("span");
-      availSpan.textContent = "模拟传感器可用";
+      availSpan.textContent = t("adv.simSensorAvail");
       availLabel.append(availChk, availSpan);
 
       item.append(head, range, availLabel);
@@ -745,17 +770,17 @@
       const chk = document.createElement("input");
       chk.type = "checkbox";
       chk.checked = a.enabled;
-      chk.title = "启用此规则";
+      chk.title = t("adv.alertEnableTitle");
       chk.onchange = () => { a.enabled = chk.checked; };
 
       const idInp = document.createElement("input");
       idInp.type = "text";
       idInp.value = a.id;
-      idInp.title = "规则标识";
+      idInp.title = t("adv.alertIdTitle");
       idInp.oninput = () => { a.id = idInp.value; };
 
       const whenTxt = document.createElement("span");
-      whenTxt.textContent = "当";
+      whenTxt.textContent = t("adv.alertWhen");
 
       const mSel = document.createElement("select");
       fillMetricSelect(mSel, false, a.metric);
@@ -771,7 +796,7 @@
       gteInp.oninput = () => { a.gte = parseFloat(gteInp.value) || 0; };
 
       const prioTxt = document.createElement("span");
-      prioTxt.textContent = "优先级";
+      prioTxt.textContent = t("adv.alertPriority");
 
       const prioInp = document.createElement("input");
       prioInp.type = "number";
@@ -783,7 +808,7 @@
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn btn-xs btn-danger";
-      delBtn.textContent = "删除";
+      delBtn.textContent = t("adv.delete");
       delBtn.onclick = () => {
         draftProfile.alerts.splice(idx, 1);
         renderAlertsList();
@@ -795,27 +820,27 @@
       line2.className = "rule-line";
 
       const thenTxt = document.createElement("span");
-      thenTxt.textContent = "切换姿态";
+      thenTxt.textContent = t("adv.alertThen");
 
       const animSel = document.createElement("select");
       for (const st of STATE_OPTIONS) {
         const o = document.createElement("option");
         o.value = st;
-        o.textContent = (STATE_LABELS[st] || st) + " (" + st + ")";
+        o.textContent = I18N.stateLabel(st) + " (" + st + ")";
         animSel.appendChild(o);
       }
       animSel.value = a.anim;
       animSel.onchange = () => { a.anim = animSel.value; };
 
       const propTxt = document.createElement("span");
-      propTxt.textContent = "+ 道具";
+      propTxt.textContent = t("adv.alertPlusProp");
 
       const propSel = document.createElement("select");
       fillPropSelect(propSel, a.prop);
       propSel.onchange = () => { a.prop = propSel.value; };
 
       const debTxt1 = document.createElement("span");
-      debTxt1.textContent = "连续";
+      debTxt1.textContent = t("adv.alertConsec");
 
       const enterInp = document.createElement("input");
       enterInp.type = "number";
@@ -825,7 +850,7 @@
       enterInp.oninput = () => { a.enter = Math.max(1, parseInt(enterInp.value, 10) || 2); };
 
       const debTxt2 = document.createElement("span");
-      debTxt2.textContent = "次触发 /";
+      debTxt2.textContent = t("adv.alertEnterSuffix");
 
       const exitInp = document.createElement("input");
       exitInp.type = "number";
@@ -835,7 +860,7 @@
       exitInp.oninput = () => { a.exit = Math.max(1, parseInt(exitInp.value, 10) || 5); };
 
       const debTxt3 = document.createElement("span");
-      debTxt3.textContent = "次恢复";
+      debTxt3.textContent = t("adv.alertExitSuffix");
 
       line2.append(thenTxt, animSel, propTxt, propSel, debTxt1, enterInp, debTxt2, exitInp, debTxt3);
       card.append(line1, line2);
@@ -860,19 +885,19 @@
       lblInp.oninput = () => { s.label = lblInp.value; };
 
       const bmTxt = document.createElement("span");
-      bmTxt.textContent = "动作:";
+      bmTxt.textContent = t("adv.slotBody");
       const bm = document.createElement("select");
       fillMetricSelect(bm, false, s.body_anim.metric);
       bm.onchange = () => { s.body_anim.metric = bm.value; };
 
       const pmTxt = document.createElement("span");
-      pmTxt.textContent = "道具指标:";
+      pmTxt.textContent = t("adv.slotPropMetric");
       const pm = document.createElement("select");
       fillMetricSelect(pm, false, s.held_prop.metric);
       pm.onchange = () => { s.held_prop.metric = pm.value; };
 
       const pfbTxt = document.createElement("span");
-      pfbTxt.textContent = "替补:";
+      pfbTxt.textContent = t("adv.slotFallback");
       const pfb = document.createElement("select");
       fillMetricSelect(pfb, true, s.held_prop.fallback || "");
       pfb.onchange = () => { s.held_prop.fallback = pfb.value || null; };
@@ -884,7 +909,7 @@
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn btn-xs btn-danger";
-      delBtn.textContent = "删";
+      delBtn.textContent = t("adv.deleteShort");
       delBtn.disabled = slots.length <= 1;
       delBtn.onclick = () => {
         if (slots.length <= 1) return;
@@ -900,7 +925,7 @@
 
   function collectDraftProfile() {
     draftProfile.id = "custom";
-    draftProfile.name = "自定义配置";
+    draftProfile.name = t("preset.custom.name");
     draftProfile.tray_mode = document.getElementById("bind-tray-mode").value;
     draftProfile.rotation_interval_sec = parseFloat(document.getElementById("bind-rot-interval").value) || 5.0;
     draftProfile.pinned_state = document.getElementById("bind-pinned-state").value;
@@ -937,14 +962,17 @@
   }
 
   function renderGlobalAndDev(data) {
-    document.getElementById("hdr-subline").textContent =
-      "当前皮肤：" + data.active_pack.name + " · 方案：" + data.binding_profile.name;
+    const profileLabel = I18N.presetName(data.binding_profile.id, data.binding_profile.name);
+    document.getElementById("hdr-subline").textContent = t("hdr.subline", {
+      pack: data.active_pack.name,
+      profile: profileLabel
+    });
 
     const autoChk = document.getElementById("chk-autostart");
     if (document.activeElement !== autoChk) {
       autoChk.checked = Boolean(data.autostart_enabled);
     }
-    document.getElementById("btn-pause").textContent = data.paused ? "恢复动画" : "暂停动画";
+    document.getElementById("btn-pause").textContent = data.paused ? t("hdr.resume") : t("hdr.pause");
 
     const simActive = Boolean(data.simulation && data.simulation.enabled);
     document.getElementById("sim-warning-banner").classList.toggle("hidden", !simActive);
@@ -958,14 +986,14 @@
     for (const [id, ch] of Object.entries(data.channels || {})) {
       const span = document.createElement("span");
       span.className = "badge" + (ch.active ? " active" : "");
-      span.textContent = id + (ch.active ? " 触发中" : "") + " [" + ch.enter_count + "/" + ch.exit_count + "]";
+      span.textContent = id + (ch.active ? t("adv.badgeActive") : "") + " [" + ch.enter_count + "/" + ch.exit_count + "]";
       badgesEl.appendChild(span);
     }
 
     document.getElementById("packs-dir-path").textContent = data.user_packs_dir || data.packs_dir;
     const diag = data.snapshot
       ? { capabilities: data.snapshot.capabilities, diagnostics: data.snapshot.diagnostics }
-      : { info: "等待首次采样" };
+      : { info: t("adv.diagWaiting") };
     document.getElementById("diag-json").textContent = JSON.stringify(diag, null, 2);
   }
 
@@ -979,9 +1007,12 @@
         return;
       }
       stateCache = data;
+      if (data.language && I18N.normalizeLang(data.language) !== I18N.getLang()) {
+        applyLanguageUi(data.language, false);
+      }
       renderGlobalAndDev(data);
       renderSimpleMode(data);
-      renderSimulationControls(data.simulation);
+      renderSimulationControls(data.simulation, false);
       if (updateEditor) {
         renderBindingsEditor(data);
       }
@@ -997,22 +1028,24 @@
     if (!stateCache) return;
     mutationEpoch++;
     const toast = document.getElementById("simple-save-toast");
-    toast.textContent = "正在应用...";
+    toast.textContent = t("toast.applying");
     try {
       const next = JSON.parse(JSON.stringify(stateCache.binding_profile));
       next.id = "custom";
-      next.name = "自定义配置";
+      next.name = t("preset.custom.name");
       mutator(next);
       await invoke("save_binding_profile", { profile: next });
       draftProfile = null;
       await refreshAll(true);
-      toast.textContent = toastMsg || "已自动保存生效";
+      toast.textContent = toastMsg || t("toast.autoSaved");
     } catch (err) {
-      toast.textContent = "保存失败：" + String(err);
+      toast.textContent = t("toast.saveFailed", { err: String(err) });
     }
   }
 
   // ==================== EVENT WIRING ====================
+  document.getElementById("btn-lang-zh").onclick = () => applyLanguageUi("zh-CN", true);
+  document.getElementById("btn-lang-en").onclick = () => applyLanguageUi("en-US", true);
   document.getElementById("btn-mode-simple").onclick = () => setUiMode("simple");
   document.getElementById("btn-mode-advanced").onclick = () => setUiMode("advanced");
 
@@ -1023,12 +1056,12 @@
     await refreshAll(false);
   };
 
-  document.getElementById("btn-theme-toggle").onclick = (e) => {
+  document.getElementById("btn-theme-toggle").onclick = () => {
     const stage = document.getElementById("tray-stage");
     const toLight = stage.classList.contains("dark");
     stage.classList.toggle("dark", !toLight);
     stage.classList.toggle("light", toLight);
-    e.target.textContent = toLight ? "切换深色" : "切换浅色";
+    syncThemeButtonLabel();
   };
 
   document.getElementById("btn-pause").onclick = async () => {
@@ -1046,7 +1079,7 @@
       chk.checked = Boolean(actual);
     } catch (err) {
       chk.checked = !chk.checked;
-      document.getElementById("pack-import-toast").textContent = "自启设置失败：" + String(err);
+      document.getElementById("pack-import-toast").textContent = t("toast.autostartFailed", { err: String(err) });
     }
   };
 
@@ -1064,7 +1097,7 @@
       if (p.tray_mode === "PINNED") {
         p.tray_mode = "AUTO_PARALLEL";
       }
-    }, "动作规则已自动保存");
+    }, t("toast.bodySaved"));
   };
 
   document.getElementById("simple-mood-metric").onchange = (e) => {
@@ -1083,7 +1116,7 @@
           p.tray_bindings.mood_tint.fallback = null;
         }
       }
-    }, metric ? "颜色跟随已自动保存" : "已关闭温度染色");
+    }, metric ? t("toast.moodSaved") : t("toast.moodDisabled"));
   };
 
   document.getElementById("btn-reset-scene-override").onclick = async () => {
@@ -1094,9 +1127,9 @@
       await invoke("reset_scene_override", { packId: stateCache.active_pack.id });
       lastSceneSig = "";
       await refreshAll(false);
-      toast.textContent = "已恢复场景默认绑定";
+      toast.textContent = t("toast.sceneReset");
     } catch (err) {
-      toast.textContent = "恢复失败：" + String(err);
+      toast.textContent = t("toast.resetFailed", { err: String(err) });
     }
   };
 
@@ -1118,7 +1151,7 @@
         }
         p.tray_mode = "AUTO_PARALLEL";
       }
-    }, "手持道具已自动保存");
+    }, t("toast.propSaved"));
   };
 
   document.getElementById("simple-hot-alert").onchange = (e) => {
@@ -1130,44 +1163,44 @@
           a.enabled = enabled;
         }
       }
-    }, enabled ? "已开启高温变红提醒" : "已关闭高温变红提醒");
+    }, enabled ? t("toast.hotAlertOn") : t("toast.hotAlertOff"));
   };
 
   async function savePetConfigUpdate(mutator, toastMsg) {
     if (!stateCache || !stateCache.pet_config) return;
     mutationEpoch++;
     const toast = document.getElementById("pet-save-toast");
-    toast.textContent = "正在应用...";
+    toast.textContent = t("toast.applying");
     try {
       const next = JSON.parse(JSON.stringify(stateCache.pet_config));
       mutator(next);
       const updated = await invoke("update_pet_config", { petConfig: next });
       stateCache.pet_config = updated;
       await refreshAll(false);
-      toast.textContent = toastMsg || "已保存生效";
+      toast.textContent = toastMsg || t("toast.saved");
     } catch (err) {
-      toast.textContent = "保存失败：" + String(err);
+      toast.textContent = t("toast.saveFailed", { err: String(err) });
     }
   }
 
   document.getElementById("pet-enabled").onchange = (e) => {
     const enabled = e.target.checked;
-    void savePetConfigUpdate((pc) => { pc.enabled = enabled; }, enabled ? "已显示桌面悬浮小灵" : "已隐藏悬浮小灵");
+    void savePetConfigUpdate((pc) => { pc.enabled = enabled; }, enabled ? t("toast.petShown") : t("toast.petHidden"));
   };
 
   document.getElementById("pet-size").onchange = (e) => {
     const size = parseInt(e.target.value, 10) || 64;
-    void savePetConfigUpdate((pc) => { pc.size_px = size; }, "已调整小灵尺寸为 " + size + "px");
+    void savePetConfigUpdate((pc) => { pc.size_px = size; }, t("toast.petSizeChanged", { size }));
   };
 
   document.getElementById("pet-show-metrics").onchange = (e) => {
     const show = e.target.checked;
-    void savePetConfigUpdate((pc) => { pc.show_metrics = show; }, show ? "已开启底部多指标读数" : "已隐藏底部读数");
+    void savePetConfigUpdate((pc) => { pc.show_metrics = show; }, show ? t("toast.petMetricsOn") : t("toast.petMetricsOff"));
   };
 
   document.getElementById("pet-click-through").onchange = (e) => {
     const lock = e.target.checked;
-    void savePetConfigUpdate((pc) => { pc.click_through = lock; }, lock ? "已锁定并开启鼠标穿透" : "已解除穿透（可拖拽位置）");
+    void savePetConfigUpdate((pc) => { pc.click_through = lock; }, lock ? t("toast.petLocked") : t("toast.petUnlocked"));
   };
 
   document.getElementById("btn-pet-reset-pos").onclick = async () => {
@@ -1176,9 +1209,9 @@
     try {
       const updated = await invoke("reset_pet_position");
       if (stateCache) stateCache.pet_config = updated;
-      toast.textContent = "小灵已回到屏幕右下角";
+      toast.textContent = t("toast.petReset");
     } catch (err) {
-      toast.textContent = "复位失败：" + String(err);
+      toast.textContent = t("toast.resetFailed", { err: String(err) });
     }
   };
 
@@ -1189,7 +1222,7 @@
     if (!file) return;
     mutationEpoch++;
     const toast = document.getElementById("pack-import-toast");
-    toast.textContent = "正在导入 " + file.name + "...";
+    toast.textContent = t("toast.importing", { name: file.name });
     try {
       const buf = await file.arrayBuffer();
       const bytes = Array.from(new Uint8Array(buf));
@@ -1202,9 +1235,9 @@
       previewKey = "";
       if (applyDefaultBindings) draftProfile = null;
       await refreshAll(true);
-      toast.textContent = "已导入并启用：" + summary.name;
+      toast.textContent = t("toast.imported", { name: summary.name });
     } catch (err) {
-      toast.textContent = "导入失败：" + String(err);
+      toast.textContent = t("toast.importFailed", { err: String(err) });
     } finally {
       input.value = "";
     }
@@ -1217,9 +1250,9 @@
       await invoke("apply_pack_default_bindings");
       draftProfile = null;
       await refreshAll(true);
-      toast.textContent = "已恢复当前皮肤默认显示方案";
+      toast.textContent = t("toast.restoredPackBindings");
     } catch (err) {
-      toast.textContent = "应用失败：" + String(err);
+      toast.textContent = t("toast.applyFailed", { err: String(err) });
     }
   };
 
@@ -1228,7 +1261,7 @@
     await invoke("reload_packs");
     previewKey = "";
     await refreshAll(true);
-    document.getElementById("pack-import-toast").textContent = "皮肤列表已刷新";
+    document.getElementById("pack-import-toast").textContent = t("toast.packsRefreshed");
   };
 
   document.getElementById("btn-open-packs").onclick = async () => {
@@ -1258,7 +1291,7 @@
   document.getElementById("btn-add-rot-slot").onclick = () => {
     if (!draftProfile) return;
     draftProfile.tray_rotation_slots.push({
-      label: "槽位 " + (draftProfile.tray_rotation_slots.length + 1),
+      label: t("adv.slotPrefix", { n: draftProfile.tray_rotation_slots.length + 1 }),
       body_anim: {
         metric: "cpu.usage",
         fallback: null,
@@ -1286,12 +1319,13 @@
       await invoke("save_binding_profile", { profile });
       draftProfile = null;
       await refreshAll(true);
-      toast.textContent = "高级配置已保存并热生效";
+      toast.textContent = t("toast.advSaved");
     } catch (err) {
-      toast.textContent = "保存失败：" + String(err);
+      toast.textContent = t("toast.saveFailed", { err: String(err) });
     }
   };
 
+  applyLanguageUi(I18N.getLang(), false);
   setUiMode(uiMode);
   void refreshAll(true);
   setInterval(() => void refreshAll(false), 1000);

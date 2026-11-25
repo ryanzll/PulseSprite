@@ -935,7 +935,8 @@ input[type="range"] {
 }
 
 /* ==================== MULTI-LAYER SCENE EDITOR (STREAMLINED 2-COLUMN) ==================== */
-.workspace-switch {
+.workspace-switch,
+.lang-switch {
   display: inline-flex;
   gap: 4px;
   padding: 2px;

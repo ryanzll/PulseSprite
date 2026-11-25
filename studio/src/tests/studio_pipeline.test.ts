@@ -46,6 +46,20 @@ import {
 import { TRAY_STATES, getPresetById, type RgbaBuffer } from "../core/types.ts";
 import { buildPackV2Zip } from "../core/zipExporter.ts";
 import { importPackV2Zip } from "../core/zipImporter.ts";
+import {
+  MESSAGES,
+  builtinAssetName,
+  getLang,
+  localizeResolverDesc,
+  localizeRevivalWarning,
+  metricLabel,
+  presetName,
+  propLabel,
+  sceneTemplateName,
+  setLang,
+  t,
+  tintPaletteLabel
+} from "../i18n.ts";
 
 function makeSnapshot(overrides: Record<string, { value: number; available?: boolean }> = {}): SimSnapshotMap {
   const base: Record<string, { value: number; available: boolean }> = {
@@ -915,5 +929,44 @@ describe("PaceSpirit Studio core pipeline", () => {
     assert.equal(imported.layerFrames.get("hero_custom")?.[0].ms, 240);
     assert.equal(imported.layerFrames.get("wip_empty")?.length, 0);
     assert.equal(imported.sceneDef.layers[1].stages.length, 1);
+  });
+
+  it("provides complete zh-CN/en-US i18n parity and domain translation helpers", () => {
+    const zhKeys = Object.keys(MESSAGES["zh-CN"]).sort();
+    const enKeys = Object.keys(MESSAGES["en-US"]).sort();
+    assert.deepEqual(enKeys, zhKeys, "zh-CN and en-US message dictionaries must have identical keys");
+
+    for (const k of zhKeys) {
+      assert.ok(MESSAGES["zh-CN"][k].length > 0, `zh-CN key ${k} must be non-empty`);
+      assert.ok(MESSAGES["en-US"][k].length > 0, `en-US key ${k} must be non-empty`);
+    }
+
+    const prevLang = getLang();
+    try {
+      setLang("en-US");
+      assert.equal(getLang(), "en-US");
+      assert.equal(t("hdr.wsScene"), "Scene Editor");
+      assert.equal(t("hdr.sceneLayersBadge", { w: 64, h: 64, count: 3 }), "64×64 · 3 Layers");
+      assert.equal(metricLabel("cpu.usage"), "CPU Usage");
+      assert.equal(propLabel("builtin:mem_bar"), "RAM Stick");
+      assert.equal(presetName("daily_balanced"), "Daily Balanced");
+      assert.equal(tintPaletteLabel("thermal"), "Thermal Red (Normal → Orange → Red)");
+      assert.ok(sceneTemplateName("star_aqua_tank").includes("Star Aqua Tank"));
+      assert.ok(builtinAssetName("hero_star_spin").includes("Spinning Star Spirit"));
+      assert.equal(
+        localizeResolverDesc("并行 (gpu.usage(降级->cpu.usage) 75% + builtin:mem_bar)"),
+        "Parallel (gpu.usage(fallback->cpu.usage) 75% + builtin:mem_bar)"
+      );
+      assert.ok(localizeRevivalWarning("有效轮廓占比偏低（<22%）")?.includes("<22%"));
+
+      setLang("zh-CN");
+      assert.equal(getLang(), "zh-CN");
+      assert.equal(t("hdr.wsScene"), "场景创作");
+      assert.equal(metricLabel("cpu.usage"), "CPU 占用");
+      assert.equal(propLabel("builtin:mem_bar"), "内存条 (RAM)");
+      assert.equal(presetName("daily_balanced"), "日常综合");
+    } finally {
+      setLang(prevLang);
+    }
   });
 });
