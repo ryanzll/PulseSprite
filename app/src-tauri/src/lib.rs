@@ -4,12 +4,12 @@ mod pet_window;
 mod tray;
 mod win_platform;
 
-use config::{load_app_config, FloatingPetConfig};
+use config::{load_app_config, FloatingPetConfig, MetricScalesConfig};
 use i18n::AppLanguage;
 use pacespirit_core::{
-    builtin_prop_catalog, extract_zip_entries, load_pack_from_path, parse_manifest_json,
-    preset_by_id, preset_profiles, BindingProfile, BuiltinPropInfo, HysteresisChannel,
-    MoodTintLevel, PackSummary, ResolvedVisual, RgbaImage, SceneDef, ScenePackOverride,
+    extract_zip_entries, load_pack_from_path, parse_manifest_json, preset_daily_balanced,
+    BindingProfile, FillStyle, HysteresisChannel, MoodTintLevel, PackSummary, ResolvedVisual,
+    RgbaImage, SceneDef, ScenePackOverride,
 };
 use pacespirit_telemetry::{TelemetryCollector, TelemetrySnapshot};
 use pet_window::{PetWindowCommand, PetWindowEvent, PetWindowHandle, PetWindowInit};
@@ -50,8 +50,6 @@ struct ActivePackInfo {
 struct FullStateResponse {
     active_pack: ActivePackInfo,
     available_packs: Vec<PackSummary>,
-    builtin_props: Vec<BuiltinPropInfo>,
-    presets: Vec<BindingProfile>,
     binding_profile: BindingProfile,
     snapshot: Option<TelemetrySnapshot>,
     resolved: ResolvedVisual,
@@ -65,6 +63,9 @@ struct FullStateResponse {
     packs_dir: String,
     user_packs_dir: String,
     language: AppLanguage,
+    metric_scales: MetricScalesConfig,
+    dev_mode: bool,
+    app_version: String,
 }
 
 #[derive(Serialize)]
@@ -78,6 +79,14 @@ struct PreviewPayload {
     width: u32,
     height: u32,
     frames: Vec<PreviewFrameDto>,
+}
+
+#[derive(Serialize)]
+struct PetPreviewFrameDto {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    opacity: u8,
 }
 
 #[tauri::command]
@@ -108,12 +117,13 @@ async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullSt
     let channels = shared.channel_states();
     let paused = *shared.paused.lock().unwrap();
     let simulation = shared.simulation.lock().unwrap().clone();
-    let (pet_config, scene_override, language) = {
+    let (pet_config, scene_override, language, metric_scales) = {
         let cfg = shared.config.lock().unwrap();
         (
             cfg.pet.clone(),
             cfg.scene_overrides.get(&active_pack.id).cloned(),
             cfg.language,
+            cfg.metric_scales.clone(),
         )
     };
     let active_composites = shared.active_composites.lock().unwrap().clone();
@@ -121,8 +131,6 @@ async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullSt
     Ok(FullStateResponse {
         active_pack,
         available_packs,
-        builtin_props: builtin_prop_catalog(),
-        presets: preset_profiles(),
         binding_profile,
         snapshot,
         resolved,
@@ -136,19 +144,33 @@ async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullSt
         packs_dir: primary_packs_dir().to_string_lossy().to_string(),
         user_packs_dir: user_packs_dir().to_string_lossy().to_string(),
         language,
+        metric_scales,
+        dev_mode: shared.bench.dev_mode,
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
     })
 }
 
 #[tauri::command]
-async fn apply_preset(
+async fn reset_default_bindings(
     app: AppHandle,
     shared: State<'_, Arc<AppSharedState>>,
-    preset_id: String,
-) -> Result<(), String> {
-    let profile = preset_by_id(&preset_id)
-        .ok_or_else(|| format!("unknown preset id '{preset_id}'"))?;
-    shared.apply_binding_profile(&app, profile);
-    Ok(())
+) -> Result<BindingProfile, String> {
+    let profile = preset_daily_balanced();
+    shared.apply_binding_profile(&app, profile.clone());
+    Ok(profile)
+}
+
+#[tauri::command]
+async fn get_pet_preview_frame(
+    shared: State<'_, Arc<AppSharedState>>,
+) -> Result<PetPreviewFrameDto, String> {
+    let (img, opacity) = shared.get_pet_preview_frame();
+    Ok(PetPreviewFrameDto {
+        width: img.width,
+        height: img.height,
+        rgba: img.rgba,
+        opacity,
+    })
 }
 
 #[tauri::command]
@@ -183,9 +205,21 @@ async fn get_pack_preview_frames(
     shared: State<'_, Arc<AppSharedState>>,
     state: String,
     mood: MoodTintLevel,
-    prop: String,
+    tint_color: Option<String>,
+    tint_strength_pct: Option<u8>,
+    fill_style: FillStyle,
+    fill_level: u8,
+    fill_color: String,
 ) -> Result<PreviewPayload, String> {
-    let combo = shared.get_or_build_combo(&state, mood, &prop);
+    let combo = shared.get_or_build_combo(
+        &state,
+        mood,
+        tint_color.as_deref(),
+        tint_strength_pct.unwrap_or(0),
+        fill_style,
+        fill_level,
+        &fill_color,
+    );
     let width = combo.frames.first().map(|f| f.width).unwrap_or(shared.tray_px);
     let height = combo
         .frames
@@ -214,28 +248,25 @@ async fn set_simulation(
     enabled: bool,
     metrics: Option<BTreeMap<String, SimMetricInput>>,
 ) -> Result<(), String> {
+    shared.config.lock().unwrap().simulation_enabled = false;
+    if let Some(m) = metrics {
+        shared.simulation.lock().unwrap().metrics = m;
+    }
+    if !enabled {
+        shared.disable_simulation(&app);
+        return Ok(());
+    }
+
     let sim_snap = {
         let mut sim = shared.simulation.lock().unwrap();
-        sim.enabled = enabled;
-        if let Some(m) = metrics {
-            sim.metrics = m;
-        }
-        if sim.enabled {
-            Some(sim.build_snapshot())
-        } else {
-            None
-        }
+        sim.enabled = true;
+        sim.build_snapshot()
     };
-    shared.config.lock().unwrap().simulation_enabled = enabled;
-    shared.save_config_if_normal();
-
-    if let Some(snap) = sim_snap {
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
-        shared.apply_telemetry_snapshot(&app, snap, now_ms);
-    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    shared.apply_telemetry_snapshot(&app, sim_snap, now_ms);
     Ok(())
 }
 
@@ -348,13 +379,8 @@ async fn apply_pack_default_bindings(
 }
 
 #[tauri::command]
-async fn set_autostart(
-    shared: State<'_, Arc<AppSharedState>>,
-    enabled: bool,
-) -> Result<bool, String> {
-    let actual = win_platform::set_autostart_enabled(enabled)?;
-    shared.sync_autostart_menu(actual);
-    Ok(actual)
+async fn set_autostart(enabled: bool) -> Result<bool, String> {
+    win_platform::set_autostart_enabled(enabled)
 }
 
 #[tauri::command]
@@ -411,6 +437,23 @@ async fn set_language(
     Ok(shared.set_language(&app, language))
 }
 
+#[tauri::command]
+async fn update_metric_scales(
+    app: AppHandle,
+    shared: State<'_, Arc<AppSharedState>>,
+    metric_scales: MetricScalesConfig,
+) -> Result<MetricScalesConfig, String> {
+    Ok(shared.update_metric_scales(&app, metric_scales))
+}
+
+#[tauri::command]
+async fn reset_metric_scales(
+    app: AppHandle,
+    shared: State<'_, Arc<AppSharedState>>,
+) -> Result<MetricScalesConfig, String> {
+    Ok(shared.update_metric_scales(&app, MetricScalesConfig::default()))
+}
+
 fn parse_cli_config() -> BenchConfig {
     let mut cfg = BenchConfig {
         pack_dir: None,
@@ -425,6 +468,7 @@ fn parse_cli_config() -> BenchConfig {
         disable_telemetry: false,
         allow_multiple: false,
         test_prop_switch: false,
+        dev_mode: false,
     };
 
     for arg in env::args().skip(1) {
@@ -460,6 +504,8 @@ fn parse_cli_config() -> BenchConfig {
             cfg.allow_multiple = true;
         } else if arg == "--bench-test-prop-switch" {
             cfg.test_prop_switch = true;
+        } else if arg == "--dev" {
+            cfg.dev_mode = true;
         }
     }
 
@@ -467,7 +513,7 @@ fn parse_cli_config() -> BenchConfig {
 }
 
 fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
-    // 1. Animation loop: scene pet ticks at ~8fps smooth blit while tray honors FrameScheduler <=4fps ceiling
+    // 1. Animation loop: scene pet ticks at up to 10fps smooth blit while tray honors FrameScheduler <=10fps ceiling
     let shared_anim = Arc::clone(&shared);
     thread::spawn(move || {
         let mut tray_elapsed_ms: u64 = 0;
@@ -481,7 +527,7 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
             let is_scene_pet = shared_anim.is_scene_pet_active();
             let (_, tray_delay) = shared_anim.current_tray_icon_and_delay(false);
             let step_ms = if is_scene_pet {
-                125.min(tray_delay.max(80))
+                100.min(tray_delay.max(80))
             } else {
                 tray_delay
             };
@@ -519,7 +565,14 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
                         None
                     }
                 };
-                let snap = sim_snap.unwrap_or_else(|| collector.sample());
+                let snap = match sim_snap {
+                    Some(s) => s,
+                    None => {
+                        let real = collector.sample();
+                        shared_tel.record_real_snapshot(real.clone());
+                        real
+                    }
+                };
                 let now_ms = started.elapsed().as_millis() as u64;
                 shared_tel.apply_telemetry_snapshot(&app_tel, snap, now_ms);
             }
@@ -572,10 +625,10 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
                 }
                 let mut profile = sh.resolver.lock().unwrap().profile().clone();
                 profile.tray_mode = pacespirit_core::TrayMode::AutoParallel;
-                profile.tray_bindings.held_prop.enabled = true;
-                profile.tray_bindings.held_prop.prop = "builtin:windmill".to_string();
-                profile.tray_bindings.held_prop.metric = "cpu.usage".to_string();
-                profile.tray_bindings.held_prop.fallback = Some("mem.usage".to_string());
+                profile.tray_bindings.fill_gauge.style = pacespirit_core::FillStyle::Body;
+                profile.tray_bindings.fill_gauge.metric = "fan.rpm".to_string();
+                profile.tray_bindings.fill_gauge.fallback = Some("mem.usage".to_string());
+                profile.tray_bindings.fill_gauge.range = [800.0, 3500.0];
                 sh.apply_binding_profile(&app_h, profile);
                 let _ = sh.toggle_pause(&app_h);
                 let _ = sh.toggle_pause(&app_h);
@@ -612,17 +665,19 @@ pub fn run() {
             if window.label() == SETTINGS_WINDOW_LABEL {
                 if let WindowEvent::Destroyed = event {
                     let shared = window.state::<Arc<AppSharedState>>();
+                    shared.disable_simulation(window.app_handle());
                     shared.write_bench_info(window.app_handle(), Some(false));
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
             get_full_state,
-            apply_preset,
+            reset_default_bindings,
             save_binding_profile,
             select_pack,
             reload_packs,
             get_pack_preview_frames,
+            get_pet_preview_frame,
             set_simulation,
             open_packs_folder,
             import_pack_zip,
@@ -634,7 +689,9 @@ pub fn run() {
             reset_pet_position,
             save_scene_override,
             reset_scene_override,
-            set_language
+            set_language,
+            update_metric_scales,
+            reset_metric_scales
         ])
         .setup(move |app| {
             // Initialize shared state after Tauri configures Per-Monitor V2 DPI awareness so

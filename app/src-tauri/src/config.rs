@@ -61,6 +61,90 @@ impl FloatingPetConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MetricScalesConfig {
+    #[serde(default = "default_temp_cpu_scale")]
+    pub temp_cpu: [f64; 2],
+    #[serde(default = "default_temp_gpu_scale")]
+    pub temp_gpu: [f64; 2],
+    #[serde(default = "default_fan_rpm_scale")]
+    pub fan_rpm: [f64; 2],
+    #[serde(default = "default_net_speed_scale")]
+    pub net_speed: [f64; 2],
+}
+
+fn default_temp_cpu_scale() -> [f64; 2] {
+    [35.0, 95.0]
+}
+fn default_temp_gpu_scale() -> [f64; 2] {
+    [35.0, 90.0]
+}
+fn default_fan_rpm_scale() -> [f64; 2] {
+    [800.0, 3500.0]
+}
+fn default_net_speed_scale() -> [f64; 2] {
+    [0.0, 100.0]
+}
+
+impl Default for MetricScalesConfig {
+    fn default() -> Self {
+        Self {
+            temp_cpu: default_temp_cpu_scale(),
+            temp_gpu: default_temp_gpu_scale(),
+            fan_rpm: default_fan_rpm_scale(),
+            net_speed: default_net_speed_scale(),
+        }
+    }
+}
+
+fn normalize_pair(pair: [f64; 2], lo_bound: f64, hi_bound: f64, default_pair: [f64; 2]) -> [f64; 2] {
+    let mut a = if pair[0].is_finite() {
+        pair[0].clamp(lo_bound, hi_bound)
+    } else {
+        default_pair[0]
+    };
+    let mut b = if pair[1].is_finite() {
+        pair[1].clamp(lo_bound, hi_bound)
+    } else {
+        default_pair[1]
+    };
+    if b <= a {
+        a = default_pair[0];
+        b = default_pair[1];
+    }
+    [a, b]
+}
+
+impl MetricScalesConfig {
+    pub fn normalized(mut self) -> Self {
+        self.temp_cpu = normalize_pair(self.temp_cpu, 0.0, 150.0, default_temp_cpu_scale());
+        self.temp_gpu = normalize_pair(self.temp_gpu, 0.0, 150.0, default_temp_gpu_scale());
+        self.fan_rpm = normalize_pair(self.fan_rpm, 0.0, 20000.0, default_fan_rpm_scale());
+        self.net_speed = normalize_pair(self.net_speed, 0.0, 100000.0, default_net_speed_scale());
+        self
+    }
+
+    pub fn apply_to_snapshot(&self, snap: &mut pacespirit_telemetry::TelemetrySnapshot) {
+        let recalc = |m: &mut pacespirit_telemetry::MetricReading, range: [f64; 2]| {
+            if m.available && range[1] > range[0] {
+                m.ratio = ((m.value - range[0]) / (range[1] - range[0])).clamp(0.0, 1.0);
+            }
+        };
+        if let Some(m) = snap.metrics.get_mut("temp.cpu") {
+            recalc(m, self.temp_cpu);
+        }
+        if let Some(m) = snap.metrics.get_mut("temp.gpu") {
+            recalc(m, self.temp_gpu);
+        }
+        if let Some(m) = snap.metrics.get_mut("fan.rpm") {
+            recalc(m, self.fan_rpm);
+        }
+        if let Some(m) = snap.metrics.get_mut("net.speed") {
+            recalc(m, self.net_speed);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     #[serde(default)]
@@ -79,6 +163,8 @@ pub struct AppConfig {
     pub scene_overrides: BTreeMap<String, ScenePackOverride>,
     #[serde(default)]
     pub language: AppLanguage,
+    #[serde(default)]
+    pub metric_scales: MetricScalesConfig,
 }
 
 impl Default for AppConfig {
@@ -92,6 +178,7 @@ impl Default for AppConfig {
             pet: FloatingPetConfig::default(),
             scene_overrides: BTreeMap::new(),
             language: AppLanguage::ZhCn,
+            metric_scales: MetricScalesConfig::default(),
         }
     }
 }
@@ -109,6 +196,7 @@ pub fn load_app_config() -> AppConfig {
     };
     let mut cfg: AppConfig = serde_json::from_str(&raw).unwrap_or_default();
     cfg.pet = cfg.pet.normalized();
+    cfg.metric_scales = cfg.metric_scales.normalized();
     cfg
 }
 
@@ -161,5 +249,28 @@ mod tests {
         .normalized();
         assert_eq!(cfg.size_px, 48);
         assert_eq!(cfg.opacity, 35);
+    }
+
+    #[test]
+    fn metric_scales_normalize_and_recompute_snapshot_ratios() {
+        let scales = MetricScalesConfig {
+            temp_cpu: [40.0, 80.0],
+            fan_rpm: [5000.0, 100.0], // invalid reversed -> fallback to [800, 3500]
+            ..Default::default()
+        }
+        .normalized();
+        assert_eq!(scales.temp_cpu, [40.0, 80.0]);
+        assert_eq!(scales.fan_rpm, [800.0, 3500.0]);
+
+        let mut snap = pacespirit_telemetry::TelemetrySnapshot::from_raw(
+            pacespirit_telemetry::RawTelemetrySample {
+                temp_cpu_c: Some((60.0, "test".to_string())),
+                fan_rpm: Some((2150, "test".to_string())),
+                ..Default::default()
+            },
+        );
+        scales.apply_to_snapshot(&mut snap);
+        assert!((snap.metrics["temp.cpu"].ratio - 0.5).abs() < 1e-6);
+        assert!((snap.metrics["fan.rpm"].ratio - 0.5).abs() < 1e-6);
     }
 }

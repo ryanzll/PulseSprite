@@ -4,370 +4,472 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PaceSpirit 芯灵 - 设置</title>
+  <title>PaceSpirit - 设置</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 
 <body>
+  <!-- 顶部一级导航 -->
   <header class="topbar">
     <div class="brand-area">
-      <h1 data-i18n="app.brand">PaceSpirit 芯灵</h1>
-      <div class="subline" id="hdr-subline" data-i18n="hdr.loading">正在读取硬件与角色状态...</div>
+      <h1>PaceSpirit</h1>
     </div>
-    <div class="top-actions">
-      <div class="lang-switch" role="group" data-i18n-aria="hdr.langAria" aria-label="界面语言">
-        <button type="button" class="mode-btn active" id="btn-lang-zh" data-lang="zh-CN">中文</button>
-        <button type="button" class="mode-btn" id="btn-lang-en" data-lang="en-US">EN</button>
-      </div>
-      <div class="mode-switch" role="tablist" data-i18n-aria="hdr.modeAria" aria-label="界面模式">
-        <button type="button" class="mode-btn active" id="btn-mode-simple" data-mode="simple" data-i18n="hdr.modeSimple">简洁模式</button>
-        <button type="button" class="mode-btn" id="btn-mode-advanced" data-mode="advanced" data-i18n="hdr.modeAdvanced">高级模式</button>
-      </div>
-      <label class="inline-check autostart-toggle">
-        <input type="checkbox" id="chk-autostart" />
-        <span data-i18n="hdr.autostart">开机自启</span>
-      </label>
-      <button type="button" id="btn-pause" class="btn" data-i18n="hdr.pause">暂停动画</button>
-    </div>
+    <nav class="top-tabs" role="tablist" data-i18n-aria="nav.mainAria" aria-label="主导航">
+      <button type="button" class="top-tab active" id="btn-tab-spirit" data-tab="spirit" role="tab" aria-selected="true"
+        data-i18n="nav.spirit">角色</button>
+      <button type="button" class="top-tab" id="btn-tab-general" data-tab="general" role="tab" aria-selected="false"
+        data-i18n="nav.settings">设置</button>
+      <button type="button" class="top-tab hidden" id="btn-tab-dev" data-tab="dev" role="tab" aria-selected="false"
+        data-i18n="nav.dev">诊断</button>
+    </nav>
   </header>
 
+  <!-- 模拟预览提示条 -->
   <div id="sim-warning-banner" class="sim-banner hidden">
-    <span data-i18n="sim.banner">当前正在使用模拟硬件数据，托盘暂不反映真实电脑负载。</span>
-    <button type="button" id="btn-exit-sim" class="btn btn-xs" data-i18n="sim.exit">恢复真实硬件监控</button>
+    <span data-i18n="sim.banner">正在预览模拟状态 · 关闭设置窗口将自动恢复真实监控</span>
+    <button type="button" id="btn-exit-sim" class="btn btn-xs" data-i18n="sim.exit">恢复真实监控</button>
   </div>
 
-  <main class="container">
-    <!-- ==================== 简洁模式（默认懒人版） ==================== -->
-    <section id="view-simple" class="mode-view active">
-      <!-- 卡片 1：实时状态预览 -->
-      <div class="card hero-card">
-        <div class="hero-preview">
-          <div class="preview-head">
-            <span class="card-kicker" data-i18n="preview.kicker">托盘实时效果</span>
-            <button type="button" id="btn-theme-toggle" class="btn btn-xs" data-i18n="preview.toLight">切换浅色</button>
-          </div>
-          <div id="tray-stage" class="tray-stage dark">
-            <div class="preview-box">
-              <canvas id="canvas-1x" width="16" height="16"></canvas>
-              <span class="cap">1:1 (<span id="px-label">16</span>px)</span>
-            </div>
-            <div class="preview-box">
-              <canvas id="canvas-4x" width="64" height="64"></canvas>
-              <span class="cap" data-i18n="preview.zoom4x">4× 放大</span>
-            </div>
-          </div>
-          <div class="hero-status">
-            <div id="simple-status-line" class="status-main">--</div>
-            <div id="simple-fps-line" class="subline">--</div>
-          </div>
+  <main class="main-shell">
+    <!-- ==================== 一级页面 1：角色 ==================== -->
+    <section id="view-spirit" class="tab-view active">
+      <!-- 顶部通栏：当前角色选择器 -->
+      <div class="char-bar">
+        <div class="char-bar-left">
+          <span class="char-bar-label" data-i18n="char.current">当前角色</span>
+          <button type="button" id="btn-open-char-picker" class="char-trigger">
+            <span id="active-char-name">--</span>
+            <span id="active-char-badge" class="pack-badge">--</span>
+            <span class="chevron" aria-hidden="true">▾</span>
+          </button>
         </div>
-
-        <div class="hero-metrics">
-          <div class="card-head-tight">
-            <span class="card-kicker" data-i18n="metrics.kicker">电脑实时状态</span>
-            <span id="simple-avail-note" class="muted-tag"></span>
-          </div>
-          <div id="simple-metrics-list" class="simple-metrics-list"></div>
-        </div>
-      </div>
-
-      <!-- 卡片 2：桌面悬浮小灵（清晰看多状态） -->
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h3 data-i18n="pet.title">桌面悬浮小灵</h3>
-            <div class="subline" data-i18n="pet.desc">角落常驻更清晰，可同时看多组硬件状态；左键拖拽摆位置，双击/右键快捷设置</div>
-          </div>
-          <span id="pet-save-toast" class="toast"></span>
-        </div>
-
-        <div class="pet-controls-row">
-          <label class="inline-check switch-box">
-            <input type="checkbox" id="pet-enabled" />
-            <span data-i18n="pet.enabled">开启桌面悬浮小灵</span>
-          </label>
-          <label class="pet-size-label">
-            <span data-i18n="pet.size">小灵尺寸</span>
-            <select id="pet-size">
-              <option value="48" data-i18n="pet.size48">小 (48px)</option>
-              <option value="64" data-i18n="pet.size64">中 (64px · 推荐)</option>
-              <option value="96" data-i18n="pet.size96">大 (96px)</option>
-            </select>
-          </label>
-          <label class="inline-check switch-box">
-            <input type="checkbox" id="pet-show-metrics" />
-            <span data-i18n="pet.showMetrics">底部同时显示多项读数</span>
-          </label>
-          <label class="inline-check switch-box">
-            <input type="checkbox" id="pet-click-through" />
-            <span data-i18n="pet.clickThrough">锁定位置（鼠标穿透）</span>
-          </label>
-          <button type="button" id="btn-pet-reset-pos" class="btn" data-i18n="pet.resetPos">回到右下角</button>
-        </div>
-      </div>
-
-      <!-- 卡片 3：显示方案（点选即自动保存） -->
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h3 data-i18n="simple.displayTitle">你想怎么看电脑状态？</h3>
-            <div class="subline" data-i18n="simple.displaySub">点选预设或修改下方选项后自动保存生效，无需重启</div>
-          </div>
-          <span id="simple-save-toast" class="toast"></span>
-        </div>
-
-        <div id="simple-presets-row" class="presets-row"></div>
-
-        <div class="quick-controls">
-          <label>
-            <span data-i18n="simple.bodyMetric">小灵动作跟随</span>
-            <select id="simple-body-metric">
-              <option value="cpu.usage" data-i18n="metric.cpu.usage.label">CPU 占用率 (%)</option>
-              <option value="gpu.usage" data-i18n="metric.gpu.usage.label">显卡 (GPU) 占用率 (%)</option>
-              <option value="mem.usage" data-i18n="metric.mem.usage.label">内存占用率 (%)</option>
-              <option value="disk.usage" data-i18n="metric.disk.usage.label">磁盘忙碌度 (%)</option>
-              <option value="net.speed" data-i18n="metric.net.speed.label">网络速率 (Mbps)</option>
-            </select>
-          </label>
-          <label>
-            <span data-i18n="simple.moodMetric">颜色变化跟随</span>
-            <select id="simple-mood-metric">
-              <option value="" data-i18n="simple.moodNone">不染色（原色）</option>
-              <option value="temp.cpu" data-i18n="simple.moodTempCpu">CPU 温度（越热越红）</option>
-              <option value="temp.gpu" data-i18n="simple.moodTempGpu">显卡温度（越热越红）</option>
-              <option value="cpu.usage" data-i18n="simple.moodCpuUsage">CPU 占用（越忙越红）</option>
-              <option value="mem.usage" data-i18n="simple.moodMemUsage">内存占用（越满越红）</option>
-            </select>
-          </label>
-          <label>
-            <span data-i18n="simple.prop">手里拿着的小道具</span>
-            <select id="simple-prop">
-              <option value="builtin:mem_bar" data-i18n="simple.propMemBar">内存条（看内存高低）</option>
-              <option value="builtin:windmill" data-i18n="simple.propWindmill">旋转风车（看风扇或 CPU 转速）</option>
-              <option value="builtin:thermometer" data-i18n="simple.propThermometer">温度计（看温度高低）</option>
-              <option value="builtin:bolt" data-i18n="simple.propBolt">高压闪电（看网络或显卡活跃）</option>
-              <option value="builtin:disk" data-i18n="simple.propDisk">磁盘灯（看硬盘读写）</option>
-              <option value="builtin:battery" data-i18n="simple.propBattery">电池格（看电量/内存）</option>
-              <option value="builtin:none" data-i18n="simple.propNone">不拿道具（只看小灵动作）</option>
-            </select>
-          </label>
-          <label class="inline-check switch-box">
-            <input type="checkbox" id="simple-hot-alert" />
-            <span data-i18n="simple.hotAlert">温度偏高时变红提醒</span>
-          </label>
-        </div>
-      </div>
-
-      <!-- 卡片 3B：多图层场景包的客户端基础状态绑定（仅场景包激活时显示） -->
-      <div class="card hidden" id="scene-bindings-card">
-        <div class="card-head">
-          <div>
-            <h3 data-i18n="scene.title">当前场景状态绑定</h3>
-            <div class="subline" data-i18n="scene.sub">只调各图层/颜色跟随哪种硬件状态（如需改动画帧或摆位，请在 Web 版 PaceSpirit Studio 编辑导出）</div>
-          </div>
-          <div class="btn-group">
-            <span id="scene-save-toast" class="toast"></span>
-            <button type="button" id="btn-reset-scene-override" class="btn btn-xs" data-i18n="scene.reset">恢复场景默认绑定</button>
-          </div>
-        </div>
-        <div id="scene-composites-list" class="scene-composites-row"></div>
-        <div id="scene-layers-bindings-list" class="scene-layers-list"></div>
-      </div>
-
-      <!-- 卡片 3：角色皮肤与导入 -->
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h3 data-i18n="skins.title">角色皮肤</h3>
-            <div class="subline" data-i18n-html="skins.subHtml">支持导入 Studio 导出的 <code>.zip</code> 皮肤包，立即切换生效</div>
-          </div>
-          <div class="btn-group">
-            <label class="btn btn-primary file-btn">
-              <span data-i18n="skins.importZip">+ 导入皮肤包 (.zip)</span>
-              <input type="file" id="pack-zip-input" accept=".zip,application/zip" hidden />
-            </label>
-            <button type="button" id="btn-open-packs" class="btn" data-i18n="skins.openDir">打开皮肤目录</button>
-            <button type="button" id="btn-rescan-packs" class="btn" data-i18n="skins.refresh">刷新</button>
-          </div>
-        </div>
-
-        <div class="skin-options-row">
-          <label class="inline-check">
-            <input type="checkbox" id="chk-apply-pack-bindings" checked />
-            <span data-i18n="skins.applyPackBindings">导入皮肤时，同时采用该皮肤作者的默认显示方案</span>
-          </label>
-          <button type="button" id="btn-apply-pack-bindings" class="btn btn-xs" data-i18n="skins.restorePackBindings">恢复当前皮肤默认方案</button>
+        <div class="char-bar-right">
           <span id="pack-import-toast" class="toast"></span>
         </div>
+      </div>
 
-        <div id="simple-packs-list" class="packs-list"></div>
+      <!-- 下方正交工作区：左侧二级竖排 Tab + 右侧预览与设置 -->
+      <div class="spirit-workspace">
+        <nav class="surface-rail" role="tablist" data-i18n-aria="nav.surfaceAria" aria-label="显示载体">
+          <button type="button" class="rail-tab active" id="btn-surface-tray" data-surface="tray" role="tab"
+            aria-selected="true" data-i18n="surface.tray">托盘</button>
+          <button type="button" class="rail-tab" id="btn-surface-pet" data-surface="pet" role="tab"
+            aria-selected="false" data-i18n="surface.pet">悬浮</button>
+        </nav>
+
+        <div class="surface-stage">
+          <!-- ========== 二级页面 1：托盘 ========== -->
+          <div id="surface-tray" class="surface-view active">
+            <!-- 左列：托盘预览 + 试一试 -->
+            <div class="card preview-try-card">
+              <div class="card-head-tight">
+                <span class="card-kicker" data-i18n="tray.previewTitle">托盘实时预览</span>
+                <span id="tray-px-badge" class="muted-tag">16px</span>
+              </div>
+
+              <div class="tray-stage dark">
+                <canvas id="canvas-tray-4x" width="64" height="64"></canvas>
+              </div>
+
+              <div class="try-box">
+                <div class="try-head">
+                  <span class="try-title" data-i18n="try.title">试一试</span>
+                  <span class="muted-tag" data-i18n="try.hint">拖动看实时变化</span>
+                </div>
+                <div class="scenario-row" id="tray-scenario-row">
+                  <button type="button" class="chip-btn active" data-try-scenario="live"
+                    data-i18n="try.live">真实</button>
+                  <button type="button" class="chip-btn" data-try-scenario="idle" data-i18n="try.idle">空闲</button>
+                  <button type="button" class="chip-btn" data-try-scenario="busy" data-i18n="try.busy">忙碌</button>
+                  <button type="button" class="chip-btn" data-try-scenario="full" data-i18n="try.full">满载</button>
+                </div>
+                <div id="tray-try-sliders" class="try-sliders"></div>
+              </div>
+            </div>
+
+            <!-- 右列：托盘规则设置（统一就近行内微调，全部自动保存） -->
+            <div class="card settings-card">
+              <div class="card-head">
+                <div>
+                  <h3 data-i18n="tray.settingsTitle">托盘规则</h3>
+                  <div class="subline" data-i18n="tray.settingsSub">动作与水位独立绑定，修改后自动保存</div>
+                </div>
+                <div class="btn-group">
+                  <span id="tray-save-toast" class="toast"></span>
+                  <button type="button" id="btn-restore-tray-default" class="btn btn-xs"
+                    data-i18n="tray.restoreDefault">恢复默认</button>
+                </div>
+              </div>
+
+              <div id="tray-conflict-banner" class="conflict-banner hidden" data-i18n="tray.conflictBanner">
+                当前配置同时启用了「本体染色」与「中空内充」，二者互斥（已暂停本体染色）。请先修改其中一项以解除冲突。
+              </div>
+
+              <div class="rule-list">
+                <!-- 通道 1：动作跟随 -->
+                <div class="rule-row-card">
+                  <div class="rule-row-main">
+                    <span class="rule-row-name" data-i18n="tray.bodyMetric">动作跟随</span>
+                    <select id="simple-body-metric"></select>
+                    <button type="button" id="btn-tune-body" class="btn btn-xs">微调 ▾</button>
+                  </div>
+                  <div id="sub-tune-body" class="rule-row-sub rule-sub-block hidden"></div>
+                </div>
+
+                <!-- 通道 2：本体染色（多阈值颜色节点，对齐 Studio） -->
+                <div class="rule-row-card">
+                  <div class="rule-row-main">
+                    <span class="rule-row-name" data-i18n="tray.moodMetric">本体染色</span>
+                    <select id="simple-mood-metric"></select>
+                    <button type="button" id="btn-tune-mood" class="btn btn-xs">微调 ▾</button>
+                  </div>
+                  <div id="sub-tune-mood" class="rule-row-sub rule-sub-block hidden"></div>
+                </div>
+
+                <!-- 通道 3：水位填充 -->
+                <div class="rule-row-card">
+                  <div class="rule-row-main rule-row-main-nofillbtn">
+                    <span class="rule-row-name" data-i18n="tray.fillChannel">水位填充</span>
+                    <div class="fill-inline-controls">
+                      <select id="simple-fill-style">
+                        <option value="backdrop" data-i18n="fill.styleBackdrop">背景水位（纯水波）</option>
+                        <option value="body" data-i18n="fill.styleBody">中空内充（躯干灌水）</option>
+                        <option value="none" data-i18n="fill.styleNone">关闭水位</option>
+                      </select>
+                      <select id="simple-fill-metric"></select>
+                      <input type="color" id="simple-fill-color" class="color-swatch-input" value="#36d7cf"
+                        data-i18n-title="tray.fillColor" title="水位颜色" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ========== 二级页面 2：悬浮 ========== -->
+          <div id="surface-pet" class="surface-view">
+            <!-- 左列：悬浮实时预览 + 试一试 -->
+            <div class="card preview-try-card">
+              <div class="card-head-tight">
+                <span class="card-kicker" data-i18n="pet.previewTitle">悬浮实时预览</span>
+                <span id="pet-preview-badge" class="preview-badge hidden" data-i18n="pet.hiddenBadge">桌面已隐藏 · 仅预览</span>
+              </div>
+
+              <div class="pet-stage-wrap">
+                <canvas id="canvas-pet-preview" width="128" height="128"></canvas>
+              </div>
+
+              <div class="preview-meta">
+                <div id="pet-status-line" class="subline">--</div>
+              </div>
+
+              <div class="try-box">
+                <div class="try-head">
+                  <span class="try-title" data-i18n="try.title">试一试</span>
+                  <span class="muted-tag" data-i18n="try.hint">拖动看实时变化</span>
+                </div>
+                <div class="scenario-row" id="pet-scenario-row">
+                  <button type="button" class="chip-btn active" data-try-scenario="live"
+                    data-i18n="try.live">真实</button>
+                  <button type="button" class="chip-btn" data-try-scenario="idle" data-i18n="try.idle">空闲</button>
+                  <button type="button" class="chip-btn" data-try-scenario="busy" data-i18n="try.busy">忙碌</button>
+                  <button type="button" class="chip-btn" data-try-scenario="full" data-i18n="try.full">满载</button>
+                </div>
+                <div id="pet-try-sliders" class="try-sliders"></div>
+              </div>
+            </div>
+
+            <!-- 右列：悬浮设置 + 状态绑定 -->
+            <div class="pet-settings-col">
+              <div class="card settings-card">
+                <div class="card-head">
+                  <h3 data-i18n="pet.title">悬浮窗设置</h3>
+                  <div class="btn-group">
+                    <span id="pet-save-toast" class="toast"></span>
+                    <button type="button" id="btn-pet-reset-pos" class="btn btn-xs"
+                      data-i18n="pet.resetPos">回到右下角</button>
+                  </div>
+                </div>
+
+                <div class="setting-rows compact-rows">
+                  <div class="setting-row">
+                    <span class="setting-name" data-i18n="pet.enabled">开启桌面悬浮窗</span>
+                    <input type="checkbox" id="pet-enabled" class="row-check" />
+                  </div>
+
+                  <div class="setting-row">
+                    <span class="setting-name" data-i18n="pet.size">尺寸</span>
+                    <div class="seg-group" id="pet-size-group">
+                      <button type="button" class="seg-btn" data-pet-size="48" data-i18n="pet.size48Short">小
+                        48px</button>
+                      <button type="button" class="seg-btn active" data-pet-size="64" data-i18n="pet.size64Short">中
+                        64px</button>
+                      <button type="button" class="seg-btn" data-pet-size="96" data-i18n="pet.size96Short">大
+                        96px</button>
+                    </div>
+                  </div>
+
+                  <div class="setting-row">
+                    <span class="setting-name" data-i18n="pet.opacity">不透明度</span>
+                    <div class="range-inline">
+                      <input type="range" id="pet-opacity" min="35" max="100" step="5" value="100" />
+                      <code id="pet-opacity-val">100%</code>
+                    </div>
+                  </div>
+
+                  <div class="setting-row">
+                    <span class="setting-name" data-i18n="pet.showMetrics">底部显示实时读数</span>
+                    <input type="checkbox" id="pet-show-metrics" class="row-check" />
+                  </div>
+
+                  <div class="setting-row">
+                    <span class="setting-name" data-i18n="pet.clickThrough">锁定位置（鼠标穿透）</span>
+                    <input type="checkbox" id="pet-click-through" class="row-check" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- 场景包多图层绑定（仅场景包显示） -->
+              <div class="card hidden" id="scene-bindings-card">
+                <div class="card-head">
+                  <div>
+                    <h3 data-i18n="scene.title">场景状态绑定</h3>
+                    <div class="subline" data-i18n="scene.sub">调整各图层跟随的硬件指标</div>
+                  </div>
+                  <div class="btn-group">
+                    <span id="scene-save-toast" class="toast"></span>
+                    <button type="button" id="btn-reset-scene-override" class="btn btn-xs"
+                      data-i18n="scene.reset">恢复场景默认</button>
+                  </div>
+                </div>
+                <div id="scene-layers-bindings-list" class="rule-list"></div>
+              </div>
+
+              <!-- 非场景包同步提示（非场景包显示） -->
+              <div class="card hidden" id="pet-sync-note-card">
+                <div class="sync-note-row">
+                  <span class="subline" data-i18n="pet.syncNote">当前角色的悬浮窗自动同步「托盘」的监控规则。</span>
+                  <button type="button" id="btn-goto-tray" class="btn btn-xs" data-i18n="pet.gotoTray">前往托盘设置 →</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- ==================== 高级模式（完整灵活性 + 分组减负） ==================== -->
-    <section id="view-advanced" class="mode-view">
-      <div class="card adv-preview-bar">
-        <div class="adv-preview-left">
-          <div class="adv-canvas-pair">
-            <canvas id="canvas-adv-1x" width="16" height="16"></canvas>
-            <canvas id="canvas-adv-4x" width="48" height="48"></canvas>
+    <!-- ==================== 一级页面 2：设置 ==================== -->
+    <section id="view-general" class="tab-view">
+      <div class="general-wrap">
+        <div class="card">
+          <div class="card-head">
+            <h3 data-i18n="general.title">通用设置</h3>
+            <span id="general-toast" class="toast"></span>
           </div>
+
+          <div class="setting-rows">
+            <div class="setting-row">
+              <div>
+                <div class="setting-name" data-i18n="general.autostart">开机自动启动</div>
+                <div class="setting-desc" data-i18n="general.autostartDesc">登录系统后自动在后台托盘运行</div>
+              </div>
+              <input type="checkbox" id="chk-autostart" class="row-check" />
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name" data-i18n="general.paused">暂停全部动画</div>
+                <div class="setting-desc" data-i18n="general.pausedDesc">暂停托盘图标与桌面悬浮窗动画刷新</div>
+              </div>
+              <input type="checkbox" id="chk-paused" class="row-check" />
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name" data-i18n="general.language">界面语言</div>
+                <div class="setting-desc" data-i18n="general.languageDesc">设置窗口、托盘菜单与悬浮窗共用语言</div>
+              </div>
+              <div class="seg-group">
+                <button type="button" class="seg-btn active" id="btn-lang-zh" data-lang="zh-CN">简体中文</button>
+                <button type="button" class="seg-btn" id="btn-lang-en" data-lang="en-US">English</button>
+              </div>
+            </div>
+
+            <div class="setting-row setting-row-col">
+              <div class="setting-row-top">
+                <div>
+                  <div class="setting-name" data-i18n="general.packsDir">角色包目录</div>
+                  <code id="packs-dir-path">--</code>
+                </div>
+                <div class="btn-group">
+                  <button type="button" id="btn-open-packs" class="btn" data-i18n="general.openDir">打开目录</button>
+                  <button type="button" id="btn-rescan-packs" class="btn" data-i18n="general.rescan">重新扫描</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name" data-i18n="general.about">关于</div>
+                <div class="setting-desc">PaceSpirit</div>
+              </div>
+              <code id="app-version-label">v0.2.0</code>
+            </div>
+          </div>
+        </div>
+
+        <!-- 硬件指标量程校准（全局 0%–100% 映射） -->
+        <div class="card" id="metric-scales-card">
+          <div class="card-head">
+            <div>
+              <h3 data-i18n="scales.title">硬件指标量程</h3>
+              <div class="subline" data-i18n="scales.sub">定义非百分比指标对应 0% ~ 100% 动画强度的物理范围，所有角色通用</div>
+            </div>
+            <div class="btn-group">
+              <span id="scales-toast" class="toast"></span>
+              <button type="button" id="btn-reset-metric-scales" class="btn btn-xs"
+                data-i18n="scales.reset">恢复默认</button>
+            </div>
+          </div>
+
+          <div class="setting-rows compact-rows">
+            <div class="setting-row">
+              <span class="setting-name" data-i18n="metric.temp.cpu.label">CPU 温度 (°C)</span>
+              <div class="scale-range-inputs">
+                <span class="muted-tag">0%</span>
+                <input type="number" id="scale-temp-cpu-min" step="1" />
+                <span class="muted-tag">~ 100%</span>
+                <input type="number" id="scale-temp-cpu-max" step="1" />
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <span class="setting-name" data-i18n="metric.temp.gpu.label">显卡温度 (°C)</span>
+              <div class="scale-range-inputs">
+                <span class="muted-tag">0%</span>
+                <input type="number" id="scale-temp-gpu-min" step="1" />
+                <span class="muted-tag">~ 100%</span>
+                <input type="number" id="scale-temp-gpu-max" step="1" />
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <span class="setting-name" data-i18n="metric.fan.rpm.label">风扇转速 (rpm)</span>
+              <div class="scale-range-inputs">
+                <span class="muted-tag">0%</span>
+                <input type="number" id="scale-fan-rpm-min" step="100" />
+                <span class="muted-tag">~ 100%</span>
+                <input type="number" id="scale-fan-rpm-max" step="100" />
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <span class="setting-name" data-i18n="metric.net.speed.label">网络速率 (Mbps)</span>
+              <div class="scale-range-inputs">
+                <span class="muted-tag">0%</span>
+                <input type="number" id="scale-net-speed-min" step="1" />
+                <span class="muted-tag">~ 100%</span>
+                <input type="number" id="scale-net-speed-max" step="1" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 一级页面 3：诊断（仅 --dev 可见） ==================== -->
+    <section id="view-dev" class="tab-view hidden">
+      <div class="card">
+        <div class="card-head">
           <div>
-            <div id="adv-status-line" class="status-main">--</div>
-            <div id="adv-fps-line" class="subline">--</div>
+            <h3 data-i18n="dev.pinnedTitle">固定预览模式 (PINNED)</h3>
+            <div class="subline" data-i18n="dev.pinnedSub">锁定状态与水位格数用于静态验收</div>
           </div>
+          <span id="dev-save-toast" class="toast"></span>
         </div>
-        <div class="subline" data-i18n="adv.backHint">如需切换或导入皮肤包，可切回顶部“简洁模式”</div>
+        <div class="form-grid-3">
+          <label>
+            <span data-i18n="dev.trayMode">播放模式</span>
+            <select id="bind-tray-mode">
+              <option value="AUTO_PARALLEL" data-i18n="dev.modeLive">实时三通道 (AUTO_PARALLEL)</option>
+              <option value="PINNED" data-i18n="dev.modePinned">固定预览 (PINNED)</option>
+            </select>
+          </label>
+          <label id="wrap-pinned-state" class="hidden">
+            <span data-i18n="dev.pinnedState">固定姿态</span>
+            <select id="bind-pinned-state">
+              <option value="calm">calm</option>
+              <option value="active">active</option>
+              <option value="intense">intense</option>
+              <option value="hot">hot</option>
+              <option value="fan">fan</option>
+            </select>
+          </label>
+          <label id="wrap-pinned-fill" class="hidden">
+            <span data-i18n="dev.pinnedFill">固定水位 (0–8)</span>
+            <div class="color-picker-row">
+              <input type="range" id="bind-pinned-fill-level" min="0" max="8" step="1" value="4" />
+              <code id="bind-pinned-fill-label">4/8 · 50%</code>
+            </div>
+          </label>
+        </div>
       </div>
 
-      <!-- 折叠区 1：精细监控规则 -->
-      <details class="card adv-section" open>
-        <summary class="section-summary">
-          <span data-i18n="adv.sec1Title">1. 精细监控规则（播放模式 / 动作 / 色调 / 道具）</span>
-          <span class="muted-tag" data-i18n="adv.sec1Tag">自由搭配任意指标与无传感器替补项</span>
-        </summary>
-
-        <div class="section-body">
-          <div id="adv-presets-row" class="presets-row"></div>
-
-          <div class="form-row">
-            <label><span data-i18n="adv.trayMode">托盘播放模式</span>
-              <select id="bind-tray-mode">
-                <option value="AUTO_PARALLEL" data-i18n="adv.modeAutoParallel">并行显示（角色动作 + 手持道具）</option>
-                <option value="AUTO_ROTATE" data-i18n="adv.modeAutoRotate">慢速轮播（定时轮流看多组指标）</option>
-                <option value="PRIORITY_ONLY" data-i18n="adv.modePriorityOnly">仅角色动作（不显示道具）</option>
-                <option value="PINNED" data-i18n="adv.modePinned">固定姿态预览（仅调试用）</option>
-              </select>
-            </label>
-            <label id="wrap-rot-interval" class="hidden"><span data-i18n="adv.rotInterval">轮播切换间隔</span>
-              <select id="bind-rot-interval">
-                <option value="4" data-rot-sec="4">每 4 秒切换</option>
-                <option value="5" data-rot-sec="5">每 5 秒切换</option>
-                <option value="6" data-rot-sec="6">每 6 秒切换</option>
-              </select>
-            </label>
-            <label id="wrap-pinned-state" class="hidden"><span data-i18n="adv.pinnedState">固定预览姿态</span>
-              <select id="bind-pinned-state">
-                <option value="calm" data-i18n="adv.stateCalmOpt">平静 (calm)</option>
-                <option value="active" data-i18n="adv.stateActiveOpt">忙碌 (active)</option>
-                <option value="intense" data-i18n="adv.stateIntenseOpt">满载 (intense)</option>
-                <option value="hot" data-i18n="adv.stateHotOpt">高温 (hot)</option>
-                <option value="fan" data-i18n="adv.stateFanOpt">散热 (fan)</option>
-              </select>
-            </label>
-            <label id="wrap-pinned-prop" class="hidden"><span data-i18n="adv.pinnedProp">固定预览道具</span>
-              <select id="bind-pinned-prop"></select>
-            </label>
-          </div>
-
-          <div class="slots-grid">
-            <div class="sub-panel">
-              <h4 data-i18n="adv.bodyPanel">角色动作规则</h4>
-              <div class="form-col">
-                <label><span data-i18n="adv.primaryMetric">主绑定指标</span> <select id="body-metric"></select></label>
-                <label><span data-i18n="adv.fallbackMetric">无传感器替补指标</span> <select id="body-fallback"></select></label>
-                <div class="pair">
-                  <label><span data-i18n="adv.lvlBusy">忙碌阈值 ≥</span> <input type="number" id="body-lvl0" step="1" /></label>
-                  <label><span data-i18n="adv.lvlIntense">满载阈值 ≥</span> <input type="number" id="body-lvl1" step="1" /></label>
-                </div>
-                <div class="pair">
-                  <label><span data-i18n="adv.fpsMin">最低帧率 (fps)</span> <input type="number" id="body-fps0" min="0.5" max="4" step="0.1" /></label>
-                  <label><span data-i18n="adv.fpsMax">最高帧率 (fps)</span> <input type="number" id="body-fps1" min="0.5" max="4" step="0.1" /></label>
-                </div>
-              </div>
-            </div>
-
-            <div class="sub-panel">
-              <h4 data-i18n="adv.moodPanel">冷暖色调规则</h4>
-              <div class="form-col">
-                <label class="inline-check"><input type="checkbox" id="mood-enabled" /> <span data-i18n="adv.moodEnable">启用冷暖着色</span></label>
-                <label><span data-i18n="adv.primaryMetric">主绑定指标</span> <select id="mood-metric"></select></label>
-                <label><span data-i18n="adv.fallbackMetric">无传感器替补指标</span> <select id="mood-fallback"></select></label>
-                <div class="pair">
-                  <label><span data-i18n="adv.lvlWarm">温热阈值 ≥</span> <input type="number" id="mood-lvl0" step="1" /></label>
-                  <label><span data-i18n="adv.lvlHot">高温阈值 ≥</span> <input type="number" id="mood-lvl1" step="1" /></label>
-                </div>
-              </div>
-            </div>
-
-            <div class="sub-panel">
-              <h4 data-i18n="adv.propPanel">手持道具规则</h4>
-              <div class="form-col">
-                <label class="inline-check"><input type="checkbox" id="prop-enabled" /> <span data-i18n="adv.propEnable">启用并行道具</span></label>
-                <label><span data-i18n="adv.primaryMetric">主绑定指标</span> <select id="prop-metric"></select></label>
-                <label><span data-i18n="adv.fallbackMetric">无传感器替补指标</span> <select id="prop-fallback"></select></label>
-                <label><span data-i18n="adv.propSelect">显示道具</span> <select id="prop-id"></select></label>
-                <label><span data-i18n="adv.propDriver">驱动方式</span>
-                  <select id="prop-driver">
-                    <option value="level" data-i18n="adv.driverLevel">按档位 / 液位显示</option>
-                    <option value="rate" data-i18n="adv.driverRate">按转速 / 频次播放</option>
-                    <option value="none" data-i18n="adv.driverNone">静态显示</option>
-                  </select>
-                </label>
-              </div>
-            </div>
-          </div>
+      <div class="card">
+        <div class="card-head">
+          <h3 data-i18n="dev.simTitle">全传感器模拟测试台</h3>
+          <label class="inline-check">
+            <input type="checkbox" id="sim-enabled" />
+            <span data-i18n="dev.simEnable">启用模拟输入</span>
+          </label>
         </div>
-      </details>
-
-      <!-- 折叠区 2：异常提醒规则 -->
-      <details class="card adv-section">
-        <summary class="section-summary">
-          <span data-i18n="adv.sec2Title">2. 异常提醒规则（超阈值抢占与防抖）</span>
-          <span class="muted-tag" data-i18n="adv.sec2Tag">连续达标才触发，避免瞬时抖动闪烁</span>
-        </summary>
-        <div class="section-body">
-          <div class="section-toolbar">
-            <span class="subline" data-i18n="adv.sec2Hint">优先级数字越小越优先显示</span>
-            <button type="button" id="btn-add-alert" class="btn btn-xs" data-i18n="adv.addAlert">+ 添加告警规则</button>
-          </div>
-          <div id="alerts-list" class="rule-card-list"></div>
-        </div>
-      </details>
-
-      <!-- 折叠区 3：多指标轮播槽位 -->
-      <details class="card adv-section">
-        <summary class="section-summary">
-          <span data-i18n="adv.sec3Title">3. 多指标轮播槽位（仅慢速轮播模式生效）</span>
-          <span class="muted-tag" data-i18n="adv.sec3Tag">自定义每格轮流展示的主指标与道具</span>
-        </summary>
-        <div class="section-body">
-          <div class="section-toolbar">
-            <span class="subline" data-i18n="adv.sec3Hint">建议保留 2–4 个槽位以便慢速轮播</span>
-            <button type="button" id="btn-add-rot-slot" class="btn btn-xs" data-i18n="adv.addRotSlot">+ 添加轮播槽位</button>
-          </div>
-          <div id="rot-slots-list" class="rule-card-list"></div>
-        </div>
-      </details>
-
-      <div class="save-bar">
-        <span id="save-toast" class="toast"></span>
-        <button type="button" id="btn-save-bindings" class="btn btn-primary" data-i18n="adv.saveBindings">应用并保存高级配置</button>
+        <div id="sim-controls" class="sim-grid"></div>
       </div>
 
-      <!-- 折叠区 4：开发者调试工具（默认折叠） -->
-      <details class="card adv-section" id="dev-tools-details">
-        <summary class="section-summary">
-          <span data-i18n="adv.sec4Title">4. 开发者调试工具（硬件模拟测试台 &amp; 采集诊断）</span>
-          <span class="muted-tag" data-i18n="adv.sec4Tag">离线调试滑块、滞回计数与传感器原始信息</span>
-        </summary>
-        <div class="section-body">
-          <div class="section-toolbar">
-            <label class="inline-check">
-              <input type="checkbox" id="sim-enabled" />
-              <span data-i18n="adv.simEnable">启用模拟硬件输入（开启后可用下方滑块模拟高负载/断传感器）</span>
-            </label>
-          </div>
-          <div id="hysteresis-badges" class="badges"></div>
-          <div id="sim-controls" class="sim-grid"></div>
-          <div class="diag-wrap">
-            <div class="subline"><span data-i18n="adv.packsDirLabel">用户皮肤包目录：</span><code id="packs-dir-path">--</code></div>
-            <pre id="diag-json" data-i18n="adv.diagLoading">加载中...</pre>
-          </div>
+      <div class="card">
+        <div class="card-head">
+          <h3 data-i18n="dev.diagTitle">硬件采集诊断 (JSON)</h3>
         </div>
-      </details>
+        <pre id="diag-json" data-i18n="dev.diagLoading">加载中...</pre>
+      </div>
     </section>
   </main>
+
+  <!-- ==================== 角色选择弹窗 ==================== -->
+  <div id="char-picker-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="char-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h3 id="char-modal-title" data-i18n="char.modalTitle">选择角色</h3>
+        <button type="button" id="btn-close-char-modal" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-toolbar">
+        <input type="text" id="char-picker-search" class="search-input" data-i18n-placeholder="char.searchPlaceholder"
+          placeholder="搜索角色名称或作者..." />
+        <label class="btn btn-primary file-btn">
+          <span data-i18n="char.importModal">+ 导入角色包 (.zip)</span>
+          <input type="file" id="modal-pack-zip-input" accept=".zip,application/zip" hidden />
+        </label>
+      </div>
+      <div id="char-picker-grid" class="packs-list"></div>
+      <div id="char-picker-empty" class="empty-note hidden" data-i18n="char.empty">没有匹配的角色</div>
+    </div>
+  </div>
+
+  <!-- ==================== 托盘规则冲突提示弹窗 ==================== -->
+  <div id="tray-conflict-modal" class="modal-backdrop hidden" role="alertdialog" aria-modal="true"
+    aria-labelledby="tray-conflict-title">
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-head">
+        <h3 id="tray-conflict-title" data-i18n="tray.conflictTitle">设置冲突</h3>
+        <button type="button" id="btn-close-conflict-modal" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <div id="tray-conflict-message" class="conflict-modal-body"></div>
+      <div class="modal-foot">
+        <button type="button" id="btn-ok-conflict-modal" class="btn btn-primary" data-i18n="tray.conflictOk">我知道了</button>
+      </div>
+    </div>
+  </div>
 
   <script src="i18n.js"></script>
   <script src="app.js"></script>

@@ -18,6 +18,7 @@ impl AppLanguage {
         }
     }
 
+    #[allow(dead_code)]
     pub const fn toggle(self) -> Self {
         match self {
             AppLanguage::ZhCn => AppLanguage::EnUs,
@@ -44,16 +45,8 @@ pub struct NativeStrings {
     pub menu_pet_show: &'static str,
     pub menu_pet_lock_on: &'static str,
     pub menu_pet_lock_off: &'static str,
-    pub menu_pet_reset: &'static str,
-    pub menu_preset_daily: &'static str,
-    pub menu_preset_gaming: &'static str,
-    pub menu_preset_quiet: &'static str,
     pub menu_pause: &'static str,
     pub menu_resume: &'static str,
-    pub menu_reload: &'static str,
-    pub menu_autostart_on: &'static str,
-    pub menu_autostart_off: &'static str,
-    pub menu_language: &'static str,
     pub menu_quit: &'static str,
     pub pet_menu_settings: &'static str,
     pub pet_menu_lock: &'static str,
@@ -75,32 +68,24 @@ pub struct NativeStrings {
 }
 
 const ZH_CN: NativeStrings = NativeStrings {
-    settings_window_title: "PaceSpirit 芯灵 - 设置",
-    tray_init_tooltip: "PaceSpirit 芯灵 | 初始化中...",
-    tray_brand: "PaceSpirit 芯灵",
-    menu_settings: "打开设置面板",
-    menu_pet_hide: "隐藏悬浮小灵",
-    menu_pet_show: "显示悬浮小灵",
-    menu_pet_lock_on: "悬浮小灵穿透：已开启",
-    menu_pet_lock_off: "悬浮小灵穿透：未开启",
-    menu_pet_reset: "悬浮小灵回到右下角",
-    menu_preset_daily: "预设：日常综合",
-    menu_preset_gaming: "预设：游戏与 AI",
-    menu_preset_quiet: "预设：静音办公",
+    settings_window_title: "PaceSpirit - 设置",
+    tray_init_tooltip: "PaceSpirit | 初始化中...",
+    tray_brand: "PaceSpirit",
+    menu_settings: "打开设置",
+    menu_pet_hide: "隐藏悬浮窗",
+    menu_pet_show: "显示悬浮窗",
+    menu_pet_lock_on: "悬浮窗穿透：已开启",
+    menu_pet_lock_off: "悬浮窗穿透：未开启",
     menu_pause: "暂停动画",
     menu_resume: "恢复动画",
-    menu_reload: "重新扫描角色包",
-    menu_autostart_on: "开机自启动：已开启",
-    menu_autostart_off: "开机自启动：未开启",
-    menu_language: "语言：中文 → English",
     menu_quit: "退出",
-    pet_menu_settings: "打开设置面板",
+    pet_menu_settings: "打开设置",
     pet_menu_lock: "锁定位置（鼠标穿透）",
     pet_menu_metrics: "底部显示多指标读数",
     pet_menu_size_48: "尺寸：小 (48px)",
     pet_menu_size_64: "尺寸：中 (64px)",
     pet_menu_size_96: "尺寸：大 (96px)",
-    pet_menu_hide: "隐藏悬浮小灵",
+    pet_menu_hide: "隐藏悬浮窗",
     err_import_empty: "导入文件为空",
     err_import_too_large_prefix: "角色包体积超过 20 MiB 上限",
     err_import_zip_only: "仅支持导入 .zip 格式角色包",
@@ -118,20 +103,12 @@ const EN_US: NativeStrings = NativeStrings {
     tray_init_tooltip: "PaceSpirit | Initializing...",
     tray_brand: "PaceSpirit",
     menu_settings: "Open Settings",
-    menu_pet_hide: "Hide Floating Pet",
-    menu_pet_show: "Show Floating Pet",
-    menu_pet_lock_on: "Floating Pet Click-Through: ON",
-    menu_pet_lock_off: "Floating Pet Click-Through: OFF",
-    menu_pet_reset: "Reset Floating Pet Position",
-    menu_preset_daily: "Preset: Daily Balanced",
-    menu_preset_gaming: "Preset: Gaming & AI",
-    menu_preset_quiet: "Preset: Quiet Office",
+    menu_pet_hide: "Hide Floating Window",
+    menu_pet_show: "Show Floating Window",
+    menu_pet_lock_on: "Floating Click-Through: ON",
+    menu_pet_lock_off: "Floating Click-Through: OFF",
     menu_pause: "Pause Animation",
     menu_resume: "Resume Animation",
-    menu_reload: "Rescan Packs",
-    menu_autostart_on: "Launch on Startup: ON",
-    menu_autostart_off: "Launch on Startup: OFF",
-    menu_language: "Language: English → 中文",
     menu_quit: "Quit",
     pet_menu_settings: "Open Settings",
     pet_menu_lock: "Lock Position (Click-Through)",
@@ -139,7 +116,7 @@ const EN_US: NativeStrings = NativeStrings {
     pet_menu_size_48: "Size: Small (48px)",
     pet_menu_size_64: "Size: Medium (64px)",
     pet_menu_size_96: "Size: Large (96px)",
-    pet_menu_hide: "Hide Floating Pet",
+    pet_menu_hide: "Hide Floating Window",
     err_import_empty: "Imported file is empty",
     err_import_too_large_prefix: "Pack size exceeds the 20 MiB limit",
     err_import_zip_only: "Only .zip pack files are supported",
@@ -164,8 +141,11 @@ pub fn localize_status_desc(lang: AppLanguage, raw: &str) -> String {
         AppLanguage::ZhCn => raw.to_string(),
         AppLanguage::EnUs => raw
             .replace("初始化", "Initializing")
-            .replace("告警抢占", "Alert")
+            .replace("固定预览", "Pinned")
             .replace("固定状态", "Pinned")
+            .replace("水位 ", "Fill ")
+            .replace("无填充", "No fill")
+            .replace("告警抢占", "Alert")
             .replace("仅主指标", "Primary only")
             .replace("并行", "Parallel")
             .replace("轮播", "Rotate")
@@ -207,7 +187,8 @@ mod tests {
             let s = strings(lang);
             assert!(!s.settings_window_title.is_empty());
             assert!(!s.tray_init_tooltip.is_empty());
-            assert!(!s.menu_language.is_empty());
+            assert!(!s.menu_settings.is_empty());
+            assert!(!s.menu_quit.is_empty());
             assert!(!s.pet_menu_settings.is_empty());
             assert!(!s.err_import_empty.is_empty());
         }

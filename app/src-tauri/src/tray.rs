@@ -1,12 +1,11 @@
-use crate::config::{save_app_config, AppConfig, FloatingPetConfig};
+use crate::config::{save_app_config, AppConfig, FloatingPetConfig, MetricScalesConfig};
 use crate::i18n::{self, AppLanguage};
 use crate::pet_window::{PetWindowCommand, PetWindowHandle};
-use crate::win_platform::{is_autostart_enabled, set_autostart_enabled};
 use pacespirit_core::{
-    build_fallback_pack, decode_rgba8_png, load_pack_from_path, preset_by_id, render_pet_canvas,
-    scan_available_packs, select_pet_metrics, BindingProfile, BindingResolver, FrameScheduler,
-    HysteresisChannel, LoadedPackV2, MoodTintLevel, PackSummary, PetRenderOptions, ResolvedVisual,
-    RgbaImage, ScenePackOverride, SceneRuntime, TrayFrame,
+    build_fallback_pack, decode_rgba8_png, load_pack_from_path, render_pet_canvas,
+    scan_available_packs, select_pet_metrics, BindingProfile, BindingResolver, FillStyle,
+    FrameScheduler, HysteresisChannel, LoadedPackV2, MoodTintLevel, PackSummary, PetRenderOptions,
+    ResolvedVisual, RgbaImage, ScenePackOverride, SceneRuntime, TrayFrame,
 };
 use pacespirit_telemetry::{RawTelemetrySample, TelemetrySnapshot, STANDARD_METRIC_KEYS};
 use serde::{Deserialize, Serialize};
@@ -31,14 +30,7 @@ pub struct TrayMenuLabels {
     pub settings: &'static str,
     pub pet_toggle: &'static str,
     pub pet_lock: &'static str,
-    pub pet_reset: &'static str,
-    pub preset_daily: &'static str,
-    pub preset_gaming: &'static str,
-    pub preset_quiet: &'static str,
     pub pause: &'static str,
-    pub reload: &'static str,
-    pub autostart: &'static str,
-    pub language: &'static str,
     pub quit: &'static str,
 }
 
@@ -47,14 +39,7 @@ pub struct TrayMenuItems {
     pub settings: MenuItem<Wry>,
     pub pet_toggle: MenuItem<Wry>,
     pub pet_lock: MenuItem<Wry>,
-    pub pet_reset: MenuItem<Wry>,
-    pub preset_daily: MenuItem<Wry>,
-    pub preset_gaming: MenuItem<Wry>,
-    pub preset_quiet: MenuItem<Wry>,
     pub pause: MenuItem<Wry>,
-    pub reload: MenuItem<Wry>,
-    pub autostart: MenuItem<Wry>,
-    pub language: MenuItem<Wry>,
     pub quit: MenuItem<Wry>,
 }
 
@@ -62,7 +47,6 @@ pub enum TrayUiUpdate {
     SetIcon(Image<'static>),
     SetTooltip(String),
     SetPauseText(&'static str),
-    SetAutostartText(&'static str),
     SetPetToggleText(&'static str),
     SetPetLockText(&'static str),
     RefreshAllMenuTexts(TrayMenuLabels),
@@ -82,6 +66,7 @@ pub struct BenchConfig {
     pub disable_telemetry: bool,
     pub allow_multiple: bool,
     pub test_prop_switch: bool,
+    pub dev_mode: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -205,7 +190,7 @@ pub fn get_system_tray_spec() -> (u32, u32, bool) {
     if dpi <= 96 {
         (16, 16, false)
     } else if dpi <= 120 {
-        (20, 16, true)
+        (20, 24, false)
     } else if dpi <= 144 {
         (24, 24, false)
     } else {
@@ -276,7 +261,8 @@ pub fn primary_packs_dir() -> PathBuf {
 
 pub struct AppSharedState {
     pub pack: Mutex<LoadedPackV2>,
-    pub image_cache: Mutex<HashMap<(String, MoodTintLevel, String), CachedCombo>>,
+    pub image_cache:
+        Mutex<HashMap<(String, MoodTintLevel, String, u8, FillStyle, u8, String), CachedCombo>>,
     pub available_packs: Mutex<Vec<PackSummary>>,
     pub resolver: Mutex<BindingResolver>,
     pub config: Mutex<AppConfig>,
@@ -286,6 +272,8 @@ pub struct AppSharedState {
     pub active_visual: Mutex<ResolvedVisual>,
     pub frame_index: Mutex<usize>,
     pub snapshot: Mutex<Option<TelemetrySnapshot>>,
+    pub last_real_snapshot: Mutex<Option<TelemetrySnapshot>>,
+    pub last_pet_frame: Mutex<Option<RgbaImage>>,
     pub last_tooltip: Mutex<String>,
     pub menu_items: Mutex<Option<TrayMenuItems>>,
     pub ui_tx: Mutex<Option<Sender<TrayUiUpdate>>>,
@@ -346,32 +334,40 @@ impl AppSharedState {
             ResolvedVisual {
                 state: bench.state.clone(),
                 mood_tint: MoodTintLevel::Normal,
-                prop: bench.prop.clone(),
+                fill_style: FillStyle::Backdrop,
+                fill_level: if bench.prop == "none" || bench.prop == "builtin:none" {
+                    0
+                } else {
+                    4
+                },
+                fill_ratio: 0.5,
+                fill_color: "#36d7cf".to_string(),
                 target_fps: bench.fps,
-                speed_multiplier: (bench.fps / 2.0).clamp(0.25, 2.0),
-                active_alert_id: None,
-                rotation_slot_index: 0,
-                rotation_slot_count: 1,
-                status_desc: format!("Bench固定: {} + {}", bench.state, bench.prop),
+                speed_multiplier: (bench.fps / 2.0).clamp(0.25, 5.0),
+                status_desc: format!("Bench固定: {}", bench.state),
                 visual_switched: true,
+                tint_color: None,
+                tint_strength: 0.0,
             }
         } else {
             ResolvedVisual {
                 state: "calm".to_string(),
                 mood_tint: MoodTintLevel::Normal,
-                prop: config.binding_profile.tray_bindings.held_prop.prop.clone(),
+                tint_color: None,
+                tint_strength: 0.0,
+                fill_style: config.binding_profile.tray_bindings.fill_gauge.style,
+                fill_level: 0,
+                fill_ratio: 0.0,
+                fill_color: config.binding_profile.tray_bindings.fill_gauge.color.clone(),
                 target_fps: 1.5,
                 speed_multiplier: 0.75,
-                active_alert_id: None,
-                rotation_slot_index: 0,
-                rotation_slot_count: config.binding_profile.tray_rotation_slots.len().max(1),
                 status_desc: "初始化".to_string(),
                 visual_switched: true,
             }
         };
 
         let sim = SimulationState {
-            enabled: !is_bench_mode && config.simulation_enabled,
+            enabled: false,
             ..Default::default()
         };
 
@@ -389,6 +385,8 @@ impl AppSharedState {
             active_visual: Mutex::new(initial_visual),
             frame_index: Mutex::new(0),
             snapshot: Mutex::new(None),
+            last_real_snapshot: Mutex::new(None),
+            last_pet_frame: Mutex::new(None),
             last_tooltip: Mutex::new(String::new()),
             menu_items: Mutex::new(None),
             ui_tx: Mutex::new(None),
@@ -432,13 +430,45 @@ impl AppSharedState {
         let _ = save_app_config(&cfg);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn get_or_build_combo(
         &self,
         state: &str,
         mood: MoodTintLevel,
-        prop: &str,
+        tint_color: Option<&str>,
+        tint_strength_pct: u8,
+        fill_style: FillStyle,
+        fill_level: u8,
+        fill_color: &str,
     ) -> CachedCombo {
-        let key = (state.to_string(), mood, prop.to_string());
+        let clamped_level = if fill_style == FillStyle::None {
+            0
+        } else {
+            fill_level.min(8)
+        };
+        let norm_color = if fill_style == FillStyle::None {
+            String::new()
+        } else {
+            pacespirit_core::normalize_hex_color(fill_color)
+        };
+        let (custom_hex, custom_pct) =
+            if let Some(hex) = tint_color.filter(|_| tint_strength_pct > 0) {
+                (
+                    pacespirit_core::normalize_hex_color(hex),
+                    tint_strength_pct.min(100),
+                )
+            } else {
+                (String::new(), 0)
+            };
+        let key = (
+            state.to_string(),
+            mood,
+            custom_hex.clone(),
+            custom_pct,
+            fill_style,
+            clamped_level,
+            norm_color.clone(),
+        );
         let existing = self.image_cache.lock().unwrap().get(&key).cloned();
         if let Some(existing) = existing {
             return existing;
@@ -446,7 +476,21 @@ impl AppSharedState {
 
         let frames = {
             let mut pack = self.pack.lock().unwrap();
-            pack.cache.get_or_composite(state, mood, prop).to_vec()
+            pack.cache
+                .get_or_composite_tinted(
+                    state,
+                    mood,
+                    if custom_hex.is_empty() {
+                        None
+                    } else {
+                        Some(custom_hex.as_str())
+                    },
+                    custom_pct,
+                    fill_style,
+                    clamped_level,
+                    &norm_color,
+                )
+                .to_vec()
         };
         let images: Vec<Image<'static>> = frames
             .iter()
@@ -459,7 +503,16 @@ impl AppSharedState {
 
     pub fn current_tray_icon_and_delay(&self, advance: bool) -> (Image<'static>, u64) {
         let vis = self.active_visual.lock().unwrap().clone();
-        let combo = self.get_or_build_combo(&vis.state, vis.mood_tint, &vis.prop);
+        let strength_pct = (vis.tint_strength * 100.0).round().clamp(0.0, 100.0) as u8;
+        let combo = self.get_or_build_combo(
+            &vis.state,
+            vis.mood_tint,
+            vis.tint_color.as_deref(),
+            strength_pct,
+            vis.fill_style,
+            vis.fill_level,
+            &vis.fill_color,
+        );
         let len = combo.images.len().max(1);
         let mut idx_guard = self.frame_index.lock().unwrap();
         if advance {
@@ -496,10 +549,6 @@ impl AppSharedState {
         self.send_ui_update(TrayUiUpdate::SetPauseText(label));
     }
 
-    pub fn dispatch_autostart_label(&self, label: &'static str) {
-        self.send_ui_update(TrayUiUpdate::SetAutostartText(label));
-    }
-
     pub fn dispatch_pet_toggle_label(&self, label: &'static str) {
         self.send_ui_update(TrayUiUpdate::SetPetToggleText(label));
     }
@@ -515,7 +564,6 @@ impl AppSharedState {
     fn build_tray_menu_labels(
         lang: AppLanguage,
         paused: bool,
-        autostart: bool,
         pet_enabled: bool,
         pet_click_through: bool,
     ) -> TrayMenuLabels {
@@ -524,14 +572,7 @@ impl AppSharedState {
             settings: s.menu_settings,
             pet_toggle: if pet_enabled { s.menu_pet_hide } else { s.menu_pet_show },
             pet_lock: if pet_click_through { s.menu_pet_lock_on } else { s.menu_pet_lock_off },
-            pet_reset: s.menu_pet_reset,
-            preset_daily: s.menu_preset_daily,
-            preset_gaming: s.menu_preset_gaming,
-            preset_quiet: s.menu_preset_quiet,
             pause: if paused { s.menu_resume } else { s.menu_pause },
-            reload: s.menu_reload,
-            autostart: if autostart { s.menu_autostart_on } else { s.menu_autostart_off },
-            language: s.menu_language,
             quit: s.menu_quit,
         }
     }
@@ -542,13 +583,7 @@ impl AppSharedState {
             let cfg = self.config.lock().unwrap();
             (cfg.language, cfg.pet.enabled, cfg.pet.click_through)
         };
-        let labels = Self::build_tray_menu_labels(
-            lang,
-            paused,
-            is_autostart_enabled(),
-            pet_enabled,
-            pet_click_through,
-        );
+        let labels = Self::build_tray_menu_labels(lang, paused, pet_enabled, pet_click_through);
         self.send_ui_update(TrayUiUpdate::RefreshAllMenuTexts(labels));
     }
 
@@ -564,7 +599,7 @@ impl AppSharedState {
         };
         let summary = snap.format_metrics_summary();
         let tail = if self.bench.fixed_visual {
-            format!("{} + {} @ {:.1}fps", vis.state, vis.prop, vis.target_fps)
+            format!("{} + {:?}@{}/8 @ {:.1}fps", vis.state, vis.fill_style, vis.fill_level, vis.target_fps)
         } else {
             i18n::localize_status_desc(lang, &vis.status_desc)
         };
@@ -625,39 +660,72 @@ impl AppSharedState {
         self.render_and_dispatch_pet_frame();
     }
 
-    pub fn render_and_dispatch_pet_frame(&self) {
+    pub fn record_real_snapshot(&self, snap: TelemetrySnapshot) {
+        *self.last_real_snapshot.lock().unwrap() = Some(snap);
+    }
+
+    pub fn disable_simulation(&self, app: &AppHandle) {
+        let was_enabled = {
+            let mut sim = self.simulation.lock().unwrap();
+            let prev = sim.enabled;
+            sim.enabled = false;
+            prev
+        };
+        {
+            let mut cfg = self.config.lock().unwrap();
+            cfg.simulation_enabled = false;
+        }
+        if was_enabled {
+            if let Some(real_snap) = self.last_real_snapshot.lock().unwrap().clone() {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                self.apply_telemetry_snapshot(app, real_snap, now_ms);
+            }
+        }
+    }
+
+    fn compose_pet_frame(&self, tick_scene: bool) -> (RgbaImage, u8) {
         let (pet_cfg, all_overrides) = {
             let cfg = self.config.lock().unwrap();
             (cfg.pet.clone(), cfg.scene_overrides.clone())
         };
-        if !pet_cfg.enabled {
-            return;
-        }
+        let paused = *self.paused.lock().unwrap();
 
         let vis = self.active_visual.lock().unwrap().clone();
         let fidx = *self.frame_index.lock().unwrap();
         let profile = self.resolver.lock().unwrap().profile().clone();
         let snap_opt = self.snapshot.lock().unwrap().clone();
 
-        let (scene_canvas, scene_alert, scene_hot, active_comp) = {
+        let (scene_canvas, _scene_alert, _scene_hot, active_comp) = {
             let mut pack = self.pack.lock().unwrap();
             let pack_id = pack.manifest.id.clone();
             if let Some(ref loaded_scene) = pack.scene {
-                let dt_ms = {
+                let dt_ms = if tick_scene && !paused {
                     let mut last = self.last_scene_tick.lock().unwrap();
                     let now = Instant::now();
                     let elapsed = now.duration_since(*last).as_millis() as u64;
                     *last = now;
                     elapsed.clamp(0, 500)
+                } else {
+                    0
                 };
                 let ov = all_overrides.get(&pack_id);
                 let mut rt = self.scene_runtime.lock().unwrap();
                 let res = rt.render_scene(loaded_scene, ov, snap_opt.as_ref(), dt_ms);
-                (Some(res.image), res.is_alert, res.is_hot, res.active_composites)
+                (res.image, res.is_alert, res.is_hot, res.active_composites)
             } else {
-                let frames = pack
-                    .pet_cache
-                    .get_or_composite(&vis.state, vis.mood_tint, &vis.prop);
+                let strength_pct = (vis.tint_strength * 100.0).round().clamp(0.0, 100.0) as u8;
+                let frames = pack.pet_cache.get_or_composite_tinted(
+                    &vis.state,
+                    vis.mood_tint,
+                    vis.tint_color.as_deref(),
+                    strength_pct,
+                    vis.fill_style,
+                    vis.fill_level,
+                    &vis.fill_color,
+                );
                 let img = if frames.is_empty() {
                     RgbaImage::new_transparent(32, 32)
                 } else {
@@ -668,43 +736,48 @@ impl AppSharedState {
                         rgba: f.rgba.clone(),
                     }
                 };
-                (Some(img), false, false, Vec::new())
+                (img, false, false, Vec::new())
             }
         };
 
         *self.active_composites.lock().unwrap() = active_comp;
 
-        let Some(canvas_img) = scene_canvas else {
-            return;
-        };
-
-        let alert_label = vis.active_alert_id.as_deref().and_then(|aid| {
-            profile.alerts.iter().find(|a| a.id == aid).map(|rule| {
-                match rule.metric.as_str() {
-                    "temp.cpu" | "temp.gpu" => "HOT".to_string(),
-                    "fan.rpm" => "FAN".to_string(),
-                    "cpu.usage" => "CPU!".to_string(),
-                    "mem.usage" => "MEM!".to_string(),
-                    _ => "ALERT".to_string(),
-                }
-            })
-        });
-
         let opts = PetRenderOptions {
             sprite_px: pet_cfg.size_px,
             dpi: self.dpi,
             show_metrics: pet_cfg.show_metrics,
-            is_alert: scene_alert || vis.active_alert_id.is_some(),
-            is_hot: scene_hot || vis.mood_tint == MoodTintLevel::Hot,
-            alert_label,
+            is_alert: false,
+            is_hot: false,
+            alert_label: None,
         };
-        let chips = select_pet_metrics(snap_opt.as_ref(), &profile, vis.active_alert_id.as_deref());
-        let composed = render_pet_canvas(&canvas_img, &opts, &chips);
+        let chips = select_pet_metrics(snap_opt.as_ref(), &profile, None);
+        let composed = render_pet_canvas(&scene_canvas, &opts, &chips);
+        *self.last_pet_frame.lock().unwrap() = Some(composed.clone());
+        (composed, pet_cfg.opacity)
+    }
 
+    pub fn render_and_dispatch_pet_frame(&self) {
+        let pet_enabled = self.config.lock().unwrap().pet.enabled;
+        if !pet_enabled {
+            *self.last_pet_frame.lock().unwrap() = None;
+            return;
+        }
+        let (composed, opacity) = self.compose_pet_frame(true);
         self.send_pet_command(PetWindowCommand::UpdateFrame {
             rgba: composed,
-            opacity: pet_cfg.opacity,
+            opacity,
         });
+    }
+
+    pub fn get_pet_preview_frame(&self) -> (RgbaImage, u8) {
+        let pet_cfg = self.config.lock().unwrap().pet.clone();
+        let paused = *self.paused.lock().unwrap();
+        if pet_cfg.enabled || paused {
+            if let Some(cached) = self.last_pet_frame.lock().unwrap().clone() {
+                return (cached, pet_cfg.opacity);
+            }
+        }
+        self.compose_pet_frame(true)
     }
 
     pub fn apply_pet_config(&self, next: FloatingPetConfig) -> FloatingPetConfig {
@@ -775,7 +848,17 @@ impl AppSharedState {
         self.save_config_if_normal();
     }
 
-    pub fn apply_telemetry_snapshot(&self, _app: &AppHandle, snap: TelemetrySnapshot, now_ms: u64) {
+    pub fn apply_telemetry_snapshot(
+        &self,
+        _app: &AppHandle,
+        mut snap: TelemetrySnapshot,
+        now_ms: u64,
+    ) {
+        {
+            let scales = self.config.lock().unwrap().metric_scales.clone();
+            scales.apply_to_snapshot(&mut snap);
+        }
+
         if !self.bench.fixed_visual {
             let resolved = self.resolver.lock().unwrap().process_telemetry(&snap, now_ms);
             let switched = resolved.visual_switched;
@@ -807,6 +890,37 @@ impl AppSharedState {
         self.render_and_dispatch_pet_frame();
     }
 
+    pub fn update_metric_scales(
+        &self,
+        app: &AppHandle,
+        scales: MetricScalesConfig,
+    ) -> MetricScalesConfig {
+        let normalized = scales.normalized();
+        {
+            let mut cfg = self.config.lock().unwrap();
+            cfg.metric_scales = normalized.clone();
+        }
+        self.save_config_if_normal();
+
+        let sim_snap = {
+            let sim = self.simulation.lock().unwrap();
+            if sim.enabled {
+                Some(sim.build_snapshot())
+            } else {
+                None
+            }
+        };
+        let active_snap = sim_snap.or_else(|| self.last_real_snapshot.lock().unwrap().clone());
+        if let Some(snap) = active_snap {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            self.apply_telemetry_snapshot(app, snap, now_ms);
+        }
+        normalized
+    }
+
     pub fn write_bench_info(&self, app: &AppHandle, window_open_override: Option<bool>) {
         let Some(path) = &self.bench.info_out else {
             return;
@@ -826,7 +940,11 @@ impl AppSharedState {
         };
         let (fps, state, prop) = {
             let vis = self.active_visual.lock().unwrap();
-            (vis.target_fps, vis.state.clone(), vis.prop.clone())
+            (
+                vis.target_fps,
+                vis.state.clone(),
+                format!("{:?}@{}/8", vis.fill_style, vis.fill_level),
+            )
         };
         let paused = *self.paused.lock().unwrap();
         let telemetry_summary = self
@@ -974,16 +1092,6 @@ impl AppSharedState {
         Ok(profile)
     }
 
-    pub fn sync_autostart_menu(&self, enabled: bool) {
-        let s = i18n::strings(self.current_language());
-        let label = if enabled {
-            s.menu_autostart_on
-        } else {
-            s.menu_autostart_off
-        };
-        self.dispatch_autostart_label(label);
-    }
-
     pub fn channel_states(&self) -> BTreeMap<String, HysteresisChannel> {
         self.resolver.lock().unwrap().channel_states().clone()
     }
@@ -1014,12 +1122,6 @@ pub fn start_tray_ui_worker(app: AppHandle, shared: Arc<AppSharedState>) {
                             let _ = it.set_text(label);
                         }
                     }
-                    TrayUiUpdate::SetAutostartText(label) => {
-                        let item = shared.menu_items.lock().unwrap().as_ref().map(|m| m.autostart.clone());
-                        if let Some(it) = item {
-                            let _ = it.set_text(label);
-                        }
-                    }
                     TrayUiUpdate::SetPetToggleText(label) => {
                         let item = shared.menu_items.lock().unwrap().as_ref().map(|m| m.pet_toggle.clone());
                         if let Some(it) = item {
@@ -1038,14 +1140,7 @@ pub fn start_tray_ui_worker(app: AppHandle, shared: Arc<AppSharedState>) {
                             let _ = m.settings.set_text(labels.settings);
                             let _ = m.pet_toggle.set_text(labels.pet_toggle);
                             let _ = m.pet_lock.set_text(labels.pet_lock);
-                            let _ = m.pet_reset.set_text(labels.pet_reset);
-                            let _ = m.preset_daily.set_text(labels.preset_daily);
-                            let _ = m.preset_gaming.set_text(labels.preset_gaming);
-                            let _ = m.preset_quiet.set_text(labels.preset_quiet);
                             let _ = m.pause.set_text(labels.pause);
-                            let _ = m.reload.set_text(labels.reload);
-                            let _ = m.autostart.set_text(labels.autostart);
-                            let _ = m.language.set_text(labels.language);
                             let _ = m.quit.set_text(labels.quit);
                         }
                     }
@@ -1070,8 +1165,8 @@ pub fn open_settings_window(app: &AppHandle, shared: &Arc<AppSharedState>) {
         WebviewUrl::App("index.html".into()),
     )
     .title(title)
-    .inner_size(860.0, 650.0)
-    .min_inner_size(680.0, 520.0)
+    .inner_size(920.0, 640.0)
+    .min_inner_size(760.0, 540.0)
     .resizable(true)
     .build();
 
@@ -1097,7 +1192,6 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
     let labels = AppSharedState::build_tray_menu_labels(
         lang,
         paused,
-        is_autostart_enabled(),
         pet_cfg.enabled,
         pet_cfg.click_through,
     );
@@ -1108,36 +1202,15 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
         MenuItem::with_id(app, "toggle_pet_visible", labels.pet_toggle, true, None::<&str>)?;
     let item_pet_lock =
         MenuItem::with_id(app, "toggle_pet_lock", labels.pet_lock, true, None::<&str>)?;
-    let item_pet_reset =
-        MenuItem::with_id(app, "reset_pet_pos", labels.pet_reset, true, None::<&str>)?;
-    let sep1 = PredefinedMenuItem::separator(app)?;
-    let item_preset_daily =
-        MenuItem::with_id(app, "preset:daily_balanced", labels.preset_daily, true, None::<&str>)?;
-    let item_preset_gaming =
-        MenuItem::with_id(app, "preset:gaming_ai", labels.preset_gaming, true, None::<&str>)?;
-    let item_preset_quiet =
-        MenuItem::with_id(app, "preset:quiet_office", labels.preset_quiet, true, None::<&str>)?;
-    let sep2 = PredefinedMenuItem::separator(app)?;
     let item_pause = MenuItem::with_id(app, "toggle_pause", labels.pause, true, None::<&str>)?;
-    let item_reload = MenuItem::with_id(app, "reload_packs", labels.reload, true, None::<&str>)?;
-    let item_autostart =
-        MenuItem::with_id(app, "toggle_autostart", labels.autostart, true, None::<&str>)?;
-    let item_language =
-        MenuItem::with_id(app, "toggle_language", labels.language, true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
     let item_quit = MenuItem::with_id(app, "quit", labels.quit, true, None::<&str>)?;
 
     *shared.menu_items.lock().unwrap() = Some(TrayMenuItems {
         settings: item_settings.clone(),
         pet_toggle: item_pet_toggle.clone(),
         pet_lock: item_pet_lock.clone(),
-        pet_reset: item_pet_reset.clone(),
-        preset_daily: item_preset_daily.clone(),
-        preset_gaming: item_preset_gaming.clone(),
-        preset_quiet: item_preset_quiet.clone(),
         pause: item_pause.clone(),
-        reload: item_reload.clone(),
-        autostart: item_autostart.clone(),
-        language: item_language.clone(),
         quit: item_quit.clone(),
     });
 
@@ -1147,16 +1220,8 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
             &item_settings,
             &item_pet_toggle,
             &item_pet_lock,
-            &item_pet_reset,
-            &sep1,
-            &item_preset_daily,
-            &item_preset_gaming,
-            &item_preset_quiet,
-            &sep2,
             &item_pause,
-            &item_reload,
-            &item_autostart,
-            &item_language,
+            &sep,
             &item_quit,
         ],
     )?;
@@ -1183,24 +1248,8 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
                 let mut cur = shared_menu.config.lock().unwrap().pet.clone();
                 cur.click_through = !cur.click_through;
                 shared_menu.apply_pet_config(cur);
-            } else if id == "reset_pet_pos" {
-                shared_menu.reset_pet_position();
-            } else if let Some(preset_id) = id.strip_prefix("preset:") {
-                if let Some(profile) = preset_by_id(preset_id) {
-                    shared_menu.apply_binding_profile(app, profile);
-                }
             } else if id == "toggle_pause" {
                 shared_menu.toggle_pause(app);
-            } else if id == "reload_packs" {
-                let _ = shared_menu.rescan_and_reload(app, None);
-            } else if id == "toggle_autostart" {
-                let target = !is_autostart_enabled();
-                if let Ok(actual) = set_autostart_enabled(target) {
-                    shared_menu.sync_autostart_menu(actual);
-                }
-            } else if id == "toggle_language" {
-                let next = shared_menu.current_language().toggle();
-                shared_menu.set_language(app, next);
             } else if id == "quit" {
                 shared_menu.send_pet_command(PetWindowCommand::Shutdown);
                 app.exit(0);
