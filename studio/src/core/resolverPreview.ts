@@ -1,7 +1,8 @@
+import { normalizeHexColor } from "./previewCompositor.ts";
 import type {
-  AlertRule,
   BindingProfile,
   BodyAnimBinding,
+  FillStyle,
   MoodTintLevel,
   TrayStateName
 } from "./types.ts";
@@ -15,20 +16,15 @@ export interface SimMetricReading {
 
 export type SimSnapshotMap = Record<string, SimMetricReading>;
 
-export interface HysteresisChannel {
-  active: boolean;
-  enterCount: number;
-  exitCount: number;
-}
-
 export interface PreviewResolved {
   state: TrayStateName;
   moodTint: MoodTintLevel;
-  prop: string;
+  fillStyle: FillStyle;
+  fillLevel: number;
+  fillRatio: number;
+  fillColor: string;
   targetFps: number;
   speedMultiplier: number;
-  activeAlertId: string | null;
-  rotationSlotIndex: number;
   statusDesc: string;
   visualSwitched: boolean;
 }
@@ -57,79 +53,16 @@ export function resolveMetric(
 
 export class PreviewResolver {
   private profile: BindingProfile;
-  private channels: Record<string, HysteresisChannel> = {};
-  private rotationSlot = 0;
-  private lastRotationMs: number | null = null;
+  private lastFillLevel: number | null = null;
   private lastVisualKey = "";
 
   constructor(profile: BindingProfile) {
     this.profile = profile;
-    this.syncChannels();
   }
 
   setProfile(profile: BindingProfile): void {
     this.profile = profile;
-    this.rotationSlot = 0;
-    this.lastRotationMs = null;
-    this.syncChannels();
-  }
-
-  getChannels(): Record<string, HysteresisChannel> {
-    return { ...this.channels };
-  }
-
-  private syncChannels(): void {
-    const next: Record<string, HysteresisChannel> = {};
-    for (const r of this.profile.alerts) {
-      next[r.id] = this.channels[r.id] ?? { active: false, enterCount: 0, exitCount: 0 };
-    }
-    this.channels = next;
-  }
-
-  private updateHysteresis(snapshot: SimSnapshotMap): void {
-    for (const rule of this.profile.alerts) {
-      const ch = this.channels[rule.id] ?? { active: false, enterCount: 0, exitCount: 0 };
-      this.channels[rule.id] = ch;
-      if (!rule.enabled) {
-        ch.active = false;
-        ch.enterCount = 0;
-        ch.exitCount = 0;
-        continue;
-      }
-      const res = resolveMetric(snapshot, rule.metric, rule.fallback);
-      const isOver = res !== null && res.reading.value >= rule.gte;
-      const enterReq = Math.max(1, rule.enter);
-      const exitReq = Math.max(1, rule.exit);
-
-      if (!ch.active) {
-        if (isOver) {
-          ch.enterCount += 1;
-          ch.exitCount = 0;
-          if (ch.enterCount >= enterReq) {
-            ch.active = true;
-            ch.enterCount = enterReq;
-          }
-        } else {
-          ch.enterCount = 0;
-        }
-      } else if (!isOver) {
-        ch.exitCount += 1;
-        ch.enterCount = 0;
-        if (ch.exitCount >= exitReq) {
-          ch.active = false;
-          ch.exitCount = 0;
-        }
-      } else {
-        ch.exitCount = 0;
-      }
-    }
-  }
-
-  private getActiveAlert(): AlertRule | null {
-    const active = this.profile.alerts
-      .filter((r) => r.enabled && this.channels[r.id]?.active)
-      .sort((a, b) => a.priority - b.priority);
-    return active[0] ?? null;
+    this.lastFillLevel = null;
   }
 
   private evalMood(snapshot: SimSnapshotMap): MoodTintLevel {
@@ -164,82 +97,108 @@ export class PreviewResolver {
     return { state, fps, desc: `${m.key}${fb} ${Math.round(m.reading.value)}${m.reading.unit}` };
   }
 
-  process(snapshot: SimSnapshotMap, nowMs: number): PreviewResolved {
-    this.updateHysteresis(snapshot);
-    let moodTint = this.evalMood(snapshot);
-    const slotCount = Math.max(1, this.profile.tray_rotation_slots.length);
+  private evalFill(snapshot: SimSnapshotMap): {
+    style: FillStyle;
+    level: number;
+    ratio: number;
+    color: string;
+    desc: string;
+  } {
+    const fg = this.profile.tray_bindings.fill_gauge;
+    const color = normalizeHexColor(fg.color);
+    if (fg.style === "none") {
+      this.lastFillLevel = 0;
+      return { style: "none", level: 0, ratio: 0, color, desc: "" };
+    }
+
+    const m = resolveMetric(snapshot, fg.metric, fg.fallback);
+    if (!m) {
+      this.lastFillLevel = 0;
+      return { style: fg.style, level: 0, ratio: 0, color, desc: `${fg.metric}: N/A` };
+    }
+
+    const lo = fg.range[0];
+    const hi = fg.range[1];
+    const ratio =
+      hi > lo
+        ? Math.min(1, Math.max(0, (m.reading.value - lo) / (hi - lo)))
+        : Math.min(1, Math.max(0, m.reading.ratio));
+
+    const rawLevel = Math.min(8, Math.max(0, Math.round(ratio * 8)));
+    let level = rawLevel;
+    if (this.lastFillLevel !== null) {
+      const prev = this.lastFillLevel;
+      if (rawLevel === prev) {
+        level = prev;
+      } else if (rawLevel > prev) {
+        const threshold = (prev + 0.5) / 8 + 0.03;
+        level = ratio >= 1.0 || ratio >= threshold ? rawLevel : prev;
+      } else {
+        const threshold = (prev - 0.5) / 8 - 0.03;
+        level = ratio <= 0.0 || ratio <= threshold ? rawLevel : prev;
+      }
+    }
+    this.lastFillLevel = level;
+
+    const fb = m.key !== fg.metric ? `(降级->${m.key})` : "";
+    return {
+      style: fg.style,
+      level,
+      ratio,
+      color,
+      desc: `${m.key}${fb} ${Math.round(m.reading.value)}${m.reading.unit}`
+    };
+  }
+
+  process(snapshot: SimSnapshotMap, _nowMs: number): PreviewResolved {
+    const moodTint = this.evalMood(snapshot);
 
     let state: TrayStateName = "calm";
-    let prop = "builtin:none";
+    let fillStyle: FillStyle = this.profile.tray_bindings.fill_gauge.style;
+    let fillLevel = 0;
+    let fillRatio = 0;
+    const fillColor = normalizeHexColor(this.profile.tray_bindings.fill_gauge.color);
     let targetFps = 2.0;
-    let activeAlertId: string | null = null;
     let statusDesc = "";
 
-    const alert = this.getActiveAlert();
-    if (alert) {
-      this.rotationSlot = 0;
-      this.lastRotationMs = nowMs;
-      state = alert.anim;
-      prop = alert.prop;
-      targetFps = 4.0;
-      activeAlertId = alert.id;
-      if (alert.anim === "hot") moodTint = "hot";
-      statusDesc = `告警抢占 [${alert.id}]`;
-    } else if (this.profile.tray_mode === "PINNED") {
-      this.lastRotationMs = null;
+    if (this.profile.tray_mode === "PINNED") {
       state = this.profile.pinned_state;
-      prop = this.profile.pinned_prop;
+      fillLevel =
+        fillStyle === "none"
+          ? 0
+          : Math.min(8, Math.max(0, Math.round(this.profile.pinned_fill_level ?? 4)));
+      fillRatio = fillLevel / 8;
+      this.lastFillLevel = fillLevel;
       targetFps = 2.0;
-      statusDesc = `固定预览 (${state})`;
-    } else if (this.profile.tray_mode === "PRIORITY_ONLY") {
-      this.lastRotationMs = null;
-      const b = this.evalBody(snapshot, this.profile.tray_bindings.body_anim);
-      state = b.state;
-      targetFps = b.fps;
-      statusDesc = `仅主指标 (${b.desc})`;
-    } else if (this.profile.tray_mode === "AUTO_PARALLEL") {
-      this.lastRotationMs = null;
-      const b = this.evalBody(snapshot, this.profile.tray_bindings.body_anim);
-      state = b.state;
-      targetFps = b.fps;
-      const hp = this.profile.tray_bindings.held_prop;
-      if (hp.enabled && resolveMetric(snapshot, hp.metric, hp.fallback)) {
-        prop = hp.prop;
-      }
-      statusDesc = `并行 (${b.desc} + ${prop})`;
+      statusDesc =
+        fillStyle === "none"
+          ? `固定预览 (${state})`
+          : `固定预览 (${state}, 水位 ${fillLevel}/8)`;
     } else {
-      const intervalMs = Math.min(6, Math.max(4, this.profile.rotation_interval_sec)) * 1000;
-      if (this.lastRotationMs === null) {
-        this.lastRotationMs = nowMs;
-      } else if (nowMs - this.lastRotationMs >= intervalMs) {
-        this.rotationSlot = (this.rotationSlot + 1) % slotCount;
-        this.lastRotationMs = nowMs;
-      }
-      const slot = this.profile.tray_rotation_slots[this.rotationSlot % slotCount];
-      if (slot) {
-        const b = this.evalBody(snapshot, slot.body_anim);
-        state = b.state;
-        targetFps = b.fps;
-        if (slot.held_prop.enabled && resolveMetric(snapshot, slot.held_prop.metric, slot.held_prop.fallback)) {
-          prop = slot.held_prop.prop;
-        }
-        statusDesc = `轮播[${(this.rotationSlot % slotCount) + 1}/${slotCount}] ${slot.label}: ${b.desc}`;
-      }
+      const b = this.evalBody(snapshot, this.profile.tray_bindings.body_anim);
+      const f = this.evalFill(snapshot);
+      state = b.state;
+      targetFps = b.fps;
+      fillStyle = f.style;
+      fillLevel = f.level;
+      fillRatio = f.ratio;
+      statusDesc = f.style === "none" ? b.desc : `${b.desc} | 水位 ${f.desc}`;
     }
 
     const speedMultiplier = Math.min(2.0, Math.max(0.25, targetFps / 2.0));
-    const visualKey = `${state}|${moodTint}|${prop}`;
+    const visualKey = `${state}|${moodTint}|${fillStyle}|${fillLevel}|${fillColor}`;
     const visualSwitched = visualKey !== this.lastVisualKey;
     this.lastVisualKey = visualKey;
 
     return {
       state,
       moodTint,
-      prop,
+      fillStyle,
+      fillLevel,
+      fillRatio,
+      fillColor,
       targetFps,
       speedMultiplier,
-      activeAlertId,
-      rotationSlotIndex: this.rotationSlot % slotCount,
       statusDesc,
       visualSwitched
     };

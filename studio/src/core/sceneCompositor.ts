@@ -1,4 +1,4 @@
-import { cloneRgba, createRgba, setPixel } from "./builtinProps.ts";
+import { blendTintPixelTs, cloneRgba, createRgba, setPixel } from "./builtinProps.ts";
 import type { SimSnapshotMap } from "./resolverPreview.ts";
 import type { SceneDef, SceneLayerDef, TintPalette, TintStopDef } from "./sceneTypes.ts";
 import type { RgbaBuffer } from "./types.ts";
@@ -33,9 +33,10 @@ function blendTintRgbTs(img: RgbaBuffer, targetRgb: [number, number, number], st
   for (let i = 0; i < out.data.length; i += 4) {
     if (out.data[i + 3] === 0) continue;
     if (out.data[i] < 64 && out.data[i + 1] < 64 && out.data[i + 2] < 64) continue;
-    for (let c = 0; c < 3; c++) {
-      out.data[i + c] = Math.round(out.data[i + c] * (1 - s) + targetRgb[c] * s);
-    }
+    const [nr, ng, nb] = blendTintPixelTs(out.data[i], out.data[i + 1], out.data[i + 2], targetRgb, s);
+    out.data[i] = nr;
+    out.data[i + 1] = ng;
+    out.data[i + 2] = nb;
   }
   return out;
 }
@@ -169,6 +170,101 @@ function blitScaledOver(
   }
 }
 
+function cleanTargetLayerId(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed || trimmed === "__all__") return null;
+  return trimmed;
+}
+
+function evalLayerVisibilityTs(
+  layer: SceneLayerDef,
+  snap: SimSnapshotMap,
+  forcedShow: Set<string>,
+  forcedHide: Set<string>
+): { visible: boolean; isForced: boolean; hasVal: boolean; val: number; usedFallback: boolean; reading?: SimSnapshotMap[string] } {
+  if (!layer.enabled || forcedHide.has(layer.id)) {
+    return { visible: false, isForced: false, hasVal: false, val: 0, usedFallback: false };
+  }
+  const isForced = forcedShow.has(layer.id);
+  if (layer.only_when_composite && !isForced) {
+    return { visible: false, isForced, hasVal: false, val: 0, usedFallback: false };
+  }
+  const primaryMetric = (layer.kind ?? "sprite") === "tint" ? layer.metric || layer.tint_metric : layer.metric;
+  let reading = primaryMetric ? snap[primaryMetric] : undefined;
+  let usedFallback = false;
+  if ((!reading || !reading.available) && layer.fallback) {
+    reading = snap[layer.fallback];
+    usedFallback = true;
+  }
+  const hasVal = Boolean(reading && reading.available);
+  const val = reading && reading.available ? reading.value : 0;
+
+  if (!isForced) {
+    if (layer.visible_gte !== null && (!hasVal || val < layer.visible_gte)) {
+      return { visible: false, isForced, hasVal, val, usedFallback, reading };
+    }
+    if (layer.visible_lte !== null && (!hasVal || val > layer.visible_lte)) {
+      return { visible: false, isForced, hasVal, val, usedFallback, reading };
+    }
+  }
+  return { visible: true, isForced, hasVal, val, usedFallback, reading };
+}
+
+function applyTintFromLayerTs(
+  raw: RgbaBuffer,
+  layer: SceneLayerDef,
+  snap: SimSnapshotMap,
+  parentHasVal: boolean,
+  parentVal: number,
+  overrideTint: TintPalette | null
+): { image: RgbaBuffer; hot: boolean } {
+  const effPal = overrideTint ?? layer.tint_palette;
+  if (effPal === "none") return { image: raw, hot: false };
+
+  const isTintLayer = (layer.kind ?? "sprite") === "tint";
+  const effectiveMetric = isTintLayer ? layer.metric || layer.tint_metric : layer.tint_metric || layer.metric;
+  const hasTintBinding = Boolean(effectiveMetric);
+  let resolvedTintVal: number | null = null;
+  if (!overrideTint) {
+    if (isTintLayer) {
+      if (effectiveMetric) {
+        const tr = snap[effectiveMetric];
+        if (tr && tr.available) resolvedTintVal = tr.value;
+      }
+    } else if (layer.tint_metric) {
+      const tr = snap[layer.tint_metric];
+      if (tr && tr.available) resolvedTintVal = tr.value;
+    } else if (layer.metric && parentHasVal) {
+      resolvedTintVal = parentVal;
+    }
+  }
+
+  if (effPal === "custom" && !overrideTint) {
+    const stops = layer.tint_stops ?? [];
+    if (stops.length > 0) {
+      if (resolvedTintVal !== null) {
+        return { image: applyCustomTintStopsTs(raw, stops, resolvedTintVal), hot: false };
+      }
+      if (!hasTintBinding) {
+        const fallbackVal = stops.reduce((m, s) => Math.max(m, s.value), Number.NEGATIVE_INFINITY);
+        return { image: applyCustomTintStopsTs(raw, stops, fallbackVal), hot: false };
+      }
+    }
+    return { image: raw, hot: false };
+  }
+
+  let tRatio = 0;
+  if (overrideTint) {
+    tRatio = 1;
+  } else if (resolvedTintVal !== null) {
+    tRatio = normalizedRange(resolvedTintVal, layer.tint_range);
+  } else if (!hasTintBinding) {
+    tRatio = 0.8;
+  }
+  const hot = (effPal === "thermal" || effPal === "alert_red") && tRatio >= 0.72;
+  return { image: applyPaletteTintTs(raw, effPal, tRatio), hot };
+}
+
 export class ScenePreviewEngine {
   private layerElapsedMs = new Map<string, number>();
 
@@ -209,27 +305,42 @@ export class ScenePreviewEngine {
     }
 
     const sortedLayers: SceneLayerDef[] = [...def.layers].sort((a, b) => a.z_index - b.z_index);
+    const targetedTints = new Map<string, SceneLayerDef[]>();
+    for (const layer of sortedLayers) {
+      if ((layer.kind ?? "sprite") !== "tint") continue;
+      const tid = cleanTargetLayerId(layer.target_layer_id);
+      if (!tid) continue;
+      const gate = evalLayerVisibilityTs(layer, snap, forcedShow, forcedHide);
+      if (!gate.visible) continue;
+      const list = targetedTints.get(tid) ?? [];
+      list.push(layer);
+      targetedTints.set(tid, list);
+    }
+
     const canvas = createRgba(def.width, def.height);
     let isHot = false;
 
     for (const layer of sortedLayers) {
-      if (!layer.enabled || forcedHide.has(layer.id)) continue;
-      const isForced = forcedShow.has(layer.id);
-      if (layer.only_when_composite && !isForced) continue;
+      const gate = evalLayerVisibilityTs(layer, snap, forcedShow, forcedHide);
+      if (!gate.visible) continue;
 
-      let reading = layer.metric ? snap[layer.metric] : undefined;
-      let usedFallback = false;
-      if ((!reading || !reading.available) && layer.fallback) {
-        reading = snap[layer.fallback];
-        usedFallback = true;
+      if ((layer.kind ?? "sprite") === "tint") {
+        if (cleanTargetLayerId(layer.target_layer_id) === null) {
+          const { image, hot } = applyTintFromLayerTs(
+            canvas,
+            layer,
+            snap,
+            gate.hasVal,
+            gate.val,
+            overrideTint
+          );
+          canvas.data.set(image.data);
+          if (hot) isHot = true;
+        }
+        continue;
       }
-      const hasVal = Boolean(reading && reading.available);
-      const val = reading && reading.available ? reading.value : 0;
 
-      if (!isForced) {
-        if (layer.visible_gte !== null && (!hasVal || val < layer.visible_gte)) continue;
-        if (layer.visible_lte !== null && (!hasVal || val > layer.visible_lte)) continue;
-      }
+      const { isForced, hasVal, val, usedFallback, reading } = gate;
 
       const frames = layerFrames.get(layer.id);
       if (!frames || frames.length === 0) continue;
@@ -293,6 +404,20 @@ export class ScenePreviewEngine {
           }
         }
         frameIdx = start + offset;
+      } else if (
+        layer.playback === "speed" &&
+        Array.isArray(layer.fps_range) &&
+        layer.fps_range.length === 2
+      ) {
+        const lo = Math.max(0.5, Math.min(10, Number(layer.fps_range[0]) || 0.5));
+        const hi = Math.max(lo, Math.min(10, Number(layer.fps_range[1]) || lo));
+        const targetFps = Math.max(0.5, Math.min(10, lo + (hi - lo) * ratio));
+        const frameMs = 1000 / targetFps;
+        const totalMs = Math.max(1, frameMs * frames.length);
+        const prev = this.layerElapsedMs.get(layer.id) ?? 0;
+        const nextElapsed = (prev + dtMs) % totalMs;
+        this.layerElapsedMs.set(layer.id, nextElapsed);
+        frameIdx = Math.min(frames.length - 1, Math.floor(nextElapsed / frameMs));
       } else {
         const mult =
           layer.playback === "speed"
@@ -317,44 +442,21 @@ export class ScenePreviewEngine {
       }
 
       const raw = frames[frameIdx % frames.length].rgba;
-      const effPal = overrideTint ?? layer.tint_palette;
-      let sprite = raw;
-      if (effPal !== "none") {
-        const hasTintBinding = Boolean(layer.tint_metric || layer.metric);
-        let resolvedTintVal: number | null = null;
-        if (!overrideTint) {
-          if (layer.tint_metric) {
-            const tr = snap[layer.tint_metric];
-            if (tr && tr.available) resolvedTintVal = tr.value;
-          } else if (layer.metric && hasVal) {
-            resolvedTintVal = val;
-          }
-        }
-
-        if (effPal === "custom" && !overrideTint) {
-          const stops = layer.tint_stops ?? [];
-          if (stops.length > 0) {
-            if (resolvedTintVal !== null) {
-              sprite = applyCustomTintStopsTs(raw, stops, resolvedTintVal);
-            } else if (!hasTintBinding) {
-              const fallbackVal = stops.reduce((m, s) => Math.max(m, s.value), Number.NEGATIVE_INFINITY);
-              sprite = applyCustomTintStopsTs(raw, stops, fallbackVal);
-            }
-          }
-        } else {
-          let tRatio = 0;
-          if (overrideTint) {
-            tRatio = 1;
-          } else if (resolvedTintVal !== null) {
-            tRatio = normalizedRange(resolvedTintVal, layer.tint_range);
-          } else if (!hasTintBinding) {
-            tRatio = 0.8;
-          }
-          if ((effPal === "thermal" || effPal === "alert_red") && tRatio >= 0.72) {
-            isHot = true;
-          }
-          sprite = applyPaletteTintTs(raw, effPal, tRatio);
-        }
+      const activeTargetedTints = targetedTints.get(layer.id) ?? [];
+      const firstPass = applyTintFromLayerTs(
+        raw,
+        layer,
+        snap,
+        hasVal,
+        val,
+        activeTargetedTints.length > 0 ? null : overrideTint
+      );
+      let sprite = firstPass.image;
+      if (firstPass.hot) isHot = true;
+      for (const tintLayer of activeTargetedTints) {
+        const nextPass = applyTintFromLayerTs(sprite, tintLayer, snap, hasVal, val, overrideTint);
+        sprite = nextPass.image;
+        if (nextPass.hot) isHot = true;
       }
 
       let effOpacity = layer.opacity;

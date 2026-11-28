@@ -48,9 +48,9 @@ function blendPixelOver(dst: RgbaBuffer, x: number, y: number, src: RgbaTuple): 
 
 /**
  * 1. Full-width Crystal Tank Waterline (64x64, 11 levels x 4 wave frames = 44 frames).
- *    Combines smooth height steps (0%..96%) with continuous 4-frame dual-wave & rising bubbles.
+ *    Combines smooth height steps (0%..100%) with continuous 4-frame dual-wave & rising bubbles.
  */
-export const WATER_LEVEL_PCTS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 96] as const;
+export const WATER_LEVEL_PCTS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100] as const;
 
 export function makeTankWaterFrames(): {
   frames: { rgba: RgbaBuffer; ms: number }[];
@@ -76,8 +76,9 @@ export function makeTankWaterFrames(): {
 
   WATER_LEVEL_PCTS.forEach((pct) => {
     const startIdx = frames.length;
-    // Map 0% -> y=60 (bottom gentle ripple), 96% -> y=5 (nearly brimming)
-    const baseSurfaceY = innerY1 - Math.round((pct / 100) * (innerH - 5)) - 1;
+    // Map 0% -> y=60 (bottom gentle ripple), 100% -> cap visual height at 96% for top-wave headroom
+    const visualPct = Math.min(pct, 96);
+    const baseSurfaceY = innerY1 - Math.round((visualPct / 100) * (innerH - 5)) - 1;
 
     for (let f = 0; f < 4; f++) {
       const img = createRgba(64, 64);
@@ -154,7 +155,7 @@ export function makeTankWaterFrames(): {
     }
 
     stages.push({
-      name: pct === 0 ? "空槽微澜 (0%)" : `水位 ${pct}%`,
+      name: `水位 ${pct}%`,
       min_value: pct,
       frame_start: startIdx,
       frame_count: 4,
@@ -499,17 +500,23 @@ function makeLayer(
   return {
     id: partial.id,
     name: partial.name,
+    kind: partial.kind ?? "sprite",
+    target_layer_id: partial.target_layer_id ?? null,
     enabled: partial.enabled ?? true,
     x: partial.x ?? 0,
     y: partial.y ?? 0,
     scale: partial.scale ?? 1,
     z_index: partial.z_index ?? 0,
     opacity: partial.opacity ?? 1,
-    frames: frames.map((f, idx) => ({ file: `frame_${String(idx + 1).padStart(2, "0")}.png`, ms: f.ms })),
+    frames:
+      (partial.kind ?? "sprite") === "tint"
+        ? []
+        : frames.map((f, idx) => ({ file: `frame_${String(idx + 1).padStart(2, "0")}.png`, ms: f.ms })),
     metric: partial.metric ?? null,
     fallback: partial.fallback ?? null,
     playback: partial.playback ?? "loop",
     speed_range: partial.speed_range ?? [0.6, 3.0],
+    fps_range: partial.fps_range ?? null,
     level_range: partial.level_range ?? [0, 100],
     visible_gte: partial.visible_gte ?? null,
     visible_lte: partial.visible_lte ?? null,
@@ -566,7 +573,7 @@ export function buildStarAquaSceneTemplate(): SceneTemplate {
         makeLayer(
           {
             id: "hero_star",
-            name: "旋转星核小灵 (CPU+温度)",
+            name: "旋转星核小灵",
             x: 9,
             y: 9,
             scale: 1,
@@ -576,8 +583,23 @@ export function buildStarAquaSceneTemplate(): SceneTemplate {
             fallback: "mem.usage",
             playback: "speed",
             speed_range: [0.45, 3.8],
-            tint_metric: "temp.cpu",
+            fps_range: [2.8, 10.0]
+          },
+          hero
+        ),
+        makeLayer(
+          {
+            id: "hero_tint",
+            name: "星核本体染色",
+            kind: "tint",
+            target_layer_id: "hero_star",
+            z_index: 1,
+            opacity: 1,
+            metric: "temp.cpu",
+            playback: "loop",
+            tint_metric: null,
             tint_palette: "custom",
+            tint_range: [45, 85],
             tint_stops: [
               { value: 40, color: "#36e0d6", strength: 0 },
               { value: 56, color: "#ffe448", strength: 0.56 },
@@ -585,12 +607,12 @@ export function buildStarAquaSceneTemplate(): SceneTemplate {
               { value: 85, color: "#ff2a38", strength: 0.88 }
             ]
           },
-          hero
+          []
         ),
         makeLayer(
           {
             id: "prop_pinwheel",
-            name: "四叶散热风车 (风扇)",
+            name: "四叶散热风车",
             x: 40,
             y: 39,
             scale: 1,
@@ -600,7 +622,8 @@ export function buildStarAquaSceneTemplate(): SceneTemplate {
             fallback: "temp.cpu",
             playback: "speed",
             level_range: [0, 4000],
-            speed_range: [0.45, 4.2]
+            speed_range: [0.45, 4.2],
+            fps_range: [2.8, 10.0]
           },
           pinwheel
         ),

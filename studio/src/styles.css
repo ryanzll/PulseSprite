@@ -720,12 +720,41 @@ input[type="range"] {
 
 .manual-override {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
   gap: 6px;
   padding: 6px;
   background: #0d131f;
   border-radius: 5px;
   border: 1px solid var(--border);
+}
+
+.color-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 29px;
+  padding: 0 7px;
+  background: #0b111c;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.color-picker-row input[type="color"] {
+  width: 24px;
+  height: 20px;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.color-picker-row code {
+  font-size: 11px;
+  color: var(--text);
+}
+
+.color-picker-row input[type="range"] {
+  flex: 1 1 auto;
 }
 
 .readout-lines {
@@ -1167,6 +1196,15 @@ input[type="range"] {
 .sc-layer-thumb.empty {
   border-style: dashed;
   opacity: 0.65;
+}
+
+.sc-tint-swatch {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  flex: 0 0 auto;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
 
 .sc-layer-title {

@@ -6,7 +6,6 @@ import {
   type DecodedFrame
 } from "./core/animDecoder.ts";
 import {
-  BUILTIN_PROP_CATALOG,
   cloneRgba,
   createRgba,
   getLv0StarterTemplates,
@@ -15,6 +14,7 @@ import {
 } from "./core/builtinProps.ts";
 import {
   compositeTrayCombo,
+  normalizeHexColor,
   type CompositedPreviewFrame,
   type PreviewDisplaySize
 } from "./core/previewCompositor.ts";
@@ -35,10 +35,12 @@ import {
 import {
   STANDARD_METRICS,
   TRAY_STATES,
+  defaultFillRangeForMetric,
   getPresetById,
   getPresetProfiles,
   type BakedTrayStates,
   type BindingProfile,
+  type FillStyle,
   type MoodTintLevel,
   type RgbaBuffer,
   type TrayMode,
@@ -60,7 +62,6 @@ import {
   lv0TemplateName,
   metricLabel,
   presetName,
-  propLabel,
   setLang,
   t,
   type StudioLang
@@ -102,7 +103,9 @@ let isPlaying = true;
 let previewLockMode: "auto" | "manual" = "auto";
 let manualState: TrayStateName = "calm";
 let manualMood: MoodTintLevel = "normal";
-let manualProp = "builtin:mem_bar";
+let manualFillStyle: FillStyle = "backdrop";
+let manualFillLevel = 4;
+let manualFillColor = "#36d7cf";
 
 let packMeta: PackMeta = {
   id: "custom_spirit_v2",
@@ -211,17 +214,6 @@ function fillMetricSelect(selectEl: HTMLSelectElement, allowNone: boolean, selec
     selectEl.appendChild(opt);
   }
   selectEl.value = selectedVal;
-}
-
-function fillPropSelect(selectEl: HTMLSelectElement, selectedVal: string): void {
-  selectEl.innerHTML = "";
-  for (const p of BUILTIN_PROP_CATALOG) {
-    const opt = document.createElement("option");
-    opt.value = p.id;
-    opt.textContent = `${propLabel(p.id, p.label)} [${p.id}]`;
-    selectEl.appendChild(opt);
-  }
-  selectEl.value = selectedVal || "builtin:none";
 }
 
 function buildDemoMascotImage(): RgbaBuffer {
@@ -775,7 +767,9 @@ function renderLv3Frames(): void {
 function getActiveVisualTuple(): {
   state: TrayStateName;
   mood: MoodTintLevel;
-  prop: string;
+  fillStyle: FillStyle;
+  fillLevel: number;
+  fillColor: string;
   speedMultiplier: number;
   desc: string;
   targetFps: number;
@@ -784,16 +778,24 @@ function getActiveVisualTuple(): {
     return {
       state: manualState,
       mood: manualMood,
-      prop: manualProp,
+      fillStyle: manualFillStyle,
+      fillLevel: manualFillLevel,
+      fillColor: manualFillColor,
       speedMultiplier: 1.0,
-      desc: t("tray.manualDesc", { state: manualState, prop: manualProp }),
+      desc: t("tray.manualDesc", {
+        state: manualState,
+        fillStyle: manualFillStyle,
+        fillLevel: manualFillLevel
+      }),
       targetFps: 2.0
     };
   }
   return {
     state: lastResolved.state,
     mood: lastResolved.moodTint,
-    prop: lastResolved.prop,
+    fillStyle: lastResolved.fillStyle,
+    fillLevel: lastResolved.fillLevel,
+    fillColor: lastResolved.fillColor,
     speedMultiplier: lastResolved.speedMultiplier,
     desc: localizeResolverDesc(lastResolved.statusDesc),
     targetFps: lastResolved.targetFps
@@ -818,7 +820,11 @@ function drawCurrentPreviewFrame(): void {
     vis.speedMultiplier
   );
   el("zoom-px-label").textContent = String(displaySize);
-  el("out-combo").textContent = `${vis.state} / ${vis.mood} / ${vis.prop}`;
+  const fillInfo =
+    vis.fillStyle === "none"
+      ? "none"
+      : `${vis.fillStyle} ${vis.fillLevel}/8 ${vis.fillColor}`;
+  el("out-combo").textContent = `${vis.state} / ${vis.mood} / ${fillInfo}`;
   el("out-timing").textContent = t("tray.timingLine", {
     fps: vis.targetFps.toFixed(1),
     speed: vis.speedMultiplier.toFixed(2),
@@ -850,7 +856,7 @@ function scheduleNextAnimTick(): void {
 
 function syncPreviewCombo(preserveIndexOnSameCombo: boolean): void {
   const vis = getActiveVisualTuple();
-  const nextKey = `${packRevision}|${vis.state}|${vis.mood}|${vis.prop}|${displaySize}`;
+  const nextKey = `${packRevision}|${vis.state}|${vis.mood}|${vis.fillStyle}|${vis.fillLevel}|${vis.fillColor}|${displaySize}`;
   if (nextKey !== currentComboKey || !preserveIndexOnSameCombo) {
     currentComboKey = nextKey;
     const baseFrames = bakedStates[vis.state] ?? bakedStates.calm;
@@ -858,7 +864,9 @@ function syncPreviewCombo(preserveIndexOnSameCombo: boolean): void {
       vis.state,
       baseFrames,
       vis.mood,
-      vis.prop,
+      vis.fillStyle,
+      vis.fillLevel,
+      vis.fillColor,
       displaySize
     );
     previewFrameIdx = 0;
@@ -870,22 +878,9 @@ function syncPreviewCombo(preserveIndexOnSameCombo: boolean): void {
   }
 }
 
-function renderHysteresisBadges(): void {
-  const container = el("out-hysteresis-badges");
-  container.innerHTML = "";
-  const channels = resolver.getChannels();
-  for (const [id, ch] of Object.entries(channels)) {
-    const span = document.createElement("span");
-    span.className = "badge" + (ch.active ? " active" : "");
-    span.textContent = `${id}${ch.active ? " ON" : ""} [${ch.enterCount}/${ch.exitCount}]`;
-    container.appendChild(span);
-  }
-}
-
 function stepSimulationTick(advanceMs = 1000): void {
   simClockMs += advanceMs;
   lastResolved = resolver.process(buildSimSnapshot(), simClockMs);
-  renderHysteresisBadges();
   syncPreviewCombo(true);
 }
 
@@ -919,7 +914,6 @@ function renderSimMetricsGrid(): void {
       entry.value = parseFloat(slider.value);
       valEl.textContent = entry.available ? `${entry.value} ${meta.unit}` : "N/A";
       lastResolved = resolver.process(buildSimSnapshot(), simClockMs);
-      renderHysteresisBadges();
       syncPreviewCombo(true);
     };
 
@@ -933,7 +927,6 @@ function renderSimMetricsGrid(): void {
       card.classList.toggle("na", !entry.available);
       valEl.textContent = entry.available ? `${entry.value} ${meta.unit}` : "N/A";
       lastResolved = resolver.process(buildSimSnapshot(), simClockMs);
-      renderHysteresisBadges();
       syncPreviewCombo(true);
     };
     const chkSpan = document.createElement("span");
@@ -989,13 +982,7 @@ function applySimScenario(scenario: string): void {
   }
 
   renderSimMetricsGrid();
-  // Fire 2 consecutive samples when testing alert scenarios so 2-enter hysteresis activates immediately
-  if (scenario === "hot_alert" || scenario === "fan_alert" || scenario === "mem_alert") {
-    stepSimulationTick(1000);
-    stepSimulationTick(1000);
-  } else {
-    stepSimulationTick(1000);
-  }
+  stepSimulationTick(1000);
   showToast(t("toast.simScenario", { scenario }));
 }
 
@@ -1008,9 +995,15 @@ function onBindingProfileEdited(): void {
   cachedBuildResult = null;
   lastResolved = resolver.process(buildSimSnapshot(), simClockMs);
   renderPresetsList();
-  renderHysteresisBadges();
   syncPreviewCombo(true);
   refreshExportSummary();
+}
+
+function presetSummaryLine(id: string, fallbackMode: string): string {
+  if (id === "daily_balanced") return t("tray.presetSubDaily");
+  if (id === "gaming_ai") return t("tray.presetSubGaming");
+  if (id === "quiet_office") return t("tray.presetSubQuiet");
+  return fallbackMode;
 }
 
 function renderPresetsList(): void {
@@ -1028,7 +1021,7 @@ function renderPresetsList(): void {
     tEl.textContent = displayName;
     const s = document.createElement("div");
     s.className = "preset-btn-sub";
-    s.textContent = preset.tray_mode;
+    s.textContent = presetSummaryLine(preset.id, preset.tray_mode);
     btn.append(tEl, s);
 
     btn.onclick = () => {
@@ -1037,7 +1030,6 @@ function renderPresetsList(): void {
       cachedBuildResult = null;
       syncBindingsControlsFromProfile();
       lastResolved = resolver.process(buildSimSnapshot(), simClockMs);
-      renderHysteresisBadges();
       syncPreviewCombo(true);
       refreshExportSummary();
       showToast(t("toast.presetSwitched", { name: displayName }));
@@ -1046,194 +1038,28 @@ function renderPresetsList(): void {
   }
 }
 
-function renderAlertsList(): void {
-  const list = el("alerts-list");
-  list.innerHTML = "";
-  bindingProfile.alerts.forEach((rule, idx) => {
-    const card = document.createElement("div");
-    card.className = "rule-card";
-
-    const top = document.createElement("div");
-    top.className = "rule-row-top";
-
-    const chk = document.createElement("input");
-    chk.type = "checkbox";
-    chk.checked = rule.enabled;
-    chk.onchange = () => {
-      rule.enabled = chk.checked;
-      onBindingProfileEdited();
-    };
-
-    const idInp = document.createElement("input");
-    idInp.type = "text";
-    idInp.value = rule.id;
-    idInp.oninput = () => {
-      rule.id = idInp.value;
-      cachedBuildResult = null;
-      refreshExportSummary();
-    };
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn btn-xs btn-danger";
-    delBtn.textContent = t("sc.delShort");
-    delBtn.onclick = () => {
-      bindingProfile.alerts.splice(idx, 1);
-      renderAlertsList();
-      onBindingProfileEdited();
-    };
-    top.append(chk, idInp, delBtn);
-
-    const grid1 = document.createElement("div");
-    grid1.className = "form-grid-4";
-
-    const metricSel = document.createElement("select");
-    fillMetricSelect(metricSel, false, rule.metric);
-    metricSel.onchange = () => {
-      rule.metric = metricSel.value;
-      onBindingProfileEdited();
-    };
-
-    const gteInp = document.createElement("input");
-    gteInp.type = "number";
-    gteInp.value = String(rule.gte);
-    gteInp.title = t("tray.alertGteTitle");
-    gteInp.oninput = () => {
-      rule.gte = parseFloat(gteInp.value) || 0;
-      onBindingProfileEdited();
-    };
-
-    const enterInp = document.createElement("input");
-    enterInp.type = "number";
-    enterInp.min = "1";
-    enterInp.value = String(rule.enter);
-    enterInp.title = t("tray.alertEnterTitle");
-    enterInp.oninput = () => {
-      rule.enter = Math.max(1, parseInt(enterInp.value, 10) || 2);
-      onBindingProfileEdited();
-    };
-
-    const exitInp = document.createElement("input");
-    exitInp.type = "number";
-    exitInp.min = "1";
-    exitInp.value = String(rule.exit);
-    exitInp.title = t("tray.alertExitTitle");
-    exitInp.oninput = () => {
-      rule.exit = Math.max(1, parseInt(exitInp.value, 10) || 5);
-      onBindingProfileEdited();
-    };
-    grid1.append(metricSel, gteInp, enterInp, exitInp);
-
-    const grid2 = document.createElement("div");
-    grid2.className = "form-grid-3";
-
-    const animSel = document.createElement("select");
-    for (const st of TRAY_STATES) {
-      const opt = document.createElement("option");
-      opt.value = st;
-      opt.textContent = st;
-      animSel.appendChild(opt);
-    }
-    animSel.value = rule.anim;
-    animSel.onchange = () => {
-      rule.anim = animSel.value as TrayStateName;
-      onBindingProfileEdited();
-    };
-
-    const propSel = document.createElement("select");
-    fillPropSelect(propSel, rule.prop);
-    propSel.onchange = () => {
-      rule.prop = propSel.value;
-      onBindingProfileEdited();
-    };
-
-    const prioInp = document.createElement("input");
-    prioInp.type = "number";
-    prioInp.min = "1";
-    prioInp.value = String(rule.priority);
-    prioInp.title = t("tray.alertPrioTitle");
-    prioInp.oninput = () => {
-      rule.priority = Math.max(1, parseInt(prioInp.value, 10) || 1);
-      onBindingProfileEdited();
-    };
-    grid2.append(animSel, propSel, prioInp);
-
-    card.append(top, grid1, grid2);
-    list.appendChild(card);
-  });
+function syncStudioPinnedFields(): void {
+  const isPinned = el<HTMLSelectElement>("bind-tray-mode").value === "PINNED";
+  el("wrap-pinned-state").classList.toggle("hidden", !isPinned);
+  el("wrap-pinned-fill").classList.toggle("hidden", !isPinned);
 }
 
-function renderRotationSlotsList(): void {
-  const list = el("rot-slots-list");
-  list.innerHTML = "";
-  bindingProfile.tray_rotation_slots.forEach((slot, idx) => {
-    const card = document.createElement("div");
-    card.className = "rule-card";
-
-    const top = document.createElement("div");
-    top.className = "rule-row-top";
-    const lblInp = document.createElement("input");
-    lblInp.type = "text";
-    lblInp.value = slot.label;
-    lblInp.oninput = () => {
-      slot.label = lblInp.value;
-      onBindingProfileEdited();
-    };
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn btn-xs btn-danger";
-    delBtn.textContent = t("sc.delShort");
-    delBtn.disabled = bindingProfile.tray_rotation_slots.length <= 1;
-    delBtn.onclick = () => {
-      if (bindingProfile.tray_rotation_slots.length <= 1) return;
-      bindingProfile.tray_rotation_slots.splice(idx, 1);
-      renderRotationSlotsList();
-      onBindingProfileEdited();
-    };
-    top.append(lblInp, delBtn);
-
-    const grid = document.createElement("div");
-    grid.className = "form-grid-3";
-
-    const bmSel = document.createElement("select");
-    fillMetricSelect(bmSel, false, slot.body_anim.metric);
-    bmSel.title = t("tray.rotBodyTitle");
-    bmSel.onchange = () => {
-      slot.body_anim.metric = bmSel.value;
-      onBindingProfileEdited();
-    };
-
-    const pmSel = document.createElement("select");
-    fillMetricSelect(pmSel, false, slot.held_prop.metric);
-    pmSel.title = t("tray.rotPropMetricTitle");
-    pmSel.onchange = () => {
-      slot.held_prop.metric = pmSel.value;
-      onBindingProfileEdited();
-    };
-
-    const propSel = document.createElement("select");
-    fillPropSelect(propSel, slot.held_prop.prop);
-    propSel.title = t("tray.rotPropTitle");
-    propSel.onchange = () => {
-      slot.held_prop.prop = propSel.value;
-      onBindingProfileEdited();
-    };
-
-    grid.append(bmSel, pmSel, propSel);
-    card.append(top, grid);
-    list.appendChild(card);
-  });
+function syncStudioPinnedFillLabel(level: number): void {
+  const lvl = Math.max(0, Math.min(8, Math.round(level)));
+  const pct = Math.round((lvl / 8) * 100);
+  el("bind-pinned-fill-val").textContent = `${lvl}/8 · ${pct}%`;
 }
 
 function syncBindingsControlsFromProfile(): void {
   renderPresetsList();
 
-  el<HTMLSelectElement>("bind-tray-mode").value = bindingProfile.tray_mode;
-  el<HTMLSelectElement>("bind-rot-interval").value = String(
-    Math.round(bindingProfile.rotation_interval_sec || 5)
-  );
+  const normMode: TrayMode = bindingProfile.tray_mode === "PINNED" ? "PINNED" : "AUTO_PARALLEL";
+  el<HTMLSelectElement>("bind-tray-mode").value = normMode;
   el<HTMLSelectElement>("bind-pinned-state").value = bindingProfile.pinned_state;
-  fillPropSelect(el<HTMLSelectElement>("bind-pinned-prop"), bindingProfile.pinned_prop);
+  const pinLvl = Math.max(0, Math.min(8, Math.round(bindingProfile.pinned_fill_level ?? 4)));
+  el<HTMLInputElement>("bind-pinned-fill-level").value = String(pinLvl);
+  syncStudioPinnedFillLabel(pinLvl);
+  syncStudioPinnedFields();
 
   const b = bindingProfile.tray_bindings.body_anim;
   fillMetricSelect(el<HTMLSelectElement>("body-metric"), false, b.metric);
@@ -1250,15 +1076,24 @@ function syncBindingsControlsFromProfile(): void {
   el<HTMLInputElement>("mood-lvl0").value = String(m.levels[0]);
   el<HTMLInputElement>("mood-lvl1").value = String(m.levels[1]);
 
-  const hp = bindingProfile.tray_bindings.held_prop;
-  el<HTMLInputElement>("prop-enabled").checked = hp.enabled;
-  fillMetricSelect(el<HTMLSelectElement>("prop-metric"), false, hp.metric);
-  fillMetricSelect(el<HTMLSelectElement>("prop-fallback"), true, hp.fallback ?? "");
-  fillPropSelect(el<HTMLSelectElement>("prop-id"), hp.prop);
-  el<HTMLSelectElement>("prop-driver").value = hp.driver;
-
-  renderAlertsList();
-  renderRotationSlotsList();
+  if (!bindingProfile.tray_bindings.fill_gauge) {
+    bindingProfile.tray_bindings.fill_gauge = {
+      style: "backdrop",
+      metric: "mem.usage",
+      fallback: null,
+      color: "#36d7cf",
+      range: [0, 100]
+    };
+  }
+  const fg = bindingProfile.tray_bindings.fill_gauge;
+  el<HTMLSelectElement>("fill-style").value = fg.style;
+  const hex = normalizeHexColor(fg.color);
+  el<HTMLInputElement>("fill-color").value = hex;
+  el("fill-color-hex").textContent = hex;
+  fillMetricSelect(el<HTMLSelectElement>("fill-metric"), false, fg.metric);
+  fillMetricSelect(el<HTMLSelectElement>("fill-fallback"), true, fg.fallback ?? "");
+  el<HTMLInputElement>("fill-range0").value = String(fg.range[0]);
+  el<HTMLInputElement>("fill-range1").value = String(fg.range[1]);
 }
 
 function getOrBuildPackResult(): BuiltPackV2Result {
@@ -1322,9 +1157,7 @@ function applyLanguage(lang: StudioLang): void {
   renderLv3Frames();
   renderSimMetricsGrid();
   syncBindingsControlsFromProfile();
-  fillPropSelect(el<HTMLSelectElement>("preview-manual-prop"), manualProp);
   drawCurrentPreviewFrame();
-  renderHysteresisBadges();
   refreshExportSummary();
 
   if (lv1SourceImage) {
@@ -1533,7 +1366,6 @@ function bindEvents(): void {
     drawCurrentPreviewFrame();
   };
 
-  fillPropSelect(el<HTMLSelectElement>("preview-manual-prop"), manualProp);
   el<HTMLSelectElement>("preview-lock-mode").onchange = (e) => {
     previewLockMode = (e.target as HTMLSelectElement).value as "auto" | "manual";
     el("preview-manual-wrap").classList.toggle("hidden", previewLockMode !== "manual");
@@ -1547,8 +1379,18 @@ function bindEvents(): void {
     manualMood = (e.target as HTMLSelectElement).value as MoodTintLevel;
     syncPreviewCombo(false);
   };
-  el<HTMLSelectElement>("preview-manual-prop").onchange = (e) => {
-    manualProp = (e.target as HTMLSelectElement).value;
+  el<HTMLSelectElement>("preview-manual-fill-style").onchange = (e) => {
+    manualFillStyle = (e.target as HTMLSelectElement).value as FillStyle;
+    syncPreviewCombo(false);
+  };
+  el<HTMLInputElement>("preview-manual-fill-level").oninput = (e) => {
+    manualFillLevel = Math.max(0, Math.min(8, parseInt((e.target as HTMLInputElement).value, 10) || 0));
+    el("preview-manual-fill-level-val").textContent = `${manualFillLevel}/8`;
+    syncPreviewCombo(false);
+  };
+  el<HTMLInputElement>("preview-manual-fill-color").oninput = (e) => {
+    manualFillColor = normalizeHexColor((e.target as HTMLInputElement).value);
+    el("preview-manual-fill-color-hex").textContent = manualFillColor;
     syncPreviewCombo(false);
   };
 
@@ -1587,21 +1429,20 @@ function bindEvents(): void {
     refreshExportSummary();
   };
 
-  // Right column Free Wiring bindings
+  // Right column 3-Channel Free Wiring bindings
   el<HTMLSelectElement>("bind-tray-mode").onchange = (e) => {
     bindingProfile.tray_mode = (e.target as HTMLSelectElement).value as TrayMode;
-    onBindingProfileEdited();
-  };
-  el<HTMLSelectElement>("bind-rot-interval").onchange = (e) => {
-    bindingProfile.rotation_interval_sec = parseFloat((e.target as HTMLSelectElement).value) || 5;
+    syncStudioPinnedFields();
     onBindingProfileEdited();
   };
   el<HTMLSelectElement>("bind-pinned-state").onchange = (e) => {
     bindingProfile.pinned_state = (e.target as HTMLSelectElement).value as TrayStateName;
     onBindingProfileEdited();
   };
-  el<HTMLSelectElement>("bind-pinned-prop").onchange = (e) => {
-    bindingProfile.pinned_prop = (e.target as HTMLSelectElement).value;
+  el<HTMLInputElement>("bind-pinned-fill-level").oninput = (e) => {
+    const lvl = Math.max(0, Math.min(8, parseInt((e.target as HTMLInputElement).value, 10) || 0));
+    bindingProfile.pinned_fill_level = lvl;
+    syncStudioPinnedFillLabel(lvl);
     onBindingProfileEdited();
   };
 
@@ -1655,70 +1496,42 @@ function bindEvents(): void {
     onBindingProfileEdited();
   });
 
-  wireInput("prop-enabled", (_v, c) => {
-    bindingProfile.tray_bindings.held_prop.enabled = c;
+  wireInput("fill-style", (v) => {
+    bindingProfile.tray_bindings.fill_gauge.style = v as FillStyle;
     onBindingProfileEdited();
   });
-  wireInput("prop-metric", (v) => {
-    bindingProfile.tray_bindings.held_prop.metric = v;
-    onBindingProfileEdited();
-  });
-  wireInput("prop-fallback", (v) => {
-    bindingProfile.tray_bindings.held_prop.fallback = v || null;
-    onBindingProfileEdited();
-  });
-  wireInput("prop-id", (v) => {
-    bindingProfile.tray_bindings.held_prop.prop = v;
-    onBindingProfileEdited();
-  });
-  wireInput("prop-driver", (v) => {
-    bindingProfile.tray_bindings.held_prop.driver = v as "none" | "level" | "rate";
-    onBindingProfileEdited();
-  });
-
-  el("btn-add-alert").onclick = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    bindingProfile.alerts.push({
-      id: `alert_${bindingProfile.alerts.length + 1}`,
-      enabled: true,
-      metric: "mem.usage",
-      fallback: null,
-      gte: 90,
-      enter: 2,
-      exit: 5,
-      anim: "intense",
-      prop: "builtin:alert",
-      priority: bindingProfile.alerts.length + 1
-    });
-    renderAlertsList();
+  el<HTMLInputElement>("fill-color").oninput = (e) => {
+    const hex = normalizeHexColor((e.target as HTMLInputElement).value);
+    bindingProfile.tray_bindings.fill_gauge.color = hex;
+    el("fill-color-hex").textContent = hex;
     onBindingProfileEdited();
   };
-
-  el("btn-add-rot-slot").onclick = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    bindingProfile.tray_rotation_slots.push({
-      label: t("tray.slotDefaultName", { n: bindingProfile.tray_rotation_slots.length + 1 }),
-      body_anim: {
-        metric: "cpu.usage",
-        fallback: null,
-        driver: "rate",
-        levels: [30, 70],
-        fps_range: [0.5, 4.0]
-      },
-      held_prop: {
-        enabled: true,
-        metric: "mem.usage",
-        fallback: null,
-        prop: "builtin:mem_bar",
-        driver: "level",
-        levels: [50, 80, 92]
-      }
-    });
-    renderRotationSlotsList();
+  wireInput("fill-metric", (v) => {
+    const fg = bindingProfile.tray_bindings.fill_gauge;
+    const prevKey = `${fg.range[0]},${fg.range[1]}`;
+    fg.metric = v;
+    if (prevKey === "0,100" || prevKey === "40,90" || prevKey === "800,3500") {
+      const def = defaultFillRangeForMetric(v);
+      fg.range = def;
+      el<HTMLInputElement>("fill-range0").value = String(def[0]);
+      el<HTMLInputElement>("fill-range1").value = String(def[1]);
+    }
     onBindingProfileEdited();
-  };
+  });
+  wireInput("fill-fallback", (v) => {
+    bindingProfile.tray_bindings.fill_gauge.fallback = v || null;
+    onBindingProfileEdited();
+  });
+  wireInput("fill-range0", (v) => {
+    const parsed = parseFloat(v);
+    bindingProfile.tray_bindings.fill_gauge.range[0] = Number.isFinite(parsed) ? parsed : 0;
+    onBindingProfileEdited();
+  });
+  wireInput("fill-range1", (v) => {
+    const parsed = parseFloat(v);
+    bindingProfile.tray_bindings.fill_gauge.range[1] = Number.isFinite(parsed) ? parsed : 100;
+    onBindingProfileEdited();
+  });
 }
 
 function init(): void {
@@ -1727,7 +1540,6 @@ function init(): void {
   renderLv3Frames();
   renderSimMetricsGrid();
   syncBindingsControlsFromProfile();
-  renderHysteresisBadges();
 
   sceneEditor = new SceneEditorController({
     simMetrics,

@@ -1,10 +1,16 @@
 import {
+  applyMoodTint,
   createRgba,
   getLv0StarterTemplates,
   scaleNearest,
   setPixel
 } from "./builtinProps.ts";
-import { bakePixelSafeTrayStates } from "./singleImageRevival.ts";
+import {
+  bakePixelSafeTrayStates,
+  cropToUnionBox,
+  normalizeToTraySize,
+  preprocessSingleImage
+} from "./singleImageRevival.ts";
 import {
   buildStarAquaSceneTemplate,
   makeColorfulPinwheelFrames,
@@ -32,9 +38,13 @@ export interface LayerStageDef {
   fps?: number | null;
 }
 
+export type SceneLayerKind = "sprite" | "tint";
+
 export interface SceneLayerDef {
   id: string;
   name: string;
+  kind?: SceneLayerKind;
+  target_layer_id?: string | null;
   enabled: boolean;
   x: number;
   y: number;
@@ -46,6 +56,7 @@ export interface SceneLayerDef {
   fallback: string | null;
   playback: LayerPlaybackMode;
   speed_range: [number, number];
+  fps_range?: [number, number] | null;
   level_range: [number, number];
   visible_gte: number | null;
   visible_lte: number | null;
@@ -424,21 +435,48 @@ function assetFrames(assetId: string): { rgba: RgbaBuffer; ms: number }[] {
   return found ? found.frames : [];
 }
 
+export function resolveLayerFpsRange(
+  layer: SceneLayerDef,
+  frames?: { ms: number }[]
+): [number, number] {
+  if (Array.isArray(layer.fps_range) && layer.fps_range.length === 2) {
+    const lo = Math.max(0.5, Math.min(10, Number(layer.fps_range[0]) || 0.5));
+    const hi = Math.max(lo, Math.min(10, Number(layer.fps_range[1]) || lo));
+    return [Math.round(lo * 10) / 10, Math.round(hi * 10) / 10];
+  }
+  const fList = frames && frames.length ? frames : layer.frames;
+  const avgMs =
+    fList && fList.length
+      ? fList.reduce((acc, f) => acc + Math.max(80, typeof f === "string" ? 250 : Number(f.ms) || 250), 0) /
+        fList.length
+      : 250;
+  const baseFps = 1000 / Math.max(80, avgMs);
+  const lo = Math.max(0.5, Math.min(10, Math.round(baseFps * (layer.speed_range?.[0] ?? 0.6) * 10) / 10));
+  const hi = Math.max(lo, Math.min(10, Math.round(baseFps * (layer.speed_range?.[1] ?? 3.0) * 10) / 10));
+  return [lo, hi];
+}
+
 function makeLayerDef(partial: Partial<SceneLayerDef> & { id: string; name: string }, frames: { rgba: RgbaBuffer; ms: number }[]): SceneLayerDef {
   return {
     id: partial.id,
     name: partial.name,
+    kind: partial.kind ?? "sprite",
+    target_layer_id: partial.target_layer_id ?? null,
     enabled: partial.enabled ?? true,
     x: partial.x ?? 0,
     y: partial.y ?? 0,
     scale: partial.scale ?? 1,
     z_index: partial.z_index ?? 0,
     opacity: partial.opacity ?? 1,
-    frames: frames.map((f, idx) => ({ file: `frame_${String(idx + 1).padStart(2, "0")}.png`, ms: f.ms })),
+    frames:
+      (partial.kind ?? "sprite") === "tint"
+        ? []
+        : frames.map((f, idx) => ({ file: `frame_${String(idx + 1).padStart(2, "0")}.png`, ms: f.ms })),
     metric: partial.metric ?? null,
     fallback: partial.fallback ?? null,
     playback: partial.playback ?? "loop",
     speed_range: partial.speed_range ?? [0.6, 3.0],
+    fps_range: partial.fps_range ?? null,
     level_range: partial.level_range ?? [0, 100],
     visible_gte: partial.visible_gte ?? null,
     visible_lte: partial.visible_lte ?? null,
@@ -452,6 +490,71 @@ function makeLayerDef(partial: Partial<SceneLayerDef> & { id: string; name: stri
     opacity_metric_range: partial.opacity_metric_range ?? [0, 100],
     opacity_output_range: partial.opacity_output_range ?? [0.2, 1.0]
   };
+}
+
+export function makeTintLayerDef(
+  partial: Partial<SceneLayerDef> & { id: string; name: string }
+): SceneLayerDef {
+  return makeLayerDef(
+    {
+      playback: "loop",
+      tint_palette: "custom",
+      tint_range: [0, 100],
+      ...partial,
+      kind: "tint",
+      target_layer_id: partial.target_layer_id ?? "__all__"
+    },
+    []
+  );
+}
+
+/**
+ * Upgrade legacy sprite layers with embedded `tint_palette !== "none"` into
+ * separate companion `kind: "tint"` layers targeting those sprite layers.
+ */
+export function upgradeLegacyEmbeddedTints(layers: SceneLayerDef[]): SceneLayerDef[] {
+  const existingIds = new Set(layers.map((l) => l.id));
+  const out: SceneLayerDef[] = [];
+  for (const raw of layers) {
+    const kind: SceneLayerKind = raw.kind === "tint" ? "tint" : "sprite";
+    const layer: SceneLayerDef = {
+      ...raw,
+      kind,
+      target_layer_id: raw.target_layer_id ?? null
+    };
+    if (kind === "sprite" && layer.tint_palette !== "none") {
+      const base = `${layer.id}_tint`;
+      let tintId = base;
+      let idx = 2;
+      while (existingIds.has(tintId)) {
+        tintId = `${base}_${idx++}`;
+      }
+      existingIds.add(tintId);
+      const tintName = layer.name.includes("染色") ? layer.name : `${layer.name} · 本体染色`;
+      const tintLayer = makeTintLayerDef({
+        id: tintId,
+        name: tintName,
+        target_layer_id: layer.id,
+        enabled: layer.enabled,
+        z_index: layer.z_index,
+        metric: layer.tint_metric ?? layer.metric ?? null,
+        fallback: layer.fallback ?? null,
+        visible_gte: layer.visible_gte,
+        visible_lte: layer.visible_lte,
+        only_when_composite: layer.only_when_composite,
+        tint_palette: layer.tint_palette,
+        tint_range: [...layer.tint_range] as [number, number],
+        tint_stops: (layer.tint_stops ?? []).map((s) => ({ ...s }))
+      });
+      layer.tint_palette = "none";
+      layer.tint_metric = null;
+      layer.tint_stops = [];
+      out.push(layer, tintLayer);
+    } else {
+      out.push(layer);
+    }
+  }
+  return out;
 }
 
 export function getStarterSceneTemplates(): SceneTemplate[] {
@@ -496,12 +599,19 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             fallback: "mem.usage",
             playback: "speed",
             speed_range: [0.6, 3.4],
-            tint_metric: "temp.cpu",
-            tint_palette: "thermal",
-            tint_range: [45, 85]
+            fps_range: [2.0, 9.0]
           },
           t1Frames.get("hero")!
         ),
+        makeTintLayerDef({
+          id: "hero_tint",
+          name: "小灵主角 · 本体染色",
+          target_layer_id: "hero",
+          z_index: 1,
+          metric: "temp.cpu",
+          tint_palette: "thermal",
+          tint_range: [45, 85]
+        }),
         makeLayerDef(
           {
             id: "sweat",
@@ -607,12 +717,19 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             metric: "cpu.usage",
             playback: "speed",
             speed_range: [0.5, 3.2],
-            tint_metric: "temp.cpu",
-            tint_palette: "thermal",
-            tint_range: [50, 85]
+            fps_range: [1.8, 9.0]
           },
           t2Frames.get("spirit_cpu")!
         ),
+        makeTintLayerDef({
+          id: "spirit_cpu_tint",
+          name: "左·猫耳 · 本体染色",
+          target_layer_id: "spirit_cpu",
+          z_index: 1,
+          metric: "temp.cpu",
+          tint_palette: "thermal",
+          tint_range: [50, 85]
+        }),
         makeLayerDef(
           {
             id: "spirit_mem",
@@ -624,12 +741,19 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             metric: "mem.usage",
             playback: "speed",
             speed_range: [0.5, 2.8],
-            tint_metric: "mem.usage",
-            tint_palette: "eco_green",
-            tint_range: [40, 95]
+            fps_range: [1.8, 8.5]
           },
           t2Frames.get("spirit_mem")!
         ),
+        makeTintLayerDef({
+          id: "spirit_mem_tint",
+          name: "中·水滴 · 本体染色",
+          target_layer_id: "spirit_mem",
+          z_index: 1,
+          metric: "mem.usage",
+          tint_palette: "eco_green",
+          tint_range: [40, 95]
+        }),
         makeLayerDef(
           {
             id: "mem_sweat",
@@ -672,12 +796,19 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             fallback: "net.speed",
             playback: "speed",
             speed_range: [0.6, 3.5],
-            tint_metric: "gpu.usage",
-            tint_palette: "neon_purple",
-            tint_range: [20, 95]
+            fps_range: [2.0, 9.5]
           },
           t2Frames.get("spirit_gpu")!
-        )
+        ),
+        makeTintLayerDef({
+          id: "spirit_gpu_tint",
+          name: "右·能量球 · 本体染色",
+          target_layer_id: "spirit_gpu",
+          z_index: 1,
+          metric: "gpu.usage",
+          tint_palette: "neon_purple",
+          tint_range: [20, 95]
+        })
       ],
       composite_rules: [
         {
@@ -725,12 +856,19 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             metric: "cpu.usage",
             playback: "speed",
             speed_range: [0.6, 3.2],
-            tint_metric: "temp.cpu",
-            tint_palette: "thermal",
-            tint_range: [50, 85]
+            fps_range: [2.0, 9.0]
           },
           t3Frames.get("cat_main")!
         ),
+        makeTintLayerDef({
+          id: "cat_main_tint",
+          name: "猫耳主角 · 本体染色",
+          target_layer_id: "cat_main",
+          z_index: 1,
+          metric: "temp.cpu",
+          tint_palette: "thermal",
+          tint_range: [50, 85]
+        }),
         makeLayerDef(
           {
             id: "left_mem",
@@ -795,23 +933,58 @@ export function createBlankSceneDef(width = 64, height = 64): SceneDef {
 }
 
 export function bakeFallbackTrayFromScene(template: SceneTemplate): BakedTrayStates {
-  const firstLayer = template.def.layers[0];
-  const firstFrame = firstLayer ? template.layerFrames.get(firstLayer.id)?.[0]?.rgba : undefined;
-  const thumb16 = createRgba(16, 16);
-  if (firstFrame) {
-    for (let y = 0; y < 16; y++) {
-      const sy = Math.floor((y * firstFrame.height) / 16);
-      for (let x = 0; x < 16; x++) {
-        const sx = Math.floor((x * firstFrame.width) / 16);
-        const idx = (sy * firstFrame.width + sx) * 4;
-        setPixel(thumb16, x, y, [
-          firstFrame.data[idx],
-          firstFrame.data[idx + 1],
-          firstFrame.data[idx + 2],
-          firstFrame.data[idx + 3]
-        ]);
-      }
+  const isBackgroundLike = (l: SceneLayerDef) =>
+    /water|bg|background|frame|glass|backdrop|tank|水位|背景|外壳|边框/i.test(`${l.id} ${l.name}`);
+  const isHeroLike = (l: SceneLayerDef) =>
+    /hero|star|spirit|pet|cat|drop|main|主角|小灵|星/i.test(`${l.id} ${l.name}`);
+
+  const layersWithFrames = template.def.layers.filter(
+    (l) => (l.kind ?? "sprite") !== "tint" && (template.layerFrames.get(l.id)?.length ?? 0) > 0
+  );
+  const chosenLayer =
+    layersWithFrames.find((l) => isHeroLike(l) && !isBackgroundLike(l)) ??
+    layersWithFrames.find((l) => !isBackgroundLike(l)) ??
+    layersWithFrames[0];
+
+  const heroFrames = chosenLayer ? template.layerFrames.get(chosenLayer.id) ?? [] : [];
+  if (heroFrames.length >= 2) {
+    const count = Math.min(6, heroFrames.length);
+    const sampled: RgbaBuffer[] = [];
+    for (let i = 0; i < count; i++) {
+      const idx = Math.floor((i * heroFrames.length) / count);
+      sampled.push(heroFrames[idx].rgba);
     }
+    const cropped = cropToUnionBox(sampled);
+    const buildMulti = (ms: number, tintHot: boolean) =>
+      cropped.map((raw) => {
+        const img16 = normalizeToTraySize(raw, 16, true, "smooth");
+        const img24 = normalizeToTraySize(raw, 24, true, "smooth");
+        const img32 = normalizeToTraySize(raw, 32, true, "smooth");
+        return {
+          ms,
+          img16: tintHot ? applyMoodTint(img16, "hot") : img16,
+          img24: tintHot ? applyMoodTint(img24, "hot") : img24,
+          img32: tintHot ? applyMoodTint(img32, "hot") : img32
+        };
+      });
+    return {
+      calm: buildMulti(420, false),
+      active: buildMulti(320, false),
+      intense: buildMulti(250, false),
+      hot: buildMulti(280, true),
+      fan: buildMulti(250, false)
+    };
   }
+
+  const firstFrame = heroFrames[0]?.rgba;
+  const thumb16 = firstFrame
+    ? preprocessSingleImage(firstFrame, {
+        bgMode: "none",
+        tolerance: 34,
+        addOutline: true,
+        scalingMode: "smooth"
+      }).base16
+    : createRgba(16, 16);
+
   return bakePixelSafeTrayStates(thumb16);
 }

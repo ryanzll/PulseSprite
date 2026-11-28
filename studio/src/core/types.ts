@@ -3,6 +3,7 @@ import type { SceneDef } from "./sceneTypes.ts";
 export type TrayMode = "AUTO_PARALLEL" | "AUTO_ROTATE" | "PRIORITY_ONLY" | "PINNED";
 export type PropDriver = "none" | "level" | "rate";
 export type MoodTintLevel = "normal" | "warm" | "hot";
+export type FillStyle = "none" | "backdrop" | "body";
 export type TrayStateName = "calm" | "active" | "intense" | "hot" | "fan";
 
 export const TRAY_STATES: TrayStateName[] = ["calm", "active", "intense", "hot", "fan"];
@@ -43,6 +44,14 @@ export interface MoodTintBinding {
   levels: [number, number];
 }
 
+export interface FillGaugeBinding {
+  style: FillStyle;
+  metric: string;
+  fallback: string | null;
+  color: string;
+  range: [number, number];
+}
+
 export interface HeldPropBinding {
   enabled: boolean;
   metric: string;
@@ -55,7 +64,8 @@ export interface HeldPropBinding {
 export interface TraySlotBindings {
   body_anim: BodyAnimBinding;
   mood_tint: MoodTintBinding;
-  held_prop: HeldPropBinding;
+  fill_gauge: FillGaugeBinding;
+  held_prop?: HeldPropBinding;
 }
 
 export interface AlertRule {
@@ -81,12 +91,13 @@ export interface BindingProfile {
   id: string;
   name: string;
   tray_mode: TrayMode;
-  rotation_interval_sec: number;
+  rotation_interval_sec?: number;
   pinned_state: TrayStateName;
-  pinned_prop: string;
+  pinned_fill_level?: number;
+  pinned_prop?: string;
   tray_bindings: TraySlotBindings;
-  alerts: AlertRule[];
-  tray_rotation_slots: RotationSlot[];
+  alerts?: AlertRule[];
+  tray_rotation_slots?: RotationSlot[];
 }
 
 export interface PackManifestV2 {
@@ -139,6 +150,12 @@ export const STANDARD_METRICS: MetricMeta[] = [
   { key: "battery.level", label: "电池电量", unit: "%", max: 100, step: 1, defaultVal: 85, defaultAvailable: false }
 ];
 
+export function defaultFillRangeForMetric(metric: string): [number, number] {
+  if (metric === "fan.rpm") return [800, 3500];
+  if (metric.startsWith("temp.")) return [40, 90];
+  return [0, 100];
+}
+
 function cloneProfile(p: BindingProfile): BindingProfile {
   return JSON.parse(JSON.stringify(p)) as BindingProfile;
 }
@@ -147,92 +164,45 @@ const DAILY_BALANCED: BindingProfile = {
   id: "daily_balanced",
   name: "日常综合",
   tray_mode: "AUTO_PARALLEL",
-  rotation_interval_sec: 5,
   pinned_state: "calm",
-  pinned_prop: "builtin:mem_bar",
+  pinned_fill_level: 4,
   tray_bindings: {
     body_anim: { metric: "cpu.usage", fallback: "mem.usage", driver: "rate", levels: [30, 70], fps_range: [0.5, 4.0] },
     mood_tint: { enabled: true, metric: "temp.cpu", fallback: "cpu.usage", levels: [65, 80] },
-    held_prop: { enabled: true, metric: "mem.usage", fallback: null, prop: "builtin:mem_bar", driver: "level", levels: [50, 80, 92] }
+    fill_gauge: { style: "backdrop", metric: "mem.usage", fallback: null, color: "#7c8cf8", range: [0, 100] }
   },
-  alerts: [
-    { id: "hot_alert", enabled: true, metric: "temp.cpu", fallback: null, gte: 80, enter: 2, exit: 5, anim: "hot", prop: "builtin:thermometer", priority: 1 },
-    { id: "fan_alert", enabled: true, metric: "fan.rpm", fallback: null, gte: 3000, enter: 2, exit: 5, anim: "fan", prop: "builtin:windmill", priority: 2 },
-    { id: "cpu_alert", enabled: true, metric: "cpu.usage", fallback: null, gte: 85, enter: 2, exit: 5, anim: "intense", prop: "builtin:bolt", priority: 3 },
-    { id: "mem_alert", enabled: true, metric: "mem.usage", fallback: null, gte: 92, enter: 2, exit: 5, anim: "intense", prop: "builtin:mem_bar", priority: 4 }
-  ],
-  tray_rotation_slots: [
-    {
-      label: "CPU + 内存",
-      body_anim: { metric: "cpu.usage", fallback: null, driver: "rate", levels: [30, 70], fps_range: [0.5, 4.0] },
-      held_prop: { enabled: true, metric: "mem.usage", fallback: null, prop: "builtin:mem_bar", driver: "level", levels: [50, 80, 92] }
-    },
-    {
-      label: "GPU + 温度",
-      body_anim: { metric: "gpu.usage", fallback: "cpu.usage", driver: "rate", levels: [30, 75], fps_range: [0.5, 4.0] },
-      held_prop: { enabled: true, metric: "temp.cpu", fallback: "disk.usage", prop: "builtin:thermometer", driver: "level", levels: [55, 70, 80] }
-    },
-    {
-      label: "磁盘 + 网络",
-      body_anim: { metric: "disk.usage", fallback: "cpu.usage", driver: "rate", levels: [25, 70], fps_range: [0.5, 4.0] },
-      held_prop: { enabled: true, metric: "net.speed", fallback: "mem.usage", prop: "builtin:bolt", driver: "rate", levels: [5, 30, 80] }
-    }
-  ]
+  alerts: [],
+  tray_rotation_slots: []
 };
 
 const GAMING_AI: BindingProfile = {
   id: "gaming_ai",
   name: "游戏与 AI",
   tray_mode: "AUTO_PARALLEL",
-  rotation_interval_sec: 5,
   pinned_state: "active",
-  pinned_prop: "builtin:windmill",
+  pinned_fill_level: 5,
   tray_bindings: {
     body_anim: { metric: "gpu.usage", fallback: "cpu.usage", driver: "rate", levels: [25, 70], fps_range: [0.8, 4.0] },
     mood_tint: { enabled: true, metric: "temp.gpu", fallback: "temp.cpu", levels: [65, 82] },
-    held_prop: { enabled: true, metric: "mem.usage", fallback: "disk.usage", prop: "builtin:mem_bar", driver: "level", levels: [55, 80, 92] }
+    fill_gauge: { style: "backdrop", metric: "fan.rpm", fallback: "mem.usage", color: "#a78bfa", range: [800, 3500] }
   },
-  alerts: [
-    { id: "gpu_hot_alert", enabled: true, metric: "temp.gpu", fallback: "temp.cpu", gte: 82, enter: 2, exit: 5, anim: "hot", prop: "builtin:thermometer", priority: 1 },
-    { id: "gpu_full_alert", enabled: true, metric: "gpu.usage", fallback: null, gte: 90, enter: 2, exit: 5, anim: "intense", prop: "builtin:bolt", priority: 2 },
-    { id: "cpu_alert", enabled: true, metric: "cpu.usage", fallback: null, gte: 88, enter: 2, exit: 5, anim: "intense", prop: "builtin:windmill", priority: 3 }
-  ],
-  tray_rotation_slots: cloneProfile(DAILY_BALANCED).tray_rotation_slots
+  alerts: [],
+  tray_rotation_slots: []
 };
 
 const QUIET_OFFICE: BindingProfile = {
   id: "quiet_office",
   name: "静音办公",
-  tray_mode: "AUTO_ROTATE",
-  rotation_interval_sec: 5,
+  tray_mode: "AUTO_PARALLEL",
   pinned_state: "calm",
-  pinned_prop: "builtin:battery",
+  pinned_fill_level: 6,
   tray_bindings: {
     body_anim: { metric: "cpu.usage", fallback: "mem.usage", driver: "rate", levels: [40, 80], fps_range: [0.5, 2.0] },
     mood_tint: { enabled: true, metric: "temp.cpu", fallback: "mem.usage", levels: [75, 88] },
-    held_prop: { enabled: true, metric: "battery.level", fallback: "mem.usage", prop: "builtin:battery", driver: "level", levels: [30, 60, 85] }
+    fill_gauge: { style: "backdrop", metric: "battery.level", fallback: "mem.usage", color: "#34d399", range: [0, 100] }
   },
-  alerts: [
-    { id: "hot_alert", enabled: true, metric: "temp.cpu", fallback: null, gte: 85, enter: 2, exit: 5, anim: "hot", prop: "builtin:thermometer", priority: 1 },
-    { id: "mem_alert", enabled: true, metric: "mem.usage", fallback: null, gte: 92, enter: 2, exit: 5, anim: "intense", prop: "builtin:mem_bar", priority: 2 }
-  ],
-  tray_rotation_slots: [
-    {
-      label: "CPU + 电池/内存",
-      body_anim: { metric: "cpu.usage", fallback: null, driver: "rate", levels: [40, 80], fps_range: [0.5, 2.0] },
-      held_prop: { enabled: true, metric: "battery.level", fallback: "mem.usage", prop: "builtin:battery", driver: "level", levels: [30, 60, 85] }
-    },
-    {
-      label: "内存 + 磁盘",
-      body_anim: { metric: "mem.usage", fallback: null, driver: "level", levels: [60, 85], fps_range: [0.5, 2.0] },
-      held_prop: { enabled: true, metric: "disk.usage", fallback: "net.speed", prop: "builtin:disk", driver: "rate", levels: [30, 70] }
-    },
-    {
-      label: "网络",
-      body_anim: { metric: "net.speed", fallback: "cpu.usage", driver: "rate", levels: [10, 50], fps_range: [0.5, 2.0] },
-      held_prop: { enabled: true, metric: "net.speed", fallback: null, prop: "builtin:bolt", driver: "rate", levels: [10, 50] }
-    }
-  ]
+  alerts: [],
+  tray_rotation_slots: []
 };
 
 export function getPresetProfiles(): BindingProfile[] {

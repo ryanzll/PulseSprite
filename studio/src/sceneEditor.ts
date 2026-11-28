@@ -11,6 +11,8 @@ import {
   createBlankSceneDef,
   getBuiltinSceneAssets,
   getStarterSceneTemplates,
+  makeTintLayerDef,
+  resolveLayerFpsRange,
   type CompositeRuleDef,
   type LayerPlaybackMode,
   type LayerStageDef,
@@ -141,10 +143,24 @@ function inferVisMode(layer: SceneLayerDef): VisMode {
   return "always";
 }
 
-function summarizeLayer(layer: SceneLayerDef): string {
+function summarizeLayer(layer: SceneLayerDef, allLayers: SceneLayerDef[] = []): string {
   const parts: string[] = [];
   if (!layer.enabled) {
     parts.push(t("sc.layerHidden"));
+  }
+  if ((layer.kind ?? "sprite") === "tint") {
+    const tid = (layer.target_layer_id ?? "").trim();
+    const targetName =
+      !tid || tid === "__all__"
+        ? t("sc.tintTargetAll")
+        : allLayers.find((l) => l.id === tid)?.name ?? tid;
+    const m = layer.metric || layer.tint_metric;
+    const metricText = m ? metricShortLabel(m) : t("sc.tintBindNone");
+    parts.push(t("sc.layerTintTargetSummary", { target: targetName, metric: metricText }));
+    return parts.join(" · ");
+  }
+  if (!layer.enabled) {
+    // Hidden status already pushed above
   } else if (layer.only_when_composite) {
     parts.push(t("sc.layerComp"));
   } else if (!layer.metric) {
@@ -267,7 +283,7 @@ export class SceneEditorController {
       return t("modal.exportEmptyWarn");
     }
     for (const l of this.sceneDef.layers) {
-      if (l.frames.length === 0) {
+      if ((l.kind ?? "sprite") !== "tint" && l.frames.length === 0) {
         return t("modal.exportNoFramesWarn", { name: l.name });
       }
     }
@@ -483,6 +499,41 @@ export class SceneEditorController {
       opacity_output_range: [0.2, 1.0]
     };
 
+    this.sceneDef.layers.push(layer);
+    this.layerFrames.set(id, []);
+    this.selectedLayerId = id;
+    this.selectedStageIdx = 0;
+    this.inspectorTab = "layer";
+    this.syncInspectorTabs();
+    this.renderAll();
+    this.host.showToast(t("toast.layerCreated", { name: layer.name }));
+  }
+
+  public createTintLayer(): void {
+    const id = this.uniqueLayerId("tint");
+    const maxZ = this.sceneDef.layers.reduce((m, l) => Math.max(m, l.z_index), 0);
+    const existingTintCount = this.sceneDef.layers.filter((l) => (l.kind ?? "sprite") === "tint").length;
+    const name = t("sc.tintLayerDefaultName", { n: existingTintCount + 1 });
+    const selected = this.selectedLayer();
+    const fallbackSprite = this.sceneDef.layers.find((l) => (l.kind ?? "sprite") !== "tint");
+    const targetId =
+      selected && (selected.kind ?? "sprite") !== "tint"
+        ? selected.id
+        : fallbackSprite?.id ?? "__all__";
+    const layer = makeTintLayerDef({
+      id,
+      name,
+      target_layer_id: targetId,
+      z_index: selected ? selected.z_index : maxZ + 1,
+      metric: "temp.cpu",
+      tint_palette: "custom",
+      tint_stops: [
+        { value: 40, color: "#36e0d6", strength: 0 },
+        { value: 65, color: "#ffe448", strength: 0.55 },
+        { value: 85, color: "#ff2a38", strength: 0.85 }
+      ]
+    });
+    this.ensureMetricAvailable(layer.metric);
     this.sceneDef.layers.push(layer);
     this.layerFrames.set(id, []);
     this.selectedLayerId = id;
@@ -1462,10 +1513,29 @@ export class SceneEditorController {
 
       const left = document.createElement("div");
       left.className = "sc-layer-left";
-      const rawFirst = this.layerFrames.get(layer.id)?.[0]?.rgba;
-      const thumbCanvas = document.createElement("canvas");
-      thumbCanvas.className = "sc-layer-thumb" + (rawFirst ? "" : " empty");
-      drawRgbaBuf(thumbCanvas, rawFirst ?? createRgba(16, 16));
+      let thumbEl: HTMLElement;
+      if ((layer.kind ?? "sprite") === "tint") {
+        const swatch = document.createElement("div");
+        swatch.className = "sc-tint-swatch";
+        const stops =
+          layer.tint_palette === "custom"
+            ? [...(layer.tint_stops ?? [])].sort((a, b) => a.value - b.value)
+            : this.getPresetStopsForRange(layer.tint_palette, layer.tint_range);
+        if (stops.length >= 2) {
+          swatch.style.background = `linear-gradient(135deg, ${stops[0].color}, ${stops[stops.length - 1].color})`;
+        } else if (stops.length === 1) {
+          swatch.style.background = stops[0].color;
+        } else {
+          swatch.style.background = "linear-gradient(135deg, #36e0d6, #ff2a38)";
+        }
+        thumbEl = swatch;
+      } else {
+        const rawFirst = this.layerFrames.get(layer.id)?.[0]?.rgba;
+        const thumbCanvas = document.createElement("canvas");
+        thumbCanvas.className = "sc-layer-thumb" + (rawFirst ? "" : " empty");
+        drawRgbaBuf(thumbCanvas, rawFirst ?? createRgba(16, 16));
+        thumbEl = thumbCanvas;
+      }
 
       const meta = document.createElement("div");
       meta.className = "sc-layer-meta";
@@ -1474,9 +1544,9 @@ export class SceneEditorController {
       title.textContent = layer.name;
       const sub = document.createElement("div");
       sub.className = "sc-layer-sub";
-      sub.textContent = summarizeLayer(layer);
+      sub.textContent = summarizeLayer(layer, this.sceneDef.layers);
       meta.append(title, sub);
-      left.append(thumbCanvas, meta);
+      left.append(thumbEl, meta);
 
       const actions = document.createElement("div");
       actions.className = "sc-layer-actions";
@@ -1651,29 +1721,36 @@ export class SceneEditorController {
   }
 
   private renderLayerInlineSims(layer: SceneLayerDef): void {
+    const isTint = (layer.kind ?? "sprite") === "tint";
     const primaryWrap = el("sc-l-metric-sim");
     primaryWrap.innerHTML = "";
-    if (layer.metric) {
-      this.renderInlineSliderRow(layer.metric, primaryWrap, t("sc.simPrefixTrial"));
-      primaryWrap.classList.remove("hidden");
-    } else {
-      const emptyNote = document.createElement("div");
-      emptyNote.className = "hint";
-      emptyNote.textContent = t("sc.simStaticNote");
-      primaryWrap.appendChild(emptyNote);
-      primaryWrap.classList.remove("hidden");
+    if (!isTint) {
+      if (layer.metric) {
+        this.renderInlineSliderRow(layer.metric, primaryWrap, t("sc.simPrefixTrial"));
+        primaryWrap.classList.remove("hidden");
+      } else {
+        const emptyNote = document.createElement("div");
+        emptyNote.className = "hint";
+        emptyNote.textContent = t("sc.simStaticNote");
+        primaryWrap.appendChild(emptyNote);
+        primaryWrap.classList.remove("hidden");
+      }
     }
 
-    const effectiveTintMetric = layer.tint_palette !== "none" ? (layer.tint_metric || layer.metric) : null;
+    const effectiveTintMetric = isTint
+      ? layer.metric || layer.tint_metric
+      : layer.tint_palette !== "none"
+        ? layer.tint_metric || layer.metric
+        : null;
     const tintWrap = el("sc-l-tint-sim");
     tintWrap.innerHTML = "";
-    if (layer.tint_palette !== "none") {
+    if (isTint || layer.tint_palette !== "none") {
       if (!effectiveTintMetric) {
         const note = document.createElement("div");
         note.className = "hint";
         note.textContent = t("sc.simTintFixedNote");
         tintWrap.appendChild(note);
-      } else if (effectiveTintMetric === layer.metric) {
+      } else if (!isTint && effectiveTintMetric === layer.metric) {
         const note = document.createElement("div");
         note.className = "hint";
         note.textContent = t("sc.simTintReuseNote", { metric: metricShortLabel(effectiveTintMetric) });
@@ -1685,7 +1762,7 @@ export class SceneEditorController {
 
     const opWrap = el("sc-l-opacity-sim");
     opWrap.innerHTML = "";
-    if (layer.opacity_metric) {
+    if (!isTint && layer.opacity_metric) {
       if (layer.opacity_metric === layer.metric || layer.opacity_metric === effectiveTintMetric) {
         const note = document.createElement("div");
         note.className = "hint";
@@ -1732,6 +1809,18 @@ export class SceneEditorController {
   }
 
   private syncLayerConditionalUi(layer: SceneLayerDef): void {
+    const isTint = (layer.kind ?? "sprite") === "tint";
+    el("sc-tint-inspector-group").classList.toggle("hidden", !isTint);
+    el("sc-sprite-inspector-group").classList.toggle("hidden", isTint);
+
+    if (isTint) {
+      const isCustomTint = layer.tint_palette === "custom";
+      el("sc-l-tint-preset-range").classList.toggle("hidden", isCustomTint);
+      el("sc-l-tint-custom-wrap").classList.toggle("hidden", !isCustomTint);
+      this.updateTintPreviewBar(layer);
+      return;
+    }
+
     const hasMetric = layer.metric !== null;
     const isStageAnim = hasMetric && layer.playback === "stage_anim";
 
@@ -1747,18 +1836,6 @@ export class SceneEditorController {
     el<HTMLSelectElement>("sc-l-vis-mode").value = visMode;
     el("sc-l-vgte-wrap").classList.toggle("hidden", visMode !== "gte" && visMode !== "range");
     el("sc-l-vlte-wrap").classList.toggle("hidden", visMode !== "lte" && visMode !== "range");
-
-    const tintActive = layer.tint_palette !== "none";
-    const tintBtn = el("btn-toggle-tint");
-    tintBtn.classList.toggle("active", tintActive);
-    tintBtn.textContent = tintActive ? t("sc.fxTintOn") : t("sc.fxTintOff");
-    el("sc-l-tint-details").classList.toggle("hidden", !tintActive);
-    const isCustomTint = layer.tint_palette === "custom";
-    el("sc-l-tint-preset-range").classList.toggle("hidden", isCustomTint);
-    el("sc-l-tint-custom-wrap").classList.toggle("hidden", !isCustomTint);
-    if (tintActive) {
-      this.updateTintPreviewBar(layer);
-    }
 
     const opActive = layer.opacity_metric !== null;
     const opBtn = el("btn-toggle-opacity");
@@ -1840,7 +1917,8 @@ export class SceneEditorController {
     const list = el("sc-l-tint-stops-list");
     list.innerHTML = "";
     const stops = layer.tint_stops ?? [];
-    const effMetric = layer.tint_metric || layer.metric;
+    const effMetric =
+      (layer.kind ?? "sprite") === "tint" ? layer.metric || layer.tint_metric : layer.tint_metric || layer.metric;
     const unit = STANDARD_METRICS.find((m) => m.key === effMetric)?.unit ?? "";
 
     stops.forEach((stop, idx) => {
@@ -1920,12 +1998,61 @@ export class SceneEditorController {
     const layer = this.selectedLayer();
     if (!layer) return;
 
+    const isTint = (layer.kind ?? "sprite") === "tint";
     el<HTMLInputElement>("sc-l-name").value = layer.name;
     el<HTMLInputElement>("sc-l-x").value = String(layer.x);
     el<HTMLInputElement>("sc-l-y").value = String(layer.y);
     el<HTMLInputElement>("sc-l-scale").value = String(layer.scale);
     el<HTMLInputElement>("sc-l-z").value = String(layer.z_index);
+    el<HTMLInputElement>("sc-t-z").value = String(layer.z_index);
     el<HTMLInputElement>("sc-l-opacity").value = String(Math.round(layer.opacity * 100));
+
+    if (isTint) {
+      const targetSel = el<HTMLSelectElement>("sc-t-target");
+      targetSel.innerHTML = "";
+      const allOpt = document.createElement("option");
+      allOpt.value = "__all__";
+      allOpt.textContent = t("sc.tintTargetAll");
+      targetSel.appendChild(allOpt);
+      const spriteLayers = this.sceneDef.layers.filter((l) => (l.kind ?? "sprite") !== "tint");
+      for (const sp of spriteLayers) {
+        const opt = document.createElement("option");
+        opt.value = sp.id;
+        opt.textContent = sp.name;
+        targetSel.appendChild(opt);
+      }
+      const curTarget = (layer.target_layer_id ?? "").trim() || "__all__";
+      if (curTarget !== "__all__" && !spriteLayers.some((l) => l.id === curTarget)) {
+        const missingOpt = document.createElement("option");
+        missingOpt.value = curTarget;
+        missingOpt.textContent = `${curTarget} ${t("sc.tintTargetMissing")}`;
+        targetSel.appendChild(missingOpt);
+      }
+      targetSel.value = curTarget;
+
+      this.fillMetricDropdown(
+        el<HTMLSelectElement>("sc-l-tmetric"),
+        t("sc.tintBindNone"),
+        layer.metric || layer.tint_metric
+      );
+      const palSel = el<HTMLSelectElement>("sc-l-tpal");
+      palSel.innerHTML = "";
+      for (const pid of TINT_PALETTE_IDS) {
+        if (pid === "none") continue;
+        const o = document.createElement("option");
+        o.value = pid;
+        o.textContent = tintPaletteLabel(pid);
+        palSel.appendChild(o);
+      }
+      palSel.value = layer.tint_palette === "none" ? "custom" : layer.tint_palette;
+      el<HTMLInputElement>("sc-l-tmin").value = String(layer.tint_range[0]);
+      el<HTMLInputElement>("sc-l-tmax").value = String(layer.tint_range[1]);
+      layer.tint_stops = layer.tint_stops ?? [];
+      this.renderTintStopsEditor(layer);
+      this.syncLayerConditionalUi(layer);
+      this.renderLayerInlineSims(layer);
+      return;
+    }
 
     this.fillMetricDropdown(
       el<HTMLSelectElement>("sc-l-metric"),
@@ -1933,27 +2060,13 @@ export class SceneEditorController {
       layer.metric
     );
     el<HTMLSelectElement>("sc-l-playback").value = layer.playback;
-    el<HTMLInputElement>("sc-l-spd0").value = String(layer.speed_range[0]);
-    el<HTMLInputElement>("sc-l-spd1").value = String(layer.speed_range[1]);
+    const [fps0, fps1] = resolveLayerFpsRange(layer, this.layerFrames.get(layer.id));
+    el<HTMLInputElement>("sc-l-spd0").value = String(fps0);
+    el<HTMLInputElement>("sc-l-spd1").value = String(fps1);
     el<HTMLInputElement>("sc-l-lvl0").value = String(layer.level_range[0]);
     el<HTMLInputElement>("sc-l-lvl1").value = String(layer.level_range[1]);
     el<HTMLInputElement>("sc-l-vgte").value = layer.visible_gte === null ? "70" : String(layer.visible_gte);
     el<HTMLInputElement>("sc-l-vlte").value = layer.visible_lte === null ? "30" : String(layer.visible_lte);
-
-    this.fillMetricDropdown(el<HTMLSelectElement>("sc-l-tmetric"), t("sc.tintFollowPrimary"), layer.tint_metric);
-    const palSel = el<HTMLSelectElement>("sc-l-tpal");
-    palSel.innerHTML = "";
-    for (const pid of TINT_PALETTE_IDS) {
-      const o = document.createElement("option");
-      o.value = pid;
-      o.textContent = tintPaletteLabel(pid);
-      palSel.appendChild(o);
-    }
-    palSel.value = layer.tint_palette;
-    el<HTMLInputElement>("sc-l-tmin").value = String(layer.tint_range[0]);
-    el<HTMLInputElement>("sc-l-tmax").value = String(layer.tint_range[1]);
-    layer.tint_stops = layer.tint_stops ?? [];
-    this.renderTintStopsEditor(layer);
 
     this.fillMetricDropdown(el<HTMLSelectElement>("sc-l-ometric"), t("sc.opSelectMetric"), layer.opacity_metric);
     el<HTMLInputElement>("sc-l-omin").value = String(layer.opacity_metric_range?.[0] ?? 0);
@@ -2273,6 +2386,7 @@ export class SceneEditorController {
 
     const visible = new Set<string>();
     for (const layer of this.sceneDef.layers) {
+      if ((layer.kind ?? "sprite") === "tint") continue;
       if (!layer.enabled || forcedHide.has(layer.id)) continue;
       const isForced = forcedShow.has(layer.id);
       if (layer.only_when_composite && !isForced) continue;
@@ -2573,6 +2687,7 @@ export class SceneEditorController {
     el("btn-sc-empty-builtin").onclick = () => this.openBuiltinAssetsModal();
     el("btn-sc-empty-tpl").onclick = () => this.openStartModal();
     el("btn-sc-add-layer").onclick = () => this.createEmptyLayer();
+    el("btn-sc-add-tint").onclick = () => this.createTintLayer();
     el("btn-sc-add-builtin").onclick = () => this.openBuiltinAssetsModal();
 
     // Inspector tabs
@@ -2685,11 +2800,15 @@ export class SceneEditorController {
     };
     el<HTMLInputElement>("sc-l-spd0").oninput = (e) =>
       onLayerFieldEdit((l) => {
-        l.speed_range[0] = parseFloat((e.target as HTMLInputElement).value) || 0.5;
+        const [, hi] = resolveLayerFpsRange(l, this.layerFrames.get(l.id));
+        const lo = Math.max(0.5, Math.min(10, parseFloat((e.target as HTMLInputElement).value) || 0.5));
+        l.fps_range = [Math.round(lo * 10) / 10, Math.round(Math.max(lo, hi) * 10) / 10];
       });
     el<HTMLInputElement>("sc-l-spd1").oninput = (e) =>
       onLayerFieldEdit((l) => {
-        l.speed_range[1] = parseFloat((e.target as HTMLInputElement).value) || 3.0;
+        const [lo] = resolveLayerFpsRange(l, this.layerFrames.get(l.id));
+        const hi = Math.max(lo, Math.min(10, parseFloat((e.target as HTMLInputElement).value) || lo));
+        l.fps_range = [Math.round(lo * 10) / 10, Math.round(hi * 10) / 10];
       });
     el<HTMLInputElement>("sc-l-lvl0").oninput = (e) =>
       onLayerFieldEdit((l) => {
@@ -2781,26 +2900,7 @@ export class SceneEditorController {
       (e.target as HTMLInputElement).value = "";
     };
 
-    // Progressive Pill Toggles for Effects (Tint & Opacity)
-    el("btn-toggle-tint").onclick = () => {
-      const l = this.selectedLayer();
-      if (!l) return;
-      if (l.tint_palette === "none") {
-        l.tint_palette = "thermal";
-        l.tint_metric = l.tint_metric ?? (l.metric === "temp.cpu" ? null : "temp.cpu");
-        this.ensureMetricAvailable(l.tint_metric || l.metric);
-        el<HTMLSelectElement>("sc-l-tpal").value = l.tint_palette;
-        el<HTMLSelectElement>("sc-l-tmetric").value = l.tint_metric ?? "";
-      } else {
-        l.tint_palette = "none";
-        el<HTMLSelectElement>("sc-l-tpal").value = "none";
-      }
-      this.syncLayerConditionalUi(l);
-      this.renderLayerInlineSims(l);
-      this.renderLayersList();
-      this.markDirty();
-    };
-
+    // Progressive Pill Toggle for Opacity
     el("btn-toggle-opacity").onclick = () => {
       const l = this.selectedLayer();
       if (!l) return;
@@ -2824,10 +2924,26 @@ export class SceneEditorController {
       this.markDirty();
     };
 
+    el<HTMLSelectElement>("sc-t-target").onchange = (e) =>
+      onLayerFieldEdit((l) => {
+        l.target_layer_id = (e.target as HTMLSelectElement).value || "__all__";
+      });
+    el<HTMLInputElement>("sc-t-z").oninput = (e) =>
+      onLayerFieldEdit((l) => {
+        l.z_index = parseInt((e.target as HTMLInputElement).value, 10) || 0;
+        el<HTMLInputElement>("sc-l-z").value = String(l.z_index);
+      });
+
     el<HTMLSelectElement>("sc-l-tmetric").onchange = (e) =>
       onLayerFieldEdit((l) => {
-        l.tint_metric = (e.target as HTMLSelectElement).value || null;
-        this.ensureMetricAvailable(l.tint_metric);
+        const val = (e.target as HTMLSelectElement).value || null;
+        if ((l.kind ?? "sprite") === "tint") {
+          l.metric = val;
+          l.tint_metric = null;
+        } else {
+          l.tint_metric = val;
+        }
+        this.ensureMetricAvailable(val);
         this.renderTintStopsEditor(l);
         this.renderLayerInlineSims(l);
       });
@@ -3195,7 +3311,9 @@ export class SceneEditorController {
     const built = this.getBuiltPack();
     const safeId = this.host.packMeta.id.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "custom_spirit_v2";
     triggerZipDownload(safeId, built.zipBytes);
-    const hasEmptyLayer = this.sceneDef.layers.some((l) => l.frames.length === 0);
+    const hasEmptyLayer = this.sceneDef.layers.some(
+      (l) => (l.kind ?? "sprite") !== "tint" && l.frames.length === 0
+    );
     const kb = (built.zipBytes.length / 1024).toFixed(1);
     this.host.showToast(
       hasEmptyLayer

@@ -21,7 +21,7 @@ import {
   setPixel
 } from "../core/builtinProps.ts";
 import { crc32, encodeRgbaPng } from "../core/pngEncoder.ts";
-import { compositeTrayCombo } from "../core/previewCompositor.ts";
+import { applyTrayFill, compositeTrayCombo } from "../core/previewCompositor.ts";
 import {
   PreviewResolver,
   computeRatio,
@@ -372,62 +372,100 @@ describe("PaceSpirit Studio core pipeline", () => {
     }
   });
 
-  it("enforces 2-enter/5-exit hysteresis, fallback chain, rotation, 4fps cap, and combo compositor", () => {
-    const profile = getPresetById("daily_balanced");
+  it("enforces 3-channel evaluation, fan.rpm fill range, deadband, fallback, 4fps cap, and backdrop/body fill compositor", () => {
+    const profile = getPresetById("gaming_ai");
     const resolver = new PreviewResolver(profile);
 
-    // 1. 2-enter / 5-exit hysteresis on temp.cpu >= 80
-    const hotSnap = makeSnapshot({ "temp.cpu": { value: 85, available: true } });
-    const coolSnap = makeSnapshot({ "temp.cpu": { value: 60, available: true } });
-
-    const r1 = resolver.process(hotSnap, 1000);
-    assert.equal(r1.activeAlertId, null);
-    assert.equal(resolver.getChannels().hot_alert.enterCount, 1);
-
-    const r2 = resolver.process(hotSnap, 2000);
-    assert.equal(r2.activeAlertId, "hot_alert");
-    assert.equal(r2.state, "hot");
-    assert.equal(r2.prop, "builtin:thermometer");
-
-    for (let i = 1; i <= 4; i++) {
-      const rc = resolver.process(coolSnap, 2000 + i * 1000);
-      assert.equal(rc.activeAlertId, "hot_alert");
-      assert.equal(resolver.getChannels().hot_alert.exitCount, i);
-    }
-    const rExit = resolver.process(coolSnap, 7000);
-    assert.equal(rExit.activeAlertId, null);
-
-    // 2. Fallback when cpu.usage & temp.cpu unavailable -> cpu falls back to mem.usage
-    const noCpuSnap = makeSnapshot({
-      "cpu.usage": { value: 0, available: false },
-      "temp.cpu": { value: 0, available: false },
-      "mem.usage": { value: 82, available: true }
+    // 1. High temp & fan do not preempt; fan.rpm [800, 3500] maps 2150 -> level 4 (50%), single user color #a78bfa
+    const hotSnap = makeSnapshot({
+      "cpu.usage": { value: 60, available: true },
+      "gpu.usage": { value: 20, available: true },
+      "temp.gpu": { value: 85, available: true },
+      "fan.rpm": { value: 2150, available: true }
     });
-    const fbRes = resolver.process(noCpuSnap, 8000);
+    const rHot = resolver.process(hotSnap, 1000);
+    assert.equal(rHot.state, "calm");
+    assert.equal(rHot.moodTint, "hot");
+    assert.equal(rHot.fillStyle, "backdrop");
+    assert.equal(rHot.fillLevel, 4);
+    assert.equal(rHot.fillColor, "#a78bfa");
+
+    // 2. Fallback when gpu.usage & fan.rpm unavailable -> gpu falls back to cpu.usage, fan falls back to mem.usage
+    const noGpuSnap = makeSnapshot({
+      "cpu.usage": { value: 78, available: true },
+      "gpu.usage": { value: 0, available: false },
+      "fan.rpm": { value: 1800, available: false },
+      "mem.usage": { value: 75, available: true }
+    });
+    const fbRes = resolver.process(noGpuSnap, 2000);
     assert.equal(fbRes.state, "intense");
+    assert.match(fbRes.statusDesc, /降级->cpu\.usage/);
     assert.match(fbRes.statusDesc, /降级->mem\.usage/);
 
-    // 3. AUTO_ROTATE switches slots after 5000ms
-    const rotResolver = new PreviewResolver(getPresetById("quiet_office"));
-    const rot0 = rotResolver.process(makeSnapshot(), 0);
-    const rot1 = rotResolver.process(makeSnapshot(), 5000);
-    assert.equal(rot0.rotationSlotIndex, 0);
-    assert.equal(rot1.rotationSlotIndex, 1);
+    // 3. Deadband quantization preserves fill level & visualSwitched === false on pure FPS/tiny jitter changes
+    const dbResolver = new PreviewResolver(getPresetById("daily_balanced"));
+    const s0 = dbResolver.process(
+      makeSnapshot({ "cpu.usage": { value: 12, available: true }, "mem.usage": { value: 50, available: true } }),
+      0
+    );
+    assert.equal(s0.fillLevel, 4);
+    assert.equal(s0.visualSwitched, true);
 
-    // 4. Anti-flicker <= 4.0 fps ceiling
+    const sJitter = dbResolver.process(
+      makeSnapshot({ "cpu.usage": { value: 24, available: true }, "mem.usage": { value: 57, available: true } }),
+      1000
+    );
+    assert.equal(sJitter.fillLevel, 4);
+    assert.equal(sJitter.visualSwitched, false);
+    assert.ok(sJitter.targetFps > s0.targetFps);
+
+    // 4. PINNED mode honors pinned_state and pinned_fill_level
+    const pinnedProf = getPresetById("quiet_office");
+    pinnedProf.tray_mode = "PINNED";
+    pinnedProf.pinned_state = "active";
+    pinnedProf.pinned_fill_level = 6;
+    pinnedProf.tray_bindings.fill_gauge.style = "body";
+    const pinnedResolver = new PreviewResolver(pinnedProf);
+    const rPin = pinnedResolver.process(makeSnapshot(), 0);
+    assert.equal(rPin.state, "active");
+    assert.equal(rPin.fillStyle, "body");
+    assert.equal(rPin.fillLevel, 6);
+
+    // 5. Anti-flicker <= 4.0 fps ceiling
     const d0 = effectiveFrameDelayMs([1600, 200], 0, 4.0);
     const d1 = effectiveFrameDelayMs([1600, 200], 1, 4.0);
     assert.ok((d0 + d1) / 2 >= 250);
 
-    // 5. Preview compositor handles 20px padding & avoids hot+hot double-reddening
+    // 6. Compositor: backdrop animates waves at full 20px size, body preserves dark outlines & creates frosted rim + hollow cavity, hot+hot no double-red
     const baked = bakePixelSafeTrayStates(getLv0StarterTemplates()[0].base16);
-    const combo20 = compositeTrayCombo("calm", baked.calm, "warm", "builtin:windmill", 20);
-    assert.equal(combo20.length, 2);
+    const combo20 = compositeTrayCombo("calm", baked.calm, "warm", "backdrop", 4, "#36d7cf", 20);
+    assert.equal(combo20.length, 4);
     assert.equal(combo20[0].image.width, 20);
     assert.equal(combo20[0].image.height, 20);
+    assert.ok(combo20[0].image.data.some((v, i) => v !== combo20[2].image.data[i]), "water wave should animate between phases");
 
-    const hotCombo = compositeTrayCombo("hot", baked.hot, "hot", "builtin:none", 16);
-    assert.deepEqual(hotCombo[0].image.data, baked.hot[0].img16.data);
+    const hotNone = compositeTrayCombo("hot", baked.hot, "hot", "none", 4, "#36d7cf", 16);
+    assert.deepEqual(hotNone[0].image.data, baked.hot[0].img16.data);
+
+    const img = createRgba(16, 16);
+    for (let y = 2; y <= 13; y++) {
+      for (let x = 3; x <= 11; x++) {
+        const isOutline = x === 3 || x === 11 || y === 2 || y === 13;
+        setPixel(img, x, y, isOutline ? [20, 24, 40, 255] : [44, 218, 210, 255]);
+      }
+    }
+    const bodyFilled = applyTrayFill(img, "body", 4, "#a78bfa");
+    const getPx = (x: number, y: number) => {
+      const i = (y * 16 + x) * 4;
+      return Array.from(bodyFilled.data.slice(i, i + 4));
+    };
+    assert.deepEqual(getPx(3, 4), [20, 24, 40, 255]);
+    const rimPx = getPx(4, 4);
+    assert.ok(rimPx[0] > 140 && rimPx[3] >= 160, "unfilled inner rim should be bright frosted white");
+    const cavityPx = getPx(7, 5);
+    assert.ok(cavityPx[3] < 140, "unfilled deeper cavity should be translucent");
+    assert.equal(getPx(7, 11)[3], 255);
+    assert.ok(getPx(7, 11)[0] > 140 && getPx(7, 11)[2] > 230);
   });
 
   it("encodes valid RGBA PNGs and builds 43-entry Stored ZIP Pack v2", () => {
@@ -477,6 +515,11 @@ describe("PaceSpirit Studio core pipeline", () => {
     assert.equal(tpls[0].id, "star_aqua_tank");
 
     const starTpl = tpls[0];
+    assert.ok(
+      starTpl.def.layers.some(
+        (l) => l.id === "hero_tint" && l.kind === "tint" && l.target_layer_id === "hero_star"
+      )
+    );
     const starEngine = new ScenePreviewEngine();
     const starLow = starEngine.render(
       starTpl.def,
@@ -558,6 +601,17 @@ describe("PaceSpirit Studio core pipeline", () => {
     assert.equal(manifest.capabilities.has_pet, true);
     assert.equal(manifest.scene?.width, 160);
     assert.equal(manifest.scene?.height, 64);
+
+    // Ensure bakeFallbackTrayFromScene picks hero_star spinning frames instead of waterline's grey tank backdrop
+    const starBaked = bakeFallbackTrayFromScene(tpls[0]);
+    assert.equal(starBaked.calm.length, 6);
+    assert.ok(starBaked.calm[0].img16.data.some((v, i) => v !== starBaked.calm[1].img16.data[i]));
+    const calmImg = starBaked.calm[0].img16;
+    assert.equal(getPixel(calmImg, 0, 0)[3], 0);
+    assert.equal(getPixel(calmImg, 15, 0)[3], 0);
+    const centerPx = getPixel(calmImg, 8, 8);
+    assert.equal(centerPx[3], 255);
+    assert.ok(centerPx[1] > centerPx[0] && centerPx[2] > centerPx[0], "center of baked star should be cyan/blue hero, not grey tank");
   });
 
   it("creates blank scenes and renders empty canvases or 0-frame layers without throwing", () => {
@@ -803,7 +857,18 @@ describe("PaceSpirit Studio core pipeline", () => {
     assert.ok(midPx[0] > 110 && midPx[2] > 110 && midPx[1] < 35);
 
     const high = applyCustomTintStopsTs(img, stops, 100);
-    assert.deepEqual(getPixel(high, 1, 0), [255, 0, 0, 255]);
+    const highPx = getPixel(high, 1, 0);
+    assert.ok(highPx[0] >= 200 && highPx[1] <= 10 && highPx[2] <= 10 && highPx[3] === 255);
+
+    const cyanImg = createRgba(1, 1);
+    setPixel(cyanImg, 0, 0, [52, 224, 214, 255]);
+    const cyanToYellow = applyCustomTintStopsTs(
+      cyanImg,
+      [{ value: 0, color: "#ffbe26", strength: 0.55 }],
+      0
+    );
+    const cyPx = getPixel(cyanToYellow, 0, 0);
+    assert.ok(cyPx[0] > cyPx[1] && cyPx[1] > cyPx[2], `expected warm yellow, got ${cyPx.join(",")}`);
 
     const scene = createBlankSceneDef(16, 16);
     scene.layers.push(
@@ -922,13 +987,133 @@ describe("PaceSpirit Studio core pipeline", () => {
     assert.equal(imported.meta.id, "roundtrip_scene");
     assert.equal(imported.meta.name, "往返测试场景");
     assert.equal(imported.bindingProfile?.id, "gaming_ai");
-    assert.equal(imported.sceneDef.layers.length, 2);
-    assert.equal(imported.sceneDef.layers[0].tint_palette, "custom");
-    assert.deepEqual(imported.sceneDef.layers[0].tint_stops, stops);
+    assert.equal(imported.sceneDef.layers.length, 3);
+    assert.equal(imported.sceneDef.layers[0].id, "hero_custom");
+    assert.equal(imported.sceneDef.layers[0].tint_palette, "none");
+    assert.equal(imported.sceneDef.layers[1].id, "hero_custom_tint");
+    assert.equal(imported.sceneDef.layers[1].kind, "tint");
+    assert.equal(imported.sceneDef.layers[1].target_layer_id, "hero_custom");
+    assert.equal(imported.sceneDef.layers[1].tint_palette, "custom");
+    assert.deepEqual(imported.sceneDef.layers[1].tint_stops, stops);
     assert.equal(imported.layerFrames.get("hero_custom")?.length, 1);
     assert.equal(imported.layerFrames.get("hero_custom")?.[0].ms, 240);
     assert.equal(imported.layerFrames.get("wip_empty")?.length, 0);
-    assert.equal(imported.sceneDef.layers[1].stages.length, 1);
+    assert.equal(imported.sceneDef.layers[2].stages.length, 1);
+  });
+
+  it("applies independent targeted & global tint layers cleanly without polluting untargeted sprites", () => {
+    const heroImg = createRgba(4, 4);
+    const glassImg = createRgba(4, 4);
+    for (let y = 0; y < 4; y++) {
+      for (let x = 0; x < 4; x++) {
+        setPixel(heroImg, x, y, [100, 120, 140, 255]);
+        setPixel(glassImg, x, y, [120, 180, 220, 255]);
+      }
+    }
+    const scene = createBlankSceneDef(16, 16);
+    scene.layers.push(
+      {
+        id: "hero",
+        name: "Hero",
+        kind: "sprite",
+        enabled: true,
+        x: 0,
+        y: 0,
+        scale: 1,
+        z_index: 0,
+        opacity: 1,
+        frames: [{ file: "h.png", ms: 200 }],
+        metric: "cpu.usage",
+        fallback: null,
+        playback: "loop",
+        speed_range: [1, 1],
+        level_range: [0, 100],
+        visible_gte: null,
+        visible_lte: null,
+        only_when_composite: false,
+        tint_metric: null,
+        tint_palette: "none",
+        tint_range: [0, 100],
+        stages: [],
+        opacity_metric: null,
+        opacity_metric_range: [0, 100],
+        opacity_output_range: [0.2, 1.0]
+      },
+      {
+        id: "hero_tint",
+        name: "Hero Tint",
+        kind: "tint",
+        target_layer_id: "hero",
+        enabled: true,
+        x: 0,
+        y: 0,
+        scale: 1,
+        z_index: 0,
+        opacity: 1,
+        frames: [],
+        metric: "temp.cpu",
+        fallback: null,
+        playback: "loop",
+        speed_range: [1, 1],
+        level_range: [0, 100],
+        visible_gte: null,
+        visible_lte: null,
+        only_when_composite: false,
+        tint_metric: null,
+        tint_palette: "custom",
+        tint_range: [40, 90],
+        tint_stops: [
+          { value: 40, color: "#00ff00", strength: 0 },
+          { value: 90, color: "#ff0000", strength: 1 }
+        ],
+        stages: [],
+        opacity_metric: null,
+        opacity_metric_range: [0, 100],
+        opacity_output_range: [0.2, 1.0]
+      },
+      {
+        id: "glass",
+        name: "Glass",
+        kind: "sprite",
+        enabled: true,
+        x: 8,
+        y: 0,
+        scale: 1,
+        z_index: 2,
+        opacity: 1,
+        frames: [{ file: "g.png", ms: 200 }],
+        metric: null,
+        fallback: null,
+        playback: "loop",
+        speed_range: [1, 1],
+        level_range: [0, 100],
+        visible_gte: null,
+        visible_lte: null,
+        only_when_composite: false,
+        tint_metric: null,
+        tint_palette: "none",
+        tint_range: [0, 100],
+        stages: [],
+        opacity_metric: null,
+        opacity_metric_range: [0, 100],
+        opacity_output_range: [0.2, 1.0]
+      }
+    );
+
+    const engine = new ScenePreviewEngine();
+    const out = engine.render(
+      scene,
+      new Map([
+        ["hero", [{ rgba: heroImg, ms: 200 }]],
+        ["hero_tint", []],
+        ["glass", [{ rgba: glassImg, ms: 200 }]]
+      ]),
+      makeSnapshot({ "temp.cpu": { value: 90, available: true } }),
+      50
+    );
+    const outPx = getPixel(out.canvas, 0, 0);
+    assert.ok(outPx[0] >= 200 && outPx[1] <= 10 && outPx[2] <= 10 && outPx[3] === 255);
+    assert.deepEqual(getPixel(out.canvas, 8, 0), [120, 180, 220, 255]);
   });
 
   it("provides complete zh-CN/en-US i18n parity and domain translation helpers", () => {
@@ -954,8 +1139,8 @@ describe("PaceSpirit Studio core pipeline", () => {
       assert.ok(sceneTemplateName("star_aqua_tank").includes("Star Aqua Tank"));
       assert.ok(builtinAssetName("hero_star_spin").includes("Spinning Star Spirit"));
       assert.equal(
-        localizeResolverDesc("并行 (gpu.usage(降级->cpu.usage) 75% + builtin:mem_bar)"),
-        "Parallel (gpu.usage(fallback->cpu.usage) 75% + builtin:mem_bar)"
+        localizeResolverDesc("gpu.usage(降级->cpu.usage) 75% | 水位 fan.rpm 2150rpm"),
+        "gpu.usage(fallback->cpu.usage) 75% | Fill fan.rpm 2150rpm"
       );
       assert.ok(localizeRevivalWarning("有效轮廓占比偏低（<22%）")?.includes("<22%"));
 

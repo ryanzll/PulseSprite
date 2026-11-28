@@ -126,6 +126,7 @@
             <span><span data-i18n="sc.layersStack">图层栈（</span><span id="sc-layer-count">0</span><span data-i18n="sc.layersStackClose">）</span></span>
             <div class="btn-group">
               <button id="btn-sc-add-layer" class="btn btn-xs btn-primary" type="button" data-i18n="sc.addLayer">+ 新建图层</button>
+              <button id="btn-sc-add-tint" class="btn btn-xs" type="button" data-i18n="sc.addTintLayer">+ 新建染色层</button>
               <button id="btn-sc-add-builtin" class="btn btn-xs" type="button" data-i18n="sc.addBuiltin">内置素材</button>
             </div>
           </div>
@@ -142,135 +143,144 @@
             <label><span data-i18n="sc.layerName">图层名称</span> <input type="text" id="sc-l-name" /></label>
           </div>
 
-          <div class="subcard">
-            <div class="subcard-title" data-i18n="sc.hwTitle">硬件驱动与实时试玩</div>
-            <div class="form-grid-2">
-              <label><span data-i18n="sc.followMetric">跟随指标</span> <select id="sc-l-metric"></select></label>
-              <label id="sc-l-playback-wrap"><span data-i18n="sc.playbackMode">动画响应方式</span>
-                <select id="sc-l-playback">
-                  <option value="loop" data-i18n="sc.pbLoop">恒速循环播放</option>
-                  <option value="speed" data-i18n="sc.pbSpeed">随指标变快/变慢</option>
-                  <option value="level_frame" data-i18n="sc.pbLevel">随指标换单帧 (1..N)</option>
-                  <option value="stage_anim" data-i18n="sc.pbStage">按数值分档播放动画（如少汗→多汗）</option>
-                </select>
-              </label>
-            </div>
-
-            <div id="sc-l-speed-row" class="form-grid-2 hidden">
-              <label><span data-i18n="sc.spdMin">最低倍速</span> <input type="number" id="sc-l-spd0" min="0.2" max="10" step="0.1" /></label>
-              <label><span data-i18n="sc.spdMax">最高倍速</span> <input type="number" id="sc-l-spd1" min="0.2" max="10" step="0.1" /></label>
-            </div>
-
-            <div id="sc-l-level-row" class="form-grid-2 hidden">
-              <label><span data-i18n="sc.lvlMin">映射起始值</span> <input type="number" id="sc-l-lvl0" step="1" /></label>
-              <label><span data-i18n="sc.lvlMax">映射满值</span> <input type="number" id="sc-l-lvl1" step="1" /></label>
-            </div>
-
-            <div id="sc-vis-wrap" class="sc-vis-row">
-              <label><span data-i18n="sc.visWhen">何时出现</span>
-                <select id="sc-l-vis-mode">
-                  <option value="always" data-i18n="sc.visAlways">始终显示</option>
-                  <option value="gte" data-i18n="sc.visGte">指标 ≥ 阈值时出现</option>
-                  <option value="lte" data-i18n="sc.visLte">指标 ≤ 阈值时出现</option>
-                  <option value="range" data-i18n="sc.visRange">在 [低, 高] 区间内出现</option>
-                  <option value="composite" data-i18n="sc.visComposite">仅由综合状态规则触发</option>
-                </select>
-              </label>
-              <label id="sc-l-vgte-wrap" class="hidden"><span data-i18n="sc.visGteLabel">≥ 阈值</span> <input type="number" id="sc-l-vgte" step="1" /></label>
-              <label id="sc-l-vlte-wrap" class="hidden"><span data-i18n="sc.visLteLabel">≤ 阈值</span> <input type="number" id="sc-l-vlte" step="1" /></label>
-            </div>
-
-            <div id="sc-l-metric-sim" class="inline-sim-strip"></div>
-          </div>
-
-          <div class="subcard">
-            <div id="sc-flat-frames-section">
-              <div class="subcard-title-row">
-                <span data-i18n="sc.framesTitle">动画帧</span>
-                <div class="btn-group">
-                  <button id="btn-sc-add-frame" class="btn btn-xs btn-primary" type="button" data-i18n="sc.addFrame">+ 加图/动图</button>
-                  <button id="btn-sc-add-sheet" class="btn btn-xs" type="button" data-i18n="sc.addSheet">+ 切大图</button>
-                  <button id="btn-sc-add-cutout" class="btn btn-xs" type="button" data-i18n="sc.addCutout">+ 单图去背</button>
-                </div>
-                <input type="file" id="sc-add-frame-input" accept="image/*,.gif,.png" multiple hidden />
-                <input type="file" id="sc-add-cutout-input" accept="image/*" hidden />
-              </div>
-              <div id="sc-layer-frames" class="sc-frames-strip"></div>
-            </div>
-
-            <div id="sc-l-stages-wrap" class="sc-stages-wrap hidden">
-              <div class="subcard-title-row">
-                <span data-i18n="sc.stagesTitle">分档动画（点击展开或点 ▶ 在左侧预览）</span>
-                <button id="btn-sc-add-stage" class="btn btn-xs btn-primary" type="button" data-i18n="sc.addStage">+ 添加档位</button>
-              </div>
-              <div id="sc-stage-preview-status" class="sc-stage-preview-status"></div>
-              <div id="sc-stages-summary-list" class="sc-stages-summary-list"></div>
-              <div id="sc-stage-detail-card" class="sc-stage-detail-card hidden"></div>
-              <input type="file" id="sc-stage-add-input" accept="image/*,.gif,.png" multiple hidden />
-            </div>
-          </div>
-
-          <div class="subcard">
-            <div class="subcard-title-row">
-              <span data-i18n="sc.fxTitle">附加实时效果（作用于当前动态帧）</span>
-              <div class="sc-fx-toggles">
-                <button id="btn-toggle-tint" class="btn btn-xs" type="button" data-i18n="sc.fxTintOff">+ 随指标变色</button>
-                <button id="btn-toggle-opacity" class="btn btn-xs" type="button" data-i18n="sc.fxOpacityOff">+ 随指标变透明</button>
-              </div>
-            </div>
-
-            <div id="sc-l-tint-details" class="sc-fx-panel hidden">
-              <div class="sc-fx-label" data-i18n="sc.tintSectionLabel">颜色渐变（如奔跑时按温度变红）</div>
+          <div id="sc-tint-inspector-group" class="hidden">
+            <div class="subcard">
+              <div class="subcard-title" data-i18n="sc.tintLayerTitle">独立染色层（保留深色描边）</div>
               <div class="form-grid-2">
-                <label><span data-i18n="sc.tintPalette">染色色带</span> <select id="sc-l-tpal"></select></label>
-                <label><span data-i18n="sc.tintMetric">颜色跟随指标</span> <select id="sc-l-tmetric"></select></label>
+                <label><span data-i18n="sc.tintTarget">作用目标图层</span> <select id="sc-t-target"></select></label>
+                <label><span data-i18n="sc.tintZLabel">Z层顺序</span> <input type="number" id="sc-t-z" step="1" /></label>
               </div>
-              <div id="sc-l-tint-bar" class="sc-tint-preview-bar" data-i18n-title="sc.tintBarTitle" title="当前变色渐变预览"></div>
-              <div id="sc-l-tint-preset-range" class="sc-tint-preset-bar">
+              <div id="sc-l-tint-details" class="sc-fx-panel">
                 <div class="form-grid-2">
-                  <label><span data-i18n="sc.tintStart">起始值</span> <input type="number" id="sc-l-tmin" step="1" /></label>
-                  <label><span data-i18n="sc.tintMax">满染值</span> <input type="number" id="sc-l-tmax" step="1" /></label>
+                  <label><span data-i18n="sc.tintPalette">染色色带</span> <select id="sc-l-tpal"></select></label>
+                  <label><span data-i18n="sc.followMetric">跟随指标</span> <select id="sc-l-tmetric"></select></label>
                 </div>
-                <button id="btn-sc-tint-to-custom" class="btn btn-xs" type="button" data-i18n="sc.tintToCustom">转为自定义编辑</button>
-              </div>
-              <div id="sc-l-tint-custom-wrap" class="sc-tint-custom-wrap hidden">
-                <div class="subcard-title-row">
-                  <span class="hint" data-i18n="sc.tintCustomHint">自定义渐变节点（按指标值平滑变色，强度 0% = 原色）</span>
-                  <button id="btn-sc-add-tint-stop" class="btn btn-xs btn-primary" type="button" data-i18n="sc.tintAddStop">+ 添加颜色节点</button>
+                <div id="sc-l-tint-bar" class="sc-tint-preview-bar" data-i18n-title="sc.tintBarTitle" title="当前变色渐变预览"></div>
+                <div id="sc-l-tint-preset-range" class="sc-tint-preset-bar">
+                  <div class="form-grid-2">
+                    <label><span data-i18n="sc.tintStart">起始值</span> <input type="number" id="sc-l-tmin" step="1" /></label>
+                    <label><span data-i18n="sc.tintMax">满染值</span> <input type="number" id="sc-l-tmax" step="1" /></label>
+                  </div>
+                  <button id="btn-sc-tint-to-custom" class="btn btn-xs" type="button" data-i18n="sc.tintToCustom">转为自定义编辑</button>
                 </div>
-                <div id="sc-l-tint-stops-list" class="sc-tint-stops-list"></div>
+                <div id="sc-l-tint-custom-wrap" class="sc-tint-custom-wrap hidden">
+                  <div class="subcard-title-row">
+                    <span class="hint" data-i18n="sc.tintCustomHint">自定义渐变节点（按指标值平滑变色，强度 0% = 原色）</span>
+                    <button id="btn-sc-add-tint-stop" class="btn btn-xs btn-primary" type="button" data-i18n="sc.tintAddStop">+ 添加颜色节点</button>
+                  </div>
+                  <div id="sc-l-tint-stops-list" class="sc-tint-stops-list"></div>
+                </div>
+                <div id="sc-l-tint-sim" class="inline-sim-strip"></div>
               </div>
-              <div id="sc-l-tint-sim" class="inline-sim-strip"></div>
-            </div>
-
-            <div id="sc-l-op-details" class="sc-fx-panel hidden">
-              <div class="sc-fx-label" data-i18n="sc.opSectionLabel">透明度渐变（如低电量变淡、高负载渐显）</div>
-              <label><span data-i18n="sc.opMetric">透明度跟随指标</span> <select id="sc-l-ometric"></select></label>
-              <div class="form-grid-4">
-                <label><span data-i18n="sc.opMin">起始阈值</span> <input type="number" id="sc-l-omin" step="1" /></label>
-                <label><span data-i18n="sc.opMax">结束阈值</span> <input type="number" id="sc-l-omax" step="1" /></label>
-                <label><span data-i18n="sc.opAlpha0">起始透明%</span> <input type="number" id="sc-l-oa0" min="0" max="100" step="5" /></label>
-                <label><span data-i18n="sc.opAlpha1">结束透明%</span> <input type="number" id="sc-l-oa1" min="0" max="100" step="5" /></label>
-              </div>
-              <div id="sc-l-opacity-sim" class="inline-sim-strip"></div>
             </div>
           </div>
 
-          <details id="sc-l-transform-details" class="subcard">
-            <summary id="sc-l-transform-summary" class="details-summary" data-i18n="sc.transformDefault">位置与外观 (X:0, Y:0 · 1× · 100%)</summary>
-            <div class="form-grid-4 sc-transform-grid">
-              <label>X <input type="number" id="sc-l-x" step="1" /></label>
-              <label>Y <input type="number" id="sc-l-y" step="1" /></label>
-              <label><span data-i18n="sc.posScale">缩放</span> <input type="number" id="sc-l-scale" min="0.25" max="8" step="0.25" /></label>
-              <label><span data-i18n="sc.posZ">Z层</span> <input type="number" id="sc-l-z" step="1" /></label>
+          <div id="sc-sprite-inspector-group">
+            <div class="subcard">
+              <div class="subcard-title" data-i18n="sc.hwTitle">硬件驱动与实时试玩</div>
+              <div class="form-grid-2">
+                <label><span data-i18n="sc.followMetric">跟随指标</span> <select id="sc-l-metric"></select></label>
+                <label id="sc-l-playback-wrap"><span data-i18n="sc.playbackMode">动画响应方式</span>
+                  <select id="sc-l-playback">
+                    <option value="loop" data-i18n="sc.pbLoop">恒速循环播放</option>
+                    <option value="speed" data-i18n="sc.pbSpeed">随指标变快/变慢</option>
+                    <option value="level_frame" data-i18n="sc.pbLevel">随指标换单帧 (1..N)</option>
+                    <option value="stage_anim" data-i18n="sc.pbStage">按数值分档播放动画（如少汗→多汗）</option>
+                  </select>
+                </label>
+              </div>
+
+              <div id="sc-l-speed-row" class="form-grid-2 hidden">
+                <label><span data-i18n="sc.spdMin">最低 FPS</span> <input type="number" id="sc-l-spd0" min="0.5" max="10" step="0.1" /></label>
+                <label><span data-i18n="sc.spdMax">最高 FPS</span> <input type="number" id="sc-l-spd1" min="0.5" max="10" step="0.1" /></label>
+              </div>
+
+              <div id="sc-l-level-row" class="form-grid-2 hidden">
+                <label><span data-i18n="sc.lvlMin">映射起始值</span> <input type="number" id="sc-l-lvl0" step="1" /></label>
+                <label><span data-i18n="sc.lvlMax">映射满值</span> <input type="number" id="sc-l-lvl1" step="1" /></label>
+              </div>
+
+              <div id="sc-vis-wrap" class="sc-vis-row">
+                <label><span data-i18n="sc.visWhen">何时出现</span>
+                  <select id="sc-l-vis-mode">
+                    <option value="always" data-i18n="sc.visAlways">始终显示</option>
+                    <option value="gte" data-i18n="sc.visGte">指标 ≥ 阈值时出现</option>
+                    <option value="lte" data-i18n="sc.visLte">指标 ≤ 阈值时出现</option>
+                    <option value="range" data-i18n="sc.visRange">在 [低, 高] 区间内出现</option>
+                    <option value="composite" data-i18n="sc.visComposite">仅由综合状态规则触发</option>
+                  </select>
+                </label>
+                <label id="sc-l-vgte-wrap" class="hidden"><span data-i18n="sc.visGteLabel">≥ 阈值</span> <input type="number" id="sc-l-vgte" step="1" /></label>
+                <label id="sc-l-vlte-wrap" class="hidden"><span data-i18n="sc.visLteLabel">≤ 阈值</span> <input type="number" id="sc-l-vlte" step="1" /></label>
+              </div>
+
+              <div id="sc-l-metric-sim" class="inline-sim-strip"></div>
             </div>
-            <label><span data-i18n="sc.posOpacity">透明度 (%)</span> <input type="number" id="sc-l-opacity" min="0" max="100" step="5" /></label>
-            <div class="btn-group sc-quick-place">
-              <button id="btn-sc-z-bottom" class="btn btn-xs" type="button" data-i18n="sc.zBottom">置底 (作为背景)</button>
-              <button id="btn-sc-z-top" class="btn btn-xs" type="button" data-i18n="sc.zTop">置顶 (作为前景)</button>
-              <button id="btn-sc-fit-canvas" class="btn btn-xs" type="button" data-i18n="sc.fitCanvas">重置铺齐 (0,0)</button>
+
+            <div class="subcard">
+              <div id="sc-flat-frames-section">
+                <div class="subcard-title-row">
+                  <span data-i18n="sc.framesTitle">动画帧</span>
+                  <div class="btn-group">
+                    <button id="btn-sc-add-frame" class="btn btn-xs btn-primary" type="button" data-i18n="sc.addFrame">+ 加图/动图</button>
+                    <button id="btn-sc-add-sheet" class="btn btn-xs" type="button" data-i18n="sc.addSheet">+ 切大图</button>
+                    <button id="btn-sc-add-cutout" class="btn btn-xs" type="button" data-i18n="sc.addCutout">+ 单图去背</button>
+                  </div>
+                  <input type="file" id="sc-add-frame-input" accept="image/*,.gif,.png" multiple hidden />
+                  <input type="file" id="sc-add-cutout-input" accept="image/*" hidden />
+                </div>
+                <div id="sc-layer-frames" class="sc-frames-strip"></div>
+              </div>
+
+              <div id="sc-l-stages-wrap" class="sc-stages-wrap hidden">
+                <div class="subcard-title-row">
+                  <span data-i18n="sc.stagesTitle">分档动画（点击展开或点 ▶ 在左侧预览）</span>
+                  <button id="btn-sc-add-stage" class="btn btn-xs btn-primary" type="button" data-i18n="sc.addStage">+ 添加档位</button>
+                </div>
+                <div id="sc-stage-preview-status" class="sc-stage-preview-status"></div>
+                <div id="sc-stages-summary-list" class="sc-stages-summary-list"></div>
+                <div id="sc-stage-detail-card" class="sc-stage-detail-card hidden"></div>
+                <input type="file" id="sc-stage-add-input" accept="image/*,.gif,.png" multiple hidden />
+              </div>
             </div>
-          </details>
+
+            <div class="subcard">
+              <div class="subcard-title-row">
+                <span data-i18n="sc.fxTitleOpacityOnly">透明度随指标变化（可选）</span>
+                <div class="sc-fx-toggles">
+                  <button id="btn-toggle-opacity" class="btn btn-xs" type="button" data-i18n="sc.fxOpacityOff">+ 随指标变透明</button>
+                </div>
+              </div>
+
+              <div id="sc-l-op-details" class="sc-fx-panel hidden">
+                <div class="sc-fx-label" data-i18n="sc.opSectionLabel">透明度渐变（如低电量变淡、高负载渐显）</div>
+                <label><span data-i18n="sc.opMetric">透明度跟随指标</span> <select id="sc-l-ometric"></select></label>
+                <div class="form-grid-4">
+                  <label><span data-i18n="sc.opMin">起始阈值</span> <input type="number" id="sc-l-omin" step="1" /></label>
+                  <label><span data-i18n="sc.opMax">结束阈值</span> <input type="number" id="sc-l-omax" step="1" /></label>
+                  <label><span data-i18n="sc.opAlpha0">起始透明%</span> <input type="number" id="sc-l-oa0" min="0" max="100" step="5" /></label>
+                  <label><span data-i18n="sc.opAlpha1">结束透明%</span> <input type="number" id="sc-l-oa1" min="0" max="100" step="5" /></label>
+                </div>
+                <div id="sc-l-opacity-sim" class="inline-sim-strip"></div>
+              </div>
+            </div>
+
+            <details id="sc-l-transform-details" class="subcard">
+              <summary id="sc-l-transform-summary" class="details-summary" data-i18n="sc.transformDefault">位置与外观 (X:0, Y:0 · 1× · 100%)</summary>
+              <div class="form-grid-4 sc-transform-grid">
+                <label>X <input type="number" id="sc-l-x" step="1" /></label>
+                <label>Y <input type="number" id="sc-l-y" step="1" /></label>
+                <label><span data-i18n="sc.posScale">缩放</span> <input type="number" id="sc-l-scale" min="0.25" max="8" step="0.25" /></label>
+                <label><span data-i18n="sc.posZ">Z层</span> <input type="number" id="sc-l-z" step="1" /></label>
+              </div>
+              <label><span data-i18n="sc.posOpacity">透明度 (%)</span> <input type="number" id="sc-l-opacity" min="0" max="100" step="5" /></label>
+              <div class="btn-group sc-quick-place">
+                <button id="btn-sc-z-bottom" class="btn btn-xs" type="button" data-i18n="sc.zBottom">置底 (作为背景)</button>
+                <button id="btn-sc-z-top" class="btn btn-xs" type="button" data-i18n="sc.zTop">置顶 (作为前景)</button>
+                <button id="btn-sc-fit-canvas" class="btn btn-xs" type="button" data-i18n="sc.fitCanvas">重置铺齐 (0,0)</button>
+              </div>
+            </details>
+          </div>
         </div>
       </div>
 
@@ -581,32 +591,47 @@
                 <option value="hot">hot</option>
               </select>
             </label>
-            <label><span data-i18n="tray.manualProp">道具</span>
-              <select id="preview-manual-prop"></select>
+            <label><span data-i18n="tray.manualFillStyle">水位样式</span>
+              <select id="preview-manual-fill-style">
+                <option value="backdrop" data-i18n="tray.fillStyleBackdrop">背景纯水</option>
+                <option value="body" data-i18n="tray.fillStyleBody">中空内充</option>
+                <option value="none" data-i18n="tray.fillStyleNone">关闭填充</option>
+              </select>
+            </label>
+            <label><span data-i18n="tray.manualFillLevel">水位 (0–8)</span>
+              <div class="color-picker-row">
+                <input type="range" id="preview-manual-fill-level" min="0" max="8" step="1" value="4" />
+                <code id="preview-manual-fill-level-val">4/8</code>
+              </div>
+            </label>
+            <label><span data-i18n="tray.manualFillColor">水色</span>
+              <div class="color-picker-row">
+                <input type="color" id="preview-manual-fill-color" value="#36d7cf" />
+                <code id="preview-manual-fill-color-hex">#36d7cf</code>
+              </div>
             </label>
           </div>
 
           <div class="readout-lines">
-            <div><span data-i18n="tray.readoutCombo">姿态 / 色调 / 道具：</span><strong id="out-combo">--</strong></div>
+            <div><span data-i18n="tray.readoutCombo">姿态 / 色调 / 水位：</span><strong id="out-combo">--</strong></div>
             <div><span data-i18n="tray.readoutTiming">调度帧率与时长：</span><strong id="out-timing">--</strong></div>
             <div><span data-i18n="tray.readoutDesc">解析状态描述：</span><strong id="out-desc">--</strong></div>
           </div>
-          <div id="out-hysteresis-badges" class="badges"></div>
         </div>
       </div>
 
       <div class="sim-section">
         <div class="subcard-title-row">
-          <span data-i18n="tray.simTitle">9 指标硬件模拟台（验证自由连线 / 2进5出滞回告警 / 缺传感器 Fallback）</span>
+          <span data-i18n="tray.simTitle">9 指标硬件模拟台（验证三通道联动 / 缺传感器 Fallback / 死区防抖）</span>
           <span class="muted-tag" data-i18n="tray.simCadence">每秒采样 1 次</span>
         </div>
         <div class="sim-scenarios">
           <button class="btn btn-xs" data-scenario="low" type="button" data-i18n="tray.scenLow">日常低载</button>
           <button class="btn btn-xs" data-scenario="gaming" type="button" data-i18n="tray.scenGaming">游戏高载</button>
-          <button class="btn btn-xs" data-scenario="hot_alert" type="button" data-i18n="tray.scenHot">高温告警 (86°C)</button>
+          <button class="btn btn-xs" data-scenario="hot_alert" type="button" data-i18n="tray.scenHot">高热场景 (86°C)</button>
           <button class="btn btn-xs" data-scenario="fan_alert" type="button" data-i18n="tray.scenFan">高风速 (3800rpm)</button>
           <button class="btn btn-xs" data-scenario="no_sensors" type="button" data-i18n="tray.scenNoSensors">缺传感器降级 (Fallback)</button>
-          <button class="btn btn-xs" data-scenario="mem_alert" type="button" data-i18n="tray.scenMem">内存告急 (95%)</button>
+          <button class="btn btn-xs" data-scenario="mem_alert" type="button" data-i18n="tray.scenMem">高内存 (95%)</button>
           <button class="btn btn-xs btn-primary" id="btn-sim-step" type="button" data-i18n="tray.simStep">步进 +1s</button>
         </div>
         <div id="sim-metrics-grid" class="sim-metrics-grid"></div>
@@ -647,26 +672,15 @@
       </div>
 
       <div class="subcard">
-        <div class="subcard-title" data-i18n="tray.wiringTitle">托盘主模式与核心槽位自由连线</div>
+        <div class="subcard-title" data-i18n="tray.wiringTitle">托盘主模式与三通道正交绑定</div>
         <div class="form-grid-2">
           <label><span data-i18n="tray.modeLabel">托盘模式</span>
             <select id="bind-tray-mode">
-              <option value="AUTO_PARALLEL" data-i18n="tray.modeParallel">AUTO_PARALLEL (主态+道具)</option>
-              <option value="AUTO_ROTATE" data-i18n="tray.modeRotate">AUTO_ROTATE (4-6s 慢速轮播)</option>
-              <option value="PRIORITY_ONLY" data-i18n="tray.modePriority">PRIORITY_ONLY (仅主指标)</option>
-              <option value="PINNED" data-i18n="tray.modePinned">PINNED (固定姿态)</option>
+              <option value="AUTO_PARALLEL" data-i18n="tray.modeParallel">AUTO_PARALLEL (实时三通道)</option>
+              <option value="PINNED" data-i18n="tray.modePinned">PINNED (固定预览)</option>
             </select>
           </label>
-          <label><span data-i18n="tray.rotInterval">轮播间隔</span>
-            <select id="bind-rot-interval">
-              <option value="4" data-i18n="tray.rot4">4.0 秒</option>
-              <option value="5" data-i18n="tray.rot5">5.0 秒</option>
-              <option value="6" data-i18n="tray.rot6">6.0 秒</option>
-            </select>
-          </label>
-        </div>
-        <div class="form-grid-2">
-          <label><span data-i18n="tray.pinnedState">PINNED 姿态</span>
+          <label id="wrap-pinned-state"><span data-i18n="tray.pinnedState">PINNED 姿态</span>
             <select id="bind-pinned-state">
               <option value="calm" data-i18n="tray.lv2StateCalm">calm (平静)</option>
               <option value="active" data-i18n="tray.lv2StateActive">active (活跃)</option>
@@ -675,8 +689,13 @@
               <option value="fan" data-i18n="tray.lv2StateFan">fan (吹风)</option>
             </select>
           </label>
-          <label><span data-i18n="tray.pinnedProp">PINNED 道具</span>
-            <select id="bind-pinned-prop"></select>
+        </div>
+        <div id="wrap-pinned-fill">
+          <label><span data-i18n="tray.pinnedFill">PINNED 水位格数 (0–8)</span>
+            <div class="color-picker-row">
+              <input type="range" id="bind-pinned-fill-level" min="0" max="8" step="1" value="4" />
+              <code id="bind-pinned-fill-val">4/8 · 50%</code>
+            </div>
           </label>
         </div>
 
@@ -710,42 +729,32 @@
         </div>
 
         <div class="slot-group">
-          <div class="slot-head">
-            <span class="slot-name" data-i18n-html="tray.slot3Html">槽位 3：手持道具 (<code>held_prop</code>)</span>
-            <label class="inline-check"><input type="checkbox" id="prop-enabled" /> <span data-i18n="tray.enable">启用</span></label>
-          </div>
+          <div class="slot-name" data-i18n-html="tray.slot3Html">槽位 3：单色水位填充 (<code>fill_gauge</code>)</div>
           <div class="form-grid-2">
-            <label><span data-i18n="tray.bindMetric">绑定指标</span> <select id="prop-metric"></select></label>
-            <label><span data-i18n="tray.fallback">Fallback</span> <select id="prop-fallback"></select></label>
-          </div>
-          <div class="form-grid-2">
-            <label><span data-i18n="tray.propLabel">显示道具</span> <select id="prop-id"></select></label>
-            <label><span data-i18n="tray.driverLabel">驱动模式</span>
-              <select id="prop-driver">
-                <option value="level" data-i18n="tray.driverLevel">level (档位/液位)</option>
-                <option value="rate" data-i18n="tray.driverRate">rate (转速/频次)</option>
-                <option value="none">none</option>
+            <label><span data-i18n="tray.fillStyle">填充样式</span>
+              <select id="fill-style">
+                <option value="backdrop" data-i18n="tray.fillStyleBackdrop">背景纯水</option>
+                <option value="body" data-i18n="tray.fillStyleBody">中空内充</option>
+                <option value="none" data-i18n="tray.fillStyleNone">关闭填充</option>
               </select>
             </label>
+            <label><span data-i18n="tray.fillColor">固定水色</span>
+              <div class="color-picker-row">
+                <input type="color" id="fill-color" value="#36d7cf" />
+                <code id="fill-color-hex">#36d7cf</code>
+              </div>
+            </label>
+          </div>
+          <div class="form-grid-2">
+            <label><span data-i18n="tray.bindMetric">绑定指标</span> <select id="fill-metric"></select></label>
+            <label><span data-i18n="tray.fallback">Fallback</span> <select id="fill-fallback"></select></label>
+          </div>
+          <div class="form-grid-2">
+            <label><span data-i18n="tray.fillMin">0% 起始值</span> <input type="number" id="fill-range0" step="any" /></label>
+            <label><span data-i18n="tray.fillMax">100% 满格值</span> <input type="number" id="fill-range1" step="any" /></label>
           </div>
         </div>
       </div>
-
-      <details class="subcard">
-        <summary class="details-summary">
-          <span data-i18n-html="tray.alertsSummaryHtml"><span>异常抢占告警表 (<code>alerts[]</code> · 2进5出滞回)</span></span>
-          <button id="btn-add-alert" class="btn btn-xs" type="button" data-i18n="tray.addShort">+ 新增</button>
-        </summary>
-        <div id="alerts-list" class="compact-list"></div>
-      </details>
-
-      <details class="subcard">
-        <summary class="details-summary">
-          <span data-i18n-html="tray.rotSummaryHtml"><span>轮播槽位列表 (<code>tray_rotation_slots[]</code>)</span></span>
-          <button id="btn-add-rot-slot" class="btn btn-xs" type="button" data-i18n="tray.addShort">+ 新增</button>
-        </summary>
-        <div id="rot-slots-list" class="compact-list"></div>
-      </details>
 
       <div class="subcard export-card">
         <div class="subcard-title" data-i18n="tray.exportTitle">导出标准角色包 (兼容 PaceSpirit.exe 热加载)</div>

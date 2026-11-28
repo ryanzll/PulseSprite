@@ -109,6 +109,74 @@ export function blendSourceOver(base: RgbaBuffer, overlay: RgbaBuffer): RgbaBuff
   return out;
 }
 
+function rgbToHslTs(r: number, g: number, b: number): [number, number, number] {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) * 0.5;
+  if (Math.abs(max - min) < 1e-6) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h: number;
+  if (Math.abs(max - r) < 1e-6) {
+    h = (g - b) / d + (g < b ? 6 : 0);
+  } else if (Math.abs(max - g) < 1e-6) {
+    h = (b - r) / d + 2;
+  } else {
+    h = (r - g) / d + 4;
+  }
+  return [h / 6, s, l];
+}
+
+function hueToRgbTs(p: number, q: number, t: number): number {
+  let tt = t;
+  if (tt < 0) tt += 1;
+  if (tt > 1) tt -= 1;
+  if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+  if (tt < 0.5) return q;
+  if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+  return p;
+}
+
+function hslToRgbTs(h: number, s: number, l: number): [number, number, number] {
+  if (s <= 1e-6) {
+    const v = Math.max(0, Math.min(255, l * 255));
+    return [v, v, v];
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [
+    Math.max(0, Math.min(255, hueToRgbTs(p, q, h + 1 / 3) * 255)),
+    Math.max(0, Math.min(255, hueToRgbTs(p, q, h) * 255)),
+    Math.max(0, Math.min(255, hueToRgbTs(p, q, h - 1 / 3) * 255))
+  ];
+}
+
+export function blendTintPixelTs(
+  r: number,
+  g: number,
+  b: number,
+  targetRgb: [number, number, number],
+  strength: number
+): [number, number, number] {
+  const s = Math.max(0, Math.min(1, strength));
+  if (s <= 0.01) return [r, g, b];
+  const [, , srcL] = rgbToHslTs(r / 255, g / 255, b / 255);
+  const [tgtH, tgtS, tgtL] = rgbToHslTs(targetRgb[0] / 255, targetRgb[1] / 255, targetRgb[2] / 255);
+  const colL = Math.max(0.1, Math.min(0.94, srcL * 0.65 + tgtL * 0.35));
+  const col = hslToRgbTs(tgtH, tgtS, colL);
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  const desatW = Math.min(1, s * 1.6);
+  const tintW = Math.pow(s, 0.78);
+  const px = [r, g, b];
+  const out: [number, number, number] = [0, 0, 0];
+  for (let c = 0; c < 3; c++) {
+    const base = px[c] * (1 - desatW) + lum * desatW;
+    const mixed = base * (1 - tintW) + col[c] * tintW;
+    out[c] = Math.max(0, Math.min(255, Math.round(mixed)));
+  }
+  return out;
+}
+
 export function applyMoodTint(img: RgbaBuffer, mood: MoodTintLevel): RgbaBuffer {
   if (mood === "normal") return cloneRgba(img);
   const target: [number, number, number] = mood === "hot" ? [255, 68, 48] : [255, 148, 52];
@@ -118,9 +186,10 @@ export function applyMoodTint(img: RgbaBuffer, mood: MoodTintLevel): RgbaBuffer 
     if (out.data[i + 3] === 0) continue;
     // Strictly preserve dark outlines
     if (out.data[i] < 64 && out.data[i + 1] < 64 && out.data[i + 2] < 64) continue;
-    for (let c = 0; c < 3; c++) {
-      out.data[i + c] = Math.round(out.data[i + c] * (1 - blend) + target[c] * blend);
-    }
+    const [nr, ng, nb] = blendTintPixelTs(out.data[i], out.data[i + 1], out.data[i + 2], target, blend);
+    out.data[i] = nr;
+    out.data[i + 1] = ng;
+    out.data[i + 2] = nb;
   }
   return out;
 }

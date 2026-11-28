@@ -144,6 +144,10 @@ export function buildPackV2Zip(
   if (sceneBundle) {
     normalizedScene = JSON.parse(JSON.stringify(sceneBundle.def)) as SceneDef;
     for (const layer of normalizedScene.layers) {
+      if ((layer.kind ?? "sprite") === "tint") {
+        layer.frames = [];
+        continue;
+      }
       const frames = sceneBundle.layerFrames.get(layer.id) ?? [];
       layer.frames = frames.map((f, idx) => {
         const fname = `frame_${String(idx + 1).padStart(2, "0")}.png`;

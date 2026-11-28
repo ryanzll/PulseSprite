@@ -1,4 +1,4 @@
-import type { SceneDef, SceneLayerDef } from "./sceneTypes.ts";
+import { upgradeLegacyEmbeddedTints, type SceneDef, type SceneLayerDef } from "./sceneTypes.ts";
 import type { BindingProfile, FrameDef, RgbaBuffer } from "./types.ts";
 import type { PackMeta } from "./zipExporter.ts";
 
@@ -100,6 +100,8 @@ function normalizeSceneLayer(raw: Partial<SceneLayerDef>, idx: number): SceneLay
   return {
     id: raw.id ?? `layer_${idx + 1}`,
     name: raw.name ?? `图层 ${idx + 1}`,
+    kind: raw.kind === "tint" ? "tint" : "sprite",
+    target_layer_id: raw.target_layer_id ?? null,
     enabled: raw.enabled ?? true,
     x: raw.x ?? 0,
     y: raw.y ?? 0,
@@ -111,6 +113,10 @@ function normalizeSceneLayer(raw: Partial<SceneLayerDef>, idx: number): SceneLay
     fallback: raw.fallback ?? null,
     playback: raw.playback ?? "loop",
     speed_range: raw.speed_range ?? [0.6, 3.0],
+    fps_range:
+      Array.isArray(raw.fps_range) && raw.fps_range.length === 2
+        ? [Number(raw.fps_range[0]) || 0.5, Number(raw.fps_range[1]) || 3.0]
+        : null,
     level_range: raw.level_range ?? [0, 100],
     visible_gte: raw.visible_gte ?? null,
     visible_lte: raw.visible_lte ?? null,
@@ -123,6 +129,28 @@ function normalizeSceneLayer(raw: Partial<SceneLayerDef>, idx: number): SceneLay
     opacity_metric: raw.opacity_metric ?? null,
     opacity_metric_range: raw.opacity_metric_range ?? [0, 100],
     opacity_output_range: raw.opacity_output_range ?? [0.2, 1.0]
+  };
+}
+
+function normalizeBindingProfile(raw?: BindingProfile): BindingProfile | undefined {
+  if (!raw) return undefined;
+  const fg = raw.tray_bindings?.fill_gauge;
+  return {
+    ...raw,
+    tray_mode: raw.tray_mode === "PINNED" ? "PINNED" : "AUTO_PARALLEL",
+    pinned_fill_level: raw.pinned_fill_level ?? 4,
+    tray_bindings: {
+      ...raw.tray_bindings,
+      fill_gauge: fg ?? {
+        style: "backdrop",
+        metric: "mem.usage",
+        fallback: null,
+        color: "#36d7cf",
+        range: [0, 100]
+      }
+    },
+    alerts: [],
+    tray_rotation_slots: []
   };
 }
 
@@ -189,12 +217,19 @@ export async function importPackFromFileMap(
     const sceneDef: SceneDef = {
       width: Math.min(256, Math.max(32, Math.round(manifest.scene.width ?? 64))),
       height: Math.min(256, Math.max(32, Math.round(manifest.scene.height ?? 64))),
-      layers: manifest.scene.layers.map((l, idx) => normalizeSceneLayer(l, idx)),
+      layers: upgradeLegacyEmbeddedTints(
+        manifest.scene.layers.map((l, idx) => normalizeSceneLayer(l, idx))
+      ),
       composite_rules: Array.isArray(manifest.scene.composite_rules) ? manifest.scene.composite_rules : []
     };
 
     const layerFrames = new Map<string, { rgba: RgbaBuffer; ms: number }[]>();
     for (const layer of sceneDef.layers) {
+      if ((layer.kind ?? "sprite") === "tint") {
+        layer.frames = [];
+        layerFrames.set(layer.id, []);
+        continue;
+      }
       const decodedList: { rgba: RgbaBuffer; ms: number }[] = [];
       for (const fRaw of layer.frames) {
         const fd = normalizeFrameDef(fRaw);
@@ -216,7 +251,7 @@ export async function importPackFromFileMap(
       meta,
       sceneDef,
       layerFrames,
-      bindingProfile: manifest.default_bindings,
+      bindingProfile: normalizeBindingProfile(manifest.default_bindings),
       importedFromClassicTray: false
     };
   }
@@ -273,7 +308,7 @@ export async function importPackFromFileMap(
     meta,
     sceneDef,
     layerFrames: new Map([["hero", heroFrames]]),
-    bindingProfile: manifest.default_bindings,
+    bindingProfile: normalizeBindingProfile(manifest.default_bindings),
     importedFromClassicTray: true
   };
 }

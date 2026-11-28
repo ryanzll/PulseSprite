@@ -139,6 +139,43 @@ function clipBadgeSquare(src: RgbaBuffer, mode: "badge_circle" | "badge_rounded"
   return out;
 }
 
+export function cropToUnionBox(frames: RgbaBuffer[]): RgbaBuffer[] {
+  if (frames.length === 0) return [];
+  let minX = frames[0].width;
+  let maxX = -1;
+  let minY = frames[0].height;
+  let maxY = -1;
+  for (const src of frames) {
+    for (let y = 0; y < src.height; y++) {
+      for (let x = 0; x < src.width; x++) {
+        const idx = (y * src.width + x) * 4;
+        if (src.data[idx + 3] >= 128) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) {
+    return frames.map((f) => cloneRgba(f));
+  }
+  const cw = maxX - minX + 1;
+  const ch = maxY - minY + 1;
+  return frames.map((src) => {
+    const out = createRgba(cw, ch);
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        if (minX + x < src.width && minY + y < src.height) {
+          setPixel(out, x, y, getPixel(src, minX + x, minY + y));
+        }
+      }
+    }
+    return out;
+  });
+}
+
 function cropTight(src: RgbaBuffer): RgbaBuffer {
   let minX = src.width;
   let maxX = -1;
@@ -233,13 +270,14 @@ function downscaleNearestTo(src: RgbaBuffer, dstW: number, dstH: number): RgbaBu
   return out;
 }
 
-export function normalizeToTray16(
+export function normalizeToTraySize(
   trimmed: RgbaBuffer,
+  targetPx: number,
   addOutline: boolean,
   scalingMode: ScalingMode
 ): RgbaBuffer {
-  const maxW = addOutline ? 12 : 14;
-  const maxH = addOutline ? 13 : 15;
+  const maxW = addOutline ? Math.max(2, targetPx - 2) : targetPx;
+  const maxH = addOutline ? Math.max(2, targetPx - 2) : targetPx;
   const scale = Math.min(maxW / Math.max(1, trimmed.width), maxH / Math.max(1, trimmed.height));
   const fitW = Math.max(1, Math.round(trimmed.width * scale));
   const fitH = Math.max(1, Math.round(trimmed.height * scale));
@@ -252,11 +290,9 @@ export function normalizeToTray16(
     ? downscaleNearestTo(trimmed, fitW, fitH)
     : downscaleBoxCrisp(trimmed, fitW, fitH);
 
-  const canvas = createRgba(16, 16);
-  // Foot anchor (0.5, 1.0): bottom row pinned to y = 14 (if outline adds bottom row at y=15) or y = 15
-  const bottomY = addOutline ? 14 : 15;
-  const ox = Math.floor((16 - fitW) / 2);
-  const oy = Math.max(addOutline ? 1 : 0, bottomY - fitH + 1);
+  const canvas = createRgba(targetPx, targetPx);
+  const ox = Math.floor((targetPx - fitW) / 2);
+  const oy = Math.floor((targetPx - fitH) / 2);
 
   for (let y = 0; y < fitH; y++) {
     for (let x = 0; x < fitW; x++) {
@@ -273,20 +309,28 @@ export function normalizeToTray16(
 
   const outlined = cloneRgba(canvas);
   const dark: [number, number, number, number] = [16, 18, 28, 255];
-  for (let y = 0; y < 16; y++) {
-    for (let x = 0; x < 16; x++) {
+  for (let y = 0; y < targetPx; y++) {
+    for (let x = 0; x < targetPx; x++) {
       if (getPixel(canvas, x, y)[3] > 0) continue;
       const hasNeighbor =
         (x > 0 && getPixel(canvas, x - 1, y)[3] > 0) ||
-        (x < 15 && getPixel(canvas, x + 1, y)[3] > 0) ||
+        (x < targetPx - 1 && getPixel(canvas, x + 1, y)[3] > 0) ||
         (y > 0 && getPixel(canvas, x, y - 1)[3] > 0) ||
-        (y < 15 && getPixel(canvas, x, y + 1)[3] > 0);
+        (y < targetPx - 1 && getPixel(canvas, x, y + 1)[3] > 0);
       if (hasNeighbor) {
         setPixel(outlined, x, y, dark);
       }
     }
   }
   return outlined;
+}
+
+export function normalizeToTray16(
+  trimmed: RgbaBuffer,
+  addOutline: boolean,
+  scalingMode: ScalingMode
+): RgbaBuffer {
+  return normalizeToTraySize(trimmed, 16, addOutline, scalingMode);
 }
 
 export function preprocessSingleImage(src: RgbaBuffer, opts: RevivalOptions): RevivalResult {
@@ -435,7 +479,7 @@ export function bakePixelSafeTrayStates(base16: RgbaBuffer): BakedTrayStates {
   const fFan2 = skewUpperRight(base16, 2);
 
   return {
-    calm: [makeMultiSizeFrame(fOrig, 1600), makeMultiSizeFrame(fSquash, 200)],
+    calm: [makeMultiSizeFrame(fOrig, 550), makeMultiSizeFrame(fSquash, 450)],
     active: [
       makeMultiSizeFrame(fOrig, 450),
       makeMultiSizeFrame(fUp, 450),
