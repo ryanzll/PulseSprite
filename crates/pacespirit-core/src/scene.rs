@@ -73,12 +73,40 @@ pub enum TintPalette {
     Custom,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TintCurveMode {
+    #[default]
+    Linear,
+    Step,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TintStopDef {
     pub value: f64,
     pub color: String,
     #[serde(default = "default_tint_strength")]
     pub strength: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SceneStageOverrideDef {
+    pub min_value: f64,
+    pub stage_index: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SpeedStopDef {
+    pub value: f64,
+    pub speed_pct: f32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SceneLayerKind {
+    #[default]
+    Sprite,
+    Tint,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -101,6 +129,10 @@ pub enum CompositeMatchMode {
 pub struct SceneLayerDef {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub kind: SceneLayerKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_layer_id: Option<String>,
     #[serde(default = "default_true")]
     pub enabled: bool,
     #[serde(default)]
@@ -113,6 +145,7 @@ pub struct SceneLayerDef {
     pub z_index: i32,
     #[serde(default = "default_opacity")]
     pub opacity: f32,
+    #[serde(default)]
     pub frames: Vec<FrameDef>,
     #[serde(default)]
     pub metric: Option<String>,
@@ -122,6 +155,8 @@ pub struct SceneLayerDef {
     pub playback: LayerPlaybackMode,
     #[serde(default = "default_speed_range")]
     pub speed_range: [f32; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps_range: Option<[f32; 2]>,
     #[serde(default = "default_level_range")]
     pub level_range: [f64; 2],
     #[serde(default)]
@@ -188,18 +223,42 @@ pub struct SceneDef {
 /// Lightweight per-layer runtime binding overrides exposed in the client Settings window.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct SceneLayerOverride {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metric: Option<Option<String>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible_gte: Option<Option<f64>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible_lte: Option<Option<f64>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tint_metric: Option<Option<String>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tint_palette: Option<TintPalette>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint_stops: Option<Vec<TintStopDef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint_mode: Option<TintCurveMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage_min_values: Option<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_stages: Option<Vec<SceneStageOverrideDef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_range: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps_range: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_stops: Option<Vec<SpeedStopDef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity_metric: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linear_pct_range: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linear_stage_range: Option<[usize; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity_output_range: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_normalized: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -247,7 +306,7 @@ pub fn validate_scene_def(scene: &SceneDef) -> Result<(), String> {
         if !ids.insert(lid.to_string()) {
             return Err(format!("duplicate scene layer id '{}'", layer.id));
         }
-        if layer.frames.is_empty() {
+        if layer.kind == SceneLayerKind::Sprite && layer.frames.is_empty() {
             return Err(format!("scene layer '{}' has no frames", layer.id));
         }
         for f in &layer.frames {
@@ -277,6 +336,165 @@ pub fn validate_scene_def(scene: &SceneDef) -> Result<(), String> {
     Ok(())
 }
 
+fn clean_target_layer_id(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "__all__")
+}
+
+/// Evaluate speed percentage stops (each `speed_pct` in 0..=100) into a 0.0..=1.0 ratio.
+pub fn eval_speed_stops(stops: &[SpeedStopDef], val: f64) -> f32 {
+    if stops.is_empty() {
+        return 0.0;
+    }
+    let mut sorted: Vec<&SpeedStopDef> = stops.iter().collect();
+    sorted.sort_by(|a, b| a.value.total_cmp(&b.value));
+    if val <= sorted[0].value {
+        return (sorted[0].speed_pct / 100.0).clamp(0.0, 1.0);
+    }
+    let last = sorted[sorted.len() - 1];
+    if val >= last.value {
+        return (last.speed_pct / 100.0).clamp(0.0, 1.0);
+    }
+    for pair in sorted.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if val >= a.value && val <= b.value {
+            let span = (b.value - a.value).max(1e-6);
+            let t = ((val - a.value) / span) as f32;
+            let pct = a.speed_pct + (b.speed_pct - a.speed_pct) * t;
+            return (pct / 100.0).clamp(0.0, 1.0);
+        }
+    }
+    (last.speed_pct / 100.0).clamp(0.0, 1.0)
+}
+
+fn pick_custom_stage_index(
+    ov: Option<&SceneLayerOverride>,
+    max_len: usize,
+    pct_opt: Option<f64>,
+    fallback_lowest: bool,
+) -> Option<usize> {
+    let cstages = ov
+        .and_then(|o| o.custom_stages.as_deref())
+        .filter(|s| !s.is_empty())?;
+    let valid: Vec<&SceneStageOverrideDef> =
+        cstages.iter().filter(|cs| cs.stage_index < max_len).collect();
+    if valid.is_empty() {
+        return None;
+    }
+    let picked = if let Some(pct) = pct_opt {
+        valid
+            .iter()
+            .copied()
+            .filter(|cs| pct >= cs.min_value)
+            .max_by(|a, b| a.min_value.total_cmp(&b.min_value))
+            .or_else(|| {
+                if fallback_lowest {
+                    valid
+                        .iter()
+                        .copied()
+                        .min_by(|a, b| a.min_value.total_cmp(&b.min_value))
+                } else {
+                    None
+                }
+            })
+    } else if fallback_lowest {
+        valid
+            .iter()
+            .copied()
+            .min_by(|a, b| a.min_value.total_cmp(&b.min_value))
+    } else {
+        None
+    };
+    picked.map(|cs| cs.stage_index)
+}
+
+fn remap_linear_ratio(pct: f64, linear_range: Option<[f64; 2]>, fallback_ratio: f32) -> f32 {
+    if let Some([lo_pct, hi_pct]) = linear_range {
+        if (hi_pct - lo_pct).abs() > 1e-6 {
+            ((pct - lo_pct) / (hi_pct - lo_pct)).clamp(0.0, 1.0) as f32
+        } else if pct >= lo_pct {
+            1.0
+        } else {
+            0.0
+        }
+    } else {
+        fallback_ratio
+    }
+}
+
+fn lerp_stage_index(max_len: usize, bounds: Option<[usize; 2]>, r_lin: f32) -> usize {
+    if max_len <= 1 {
+        return 0;
+    }
+    let last = max_len - 1;
+    let [s0, s1] = bounds
+        .map(|[a, b]| [a.min(last), b.min(last)])
+        .unwrap_or([0, last]);
+    let idx_f = (s0 as f32) + ((s1 as f32) - (s0 as f32)) * r_lin.clamp(0.0, 1.0);
+    (idx_f.round() as isize).clamp(0, last as isize) as usize
+}
+
+/// Upgrade legacy `Sprite` layers that still carry embedded `tint_palette != None`
+/// into separate companion `SceneLayerKind::Tint` layers targeting those sprites.
+pub fn upgrade_embedded_layer_tints(scene: &mut SceneDef) {
+    let mut existing_ids: HashSet<String> = scene.layers.iter().map(|l| l.id.clone()).collect();
+    let mut upgraded = Vec::with_capacity(scene.layers.len() + 2);
+    for mut layer in scene.layers.drain(..) {
+        if layer.kind == SceneLayerKind::Sprite && layer.tint_palette != TintPalette::None {
+            let base = format!("{}_tint", layer.id);
+            let mut tint_id = base.clone();
+            let mut idx = 2usize;
+            while !existing_ids.insert(tint_id.clone()) {
+                tint_id = format!("{base}_{idx}");
+                idx += 1;
+            }
+            let tint_name = if layer.name.contains("染色") {
+                layer.name.clone()
+            } else {
+                format!("{} · 本体染色", layer.name)
+            };
+            let tint_metric = layer.tint_metric.clone().or_else(|| layer.metric.clone());
+            let tint_layer = SceneLayerDef {
+                id: tint_id,
+                name: tint_name,
+                kind: SceneLayerKind::Tint,
+                target_layer_id: Some(layer.id.clone()),
+                enabled: layer.enabled,
+                x: 0,
+                y: 0,
+                scale: 1.0,
+                z_index: layer.z_index,
+                opacity: 1.0,
+                frames: Vec::new(),
+                metric: tint_metric,
+                fallback: layer.fallback.clone(),
+                playback: LayerPlaybackMode::Loop,
+                speed_range: default_speed_range(),
+                fps_range: None,
+                level_range: default_level_range(),
+                visible_gte: layer.visible_gte,
+                visible_lte: layer.visible_lte,
+                only_when_composite: layer.only_when_composite,
+                tint_metric: None,
+                tint_palette: layer.tint_palette,
+                tint_range: layer.tint_range,
+                tint_stops: std::mem::take(&mut layer.tint_stops),
+                stages: Vec::new(),
+                opacity_metric: None,
+                opacity_metric_range: default_level_range(),
+                opacity_output_range: default_opacity_output_range(),
+            };
+            layer.tint_palette = TintPalette::None;
+            layer.tint_metric = None;
+            upgraded.push(layer);
+            upgraded.push(tint_layer);
+        } else {
+            upgraded.push(layer);
+        }
+    }
+    scene.layers = upgraded;
+}
+
 pub fn parse_hex_rgb(hex: &str) -> Option<[f32; 3]> {
     let trimmed = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
     if trimmed.len() != 6 {
@@ -301,10 +519,10 @@ fn blend_tint_rgb(img: &RgbaImage, target_rgb: [f32; 3], strength: f32) -> RgbaI
         if px[0] < 64 && px[1] < 64 && px[2] < 64 {
             continue;
         }
-        for c in 0..3 {
-            let mixed = px[c] as f32 * (1.0 - s) + target_rgb[c] * s;
-            px[c] = mixed.round().clamp(0.0, 255.0) as u8;
-        }
+        let recolored = crate::compositor::blend_tint_pixel([px[0], px[1], px[2]], target_rgb, s);
+        px[0] = recolored[0];
+        px[1] = recolored[1];
+        px[2] = recolored[2];
     }
     RgbaImage {
         width: img.width,
@@ -313,9 +531,14 @@ fn blend_tint_rgb(img: &RgbaImage, target_rgb: [f32; 3], strength: f32) -> RgbaI
     }
 }
 
-/// Applies smooth multi-stop custom color gradient tinting for a metric value while
-/// strictly preserving dark outlines (`r < 64 && g < 64 && b < 64`).
-pub fn apply_custom_tint_stops(img: &RgbaImage, stops: &[TintStopDef], val: f64) -> RgbaImage {
+/// Applies custom multi-stop tinting using either smooth linear interpolation or hard threshold
+/// steps while strictly preserving dark outlines (`r < 64 && g < 64 && b < 64`).
+pub fn apply_custom_tint_stops_with_mode(
+    img: &RgbaImage,
+    stops: &[TintStopDef],
+    val: f64,
+    mode: TintCurveMode,
+) -> RgbaImage {
     let mut valid: Vec<(f64, [f32; 3], f32)> = stops
         .iter()
         .filter_map(|s| parse_hex_rgb(&s.color).map(|rgb| (s.value, rgb, s.strength.clamp(0.0, 1.0))))
@@ -325,7 +548,15 @@ pub fn apply_custom_tint_stops(img: &RgbaImage, stops: &[TintStopDef], val: f64)
     }
     valid.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-    let (target_rgb, strength) = if val <= valid[0].0 {
+    let (target_rgb, strength) = if mode == TintCurveMode::Step {
+        let chosen = valid
+            .iter()
+            .copied()
+            .filter(|s| val >= s.0)
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap_or(valid[0]);
+        (chosen.1, chosen.2)
+    } else if val <= valid[0].0 {
         (valid[0].1, valid[0].2)
     } else if val >= valid[valid.len() - 1].0 {
         let last = valid[valid.len() - 1];
@@ -352,6 +583,12 @@ pub fn apply_custom_tint_stops(img: &RgbaImage, stops: &[TintStopDef], val: f64)
     };
 
     blend_tint_rgb(img, target_rgb, strength)
+}
+
+/// Applies smooth multi-stop custom color gradient tinting for a metric value while
+/// strictly preserving dark outlines (`r < 64 && g < 64 && b < 64`).
+pub fn apply_custom_tint_stops(img: &RgbaImage, stops: &[TintStopDef], val: f64) -> RgbaImage {
+    apply_custom_tint_stops_with_mode(img, stops, val, TintCurveMode::Linear)
 }
 
 /// Applies smooth procedural palette tinting to non-dark interior pixels while strictly
@@ -397,6 +634,13 @@ fn normalized_range(val: f64, range: [f64; 2]) -> f32 {
         range[0] + 1.0
     };
     ((val - lo) / (hi - lo)).clamp(0.0, 1.0) as f32
+}
+
+fn clean_metric_key(raw: Option<&str>) -> Option<&str> {
+    match raw {
+        Some("") | Some("none") | Some("__none__") | None => None,
+        Some(other) => Some(other),
+    }
 }
 
 fn blit_scaled_over(
@@ -459,6 +703,175 @@ fn blit_scaled_over(
             dst.set_pixel(ux, uy, mixed);
         }
     }
+}
+
+struct ResolvedLayerEval<'a> {
+    eff_metric: Option<&'a str>,
+    use_norm: bool,
+    metric_reading: Option<(&'a str, &'a pacespirit_telemetry::MetricReading)>,
+    eff_val: Option<f64>,
+    is_forced_shown: bool,
+}
+
+fn eval_layer_visibility<'a>(
+    layer: &'a SceneLayerDef,
+    ov: Option<&'a SceneLayerOverride>,
+    snapshot: Option<&'a TelemetrySnapshot>,
+    forced_show: &HashSet<String>,
+    forced_hide: &HashSet<String>,
+) -> Option<ResolvedLayerEval<'a>> {
+    let enabled = ov.and_then(|o| o.enabled).unwrap_or(layer.enabled);
+    if !enabled || forced_hide.contains(&layer.id) {
+        return None;
+    }
+
+    let is_forced_shown = forced_show.contains(&layer.id);
+    if layer.only_when_composite && !is_forced_shown {
+        return None;
+    }
+
+    let fallback_layer_metric = if layer.kind == SceneLayerKind::Tint {
+        layer.metric.as_deref().or(layer.tint_metric.as_deref())
+    } else {
+        layer.metric.as_deref()
+    };
+    let raw_eff_metric = ov
+        .and_then(|o| o.metric.as_ref().map(|m| m.as_deref()))
+        .unwrap_or(fallback_layer_metric);
+    let eff_metric = clean_metric_key(raw_eff_metric);
+    let is_metric_changed = eff_metric != clean_metric_key(fallback_layer_metric);
+    let use_norm = ov
+        .and_then(|o| o.use_normalized)
+        .unwrap_or(is_metric_changed);
+
+    let metric_reading = eff_metric.and_then(|key| {
+        snapshot.and_then(|s| resolve_metric(s, key, layer.fallback.as_deref()))
+    });
+    let eff_val = metric_reading.as_ref().map(|(resolved_key, reading)| {
+        let fallback_used = eff_metric.is_some_and(|primary| *resolved_key != primary);
+        if use_norm || fallback_used {
+            (reading.ratio * 100.0).clamp(0.0, 100.0)
+        } else {
+            reading.value
+        }
+    });
+
+    if !is_forced_shown {
+        let eff_gte = ov.and_then(|o| o.visible_gte).unwrap_or(layer.visible_gte);
+        let eff_lte = ov.and_then(|o| o.visible_lte).unwrap_or(layer.visible_lte);
+        if let Some(gte) = eff_gte {
+            if !eff_val.is_some_and(|v| v >= gte) {
+                return None;
+            }
+        }
+        if let Some(lte) = eff_lte {
+            if !eff_val.is_some_and(|v| v <= lte) {
+                return None;
+            }
+        }
+    }
+
+    Some(ResolvedLayerEval {
+        eff_metric,
+        use_norm,
+        metric_reading,
+        eff_val,
+        is_forced_shown,
+    })
+}
+
+fn apply_tint_from_layer_config(
+    img: &RgbaImage,
+    layer: &SceneLayerDef,
+    ov: Option<&SceneLayerOverride>,
+    eval: &ResolvedLayerEval<'_>,
+    snapshot: Option<&TelemetrySnapshot>,
+    override_tint: Option<TintPalette>,
+) -> (RgbaImage, bool) {
+    let eff_palette = override_tint
+        .or_else(|| ov.and_then(|o| o.tint_palette))
+        .unwrap_or(layer.tint_palette);
+    if eff_palette == TintPalette::None {
+        return (img.clone(), false);
+    }
+
+    let (eff_tint_metric, tint_reading, tint_use_norm, has_tint_binding) =
+        if layer.kind == SceneLayerKind::Tint {
+            let has_binding = eval.eff_metric.is_some();
+            let reading = eval.metric_reading;
+            let use_norm = ov.and_then(|o| o.tint_stops.as_ref()).is_some() || eval.use_norm;
+            (eval.eff_metric, reading, use_norm, has_binding)
+        } else {
+            let raw_eff_tint_metric = ov
+                .and_then(|o| o.tint_metric.as_ref().map(|m| m.as_deref()))
+                .unwrap_or(layer.tint_metric.as_deref());
+            let eff_tint_metric = clean_metric_key(raw_eff_tint_metric);
+            let tint_use_norm = ov.and_then(|o| o.tint_stops.as_ref()).is_some()
+                || (eff_tint_metric.is_none() && eval.use_norm);
+            let reading = if let Some(tkey) = eff_tint_metric {
+                snapshot.and_then(|s| s.metrics.get(tkey).filter(|m| m.available).map(|m| (tkey, m)))
+            } else if eval.eff_metric.is_some() {
+                eval.metric_reading
+            } else {
+                None
+            };
+            let has_binding = eff_tint_metric.is_some() || eval.eff_metric.is_some();
+            (eff_tint_metric, reading, tint_use_norm, has_binding)
+        };
+
+    let eff_stops = ov
+        .and_then(|o| o.tint_stops.as_deref())
+        .unwrap_or(&layer.tint_stops);
+
+    let resolved_tint_val = if override_tint.is_some() {
+        None
+    } else {
+        tint_reading.map(|(resolved_key, m)| {
+            let fallback_used = eff_tint_metric.is_some_and(|primary| resolved_key != primary);
+            if tint_use_norm || fallback_used {
+                (m.ratio * 100.0).clamp(0.0, 100.0)
+            } else {
+                m.value
+            }
+        })
+    };
+
+    if eff_palette == TintPalette::Custom && override_tint.is_none() {
+        let eff_tint_mode = ov.and_then(|o| o.tint_mode).unwrap_or(TintCurveMode::Linear);
+        let out = if eff_stops.is_empty() {
+            img.clone()
+        } else if let Some(val) = resolved_tint_val {
+            apply_custom_tint_stops_with_mode(img, eff_stops, val, eff_tint_mode)
+        } else if !has_tint_binding {
+            let fallback_val = eff_stops
+                .iter()
+                .map(|s| s.value)
+                .fold(f64::NEG_INFINITY, f64::max);
+            apply_custom_tint_stops_with_mode(img, eff_stops, fallback_val, eff_tint_mode)
+        } else {
+            img.clone()
+        };
+        return (out, false);
+    }
+
+    let tint_ratio = if override_tint.is_some() {
+        1.0
+    } else if let Some((_, m)) = tint_reading {
+        if tint_use_norm {
+            (m.ratio as f32).clamp(0.0, 1.0)
+        } else if let Some(val) = resolved_tint_val {
+            normalized_range(val, layer.tint_range)
+        } else {
+            0.0
+        }
+    } else if !has_tint_binding {
+        0.8
+    } else {
+        0.0
+    };
+    let hot = matches!(eff_palette, TintPalette::Thermal | TintPalette::AlertRed)
+        && tint_ratio >= 0.72;
+    (apply_palette_tint(img, eff_palette, tint_ratio), hot)
 }
 
 #[derive(Default)]
@@ -535,41 +948,37 @@ impl SceneRuntime {
         let mut sorted_layers: Vec<&SceneLayerDef> = loaded.def.layers.iter().collect();
         sorted_layers.sort_by_key(|l| l.z_index);
 
+        let mut targeted_tints: HashMap<&str, Vec<(&SceneLayerDef, Option<&SceneLayerOverride>, ResolvedLayerEval<'_>)>> =
+            HashMap::new();
+        for layer in &sorted_layers {
+            if layer.kind != SceneLayerKind::Tint {
+                continue;
+            }
+            if let Some(target_id) = clean_target_layer_id(layer.target_layer_id.as_deref()) {
+                let ov = overrides.and_then(|o| o.layer_overrides.get(&layer.id));
+                if let Some(eval) = eval_layer_visibility(layer, ov, snapshot, &forced_show, &forced_hide) {
+                    targeted_tints.entry(target_id).or_default().push((layer, ov, eval));
+                }
+            }
+        }
+
         let mut canvas = RgbaImage::new_transparent(loaded.def.width, loaded.def.height);
         let mut is_hot = false;
 
         for layer in sorted_layers {
             let ov = overrides.and_then(|o| o.layer_overrides.get(&layer.id));
-            let enabled = ov.and_then(|o| o.enabled).unwrap_or(layer.enabled);
-            if !enabled || forced_hide.contains(&layer.id) {
+            let Some(eval) = eval_layer_visibility(layer, ov, snapshot, &forced_show, &forced_hide) else {
                 continue;
-            }
+            };
 
-            let is_forced_shown = forced_show.contains(&layer.id);
-            if layer.only_when_composite && !is_forced_shown {
+            if layer.kind == SceneLayerKind::Tint {
+                if clean_target_layer_id(layer.target_layer_id.as_deref()).is_none() {
+                    let (next_canvas, hot) =
+                        apply_tint_from_layer_config(&canvas, layer, ov, &eval, snapshot, override_tint);
+                    canvas = next_canvas;
+                    is_hot |= hot;
+                }
                 continue;
-            }
-
-            let eff_metric = ov
-                .and_then(|o| o.metric.as_ref().map(|m| m.as_deref()))
-                .unwrap_or(layer.metric.as_deref());
-            let metric_reading = eff_metric.and_then(|key| {
-                snapshot.and_then(|s| resolve_metric(s, key, layer.fallback.as_deref()))
-            });
-
-            if !is_forced_shown {
-                let eff_gte = ov.and_then(|o| o.visible_gte).unwrap_or(layer.visible_gte);
-                let eff_lte = ov.and_then(|o| o.visible_lte).unwrap_or(layer.visible_lte);
-                if let Some(gte) = eff_gte {
-                    if !metric_reading.as_ref().is_some_and(|r| r.1.value >= gte) {
-                        continue;
-                    }
-                }
-                if let Some(lte) = eff_lte {
-                    if !metric_reading.as_ref().is_some_and(|r| r.1.value <= lte) {
-                        continue;
-                    }
-                }
             }
 
             let Some(frames) = loaded.layer_frames.get(&layer.id) else {
@@ -579,10 +988,15 @@ impl SceneRuntime {
                 continue;
             }
 
+            let eff_metric = eval.eff_metric;
+            let use_norm = eval.use_norm;
+            let metric_reading = eval.metric_reading;
+            let eff_val = eval.eff_val;
+
             let ratio = metric_reading
                 .as_ref()
                 .map(|(resolved_key, reading)| {
-                    if eff_metric.is_some_and(|primary| *resolved_key != primary) {
+                    if use_norm || eff_metric.is_some_and(|primary| *resolved_key != primary) {
                         (reading.ratio as f32).clamp(0.0, 1.0)
                     } else {
                         normalized_range(reading.value, layer.level_range)
@@ -590,30 +1004,104 @@ impl SceneRuntime {
                 })
                 .unwrap_or(0.0);
 
+            let lin_ratio = remap_linear_ratio(
+                (ratio as f64) * 100.0,
+                ov.and_then(|o| o.linear_pct_range),
+                ratio,
+            );
+
             let frame_idx = match layer.playback {
                 LayerPlaybackMode::LevelFrame => {
                     if frames.len() == 1 {
                         0
+                    } else if let Some(idx) = pick_custom_stage_index(
+                        ov,
+                        frames.len(),
+                        metric_reading
+                            .as_ref()
+                            .map(|(_, r)| (r.ratio * 100.0).clamp(0.0, 100.0)),
+                        true,
+                    ) {
+                        idx
                     } else {
-                        ((ratio * (frames.len() - 1) as f32).round() as usize)
-                            .min(frames.len() - 1)
+                        lerp_stage_index(
+                            frames.len(),
+                            ov.and_then(|o| o.linear_stage_range),
+                            lin_ratio,
+                        )
                     }
                 }
                 LayerPlaybackMode::StageAnim => {
-                    let chosen_stage = if !layer.stages.is_empty() {
-                        let matched = metric_reading.as_ref().and_then(|r| {
+                    let custom_match: Option<&LayerStageDef> = pick_custom_stage_index(
+                        ov,
+                        layer.stages.len(),
+                        metric_reading
+                            .as_ref()
+                            .map(|(_, r)| (r.ratio * 100.0).clamp(0.0, 100.0)),
+                        eff_metric.is_none() || eval.is_forced_shown,
+                    )
+                    .map(|idx| &layer.stages[idx]);
+
+                    let has_custom_stages = ov
+                        .and_then(|o| o.custom_stages.as_deref())
+                        .is_some_and(|s| !s.is_empty());
+                    let lin_stage_range = ov.and_then(|o| o.linear_pct_range);
+                    let lin_stage_bounds = ov.and_then(|o| o.linear_stage_range);
+
+                    let chosen_stage: Option<&LayerStageDef> = if has_custom_stages {
+                        custom_match
+                    } else if (lin_stage_range.is_some() || lin_stage_bounds.is_some())
+                        && !layer.stages.is_empty()
+                    {
+                        if let Some((_, r)) = metric_reading.as_ref() {
+                            let pct = (r.ratio * 100.0).clamp(0.0, 100.0);
+                            let r_lin = remap_linear_ratio(
+                                pct,
+                                lin_stage_range,
+                                (r.ratio as f32).clamp(0.0, 1.0),
+                            );
+                            let idx =
+                                lerp_stage_index(layer.stages.len(), lin_stage_bounds, r_lin);
+                            Some(&layer.stages[idx])
+                        } else if eff_metric.is_none() || eval.is_forced_shown {
+                            let idx =
+                                lerp_stage_index(layer.stages.len(), lin_stage_bounds, 0.0);
+                            Some(&layer.stages[idx])
+                        } else {
+                            None
+                        }
+                    } else if !layer.stages.is_empty() {
+                        let custom_mins = ov.and_then(|o| o.stage_min_values.as_deref());
+                        let eff_stage_min = |idx: usize, st: &LayerStageDef| -> f64 {
+                            if let Some(v) = custom_mins.and_then(|arr| arr.get(idx).copied()) {
+                                v
+                            } else if use_norm && layer.level_range[1] > layer.level_range[0] {
+                                (normalized_range(st.min_value, layer.level_range) * 100.0) as f64
+                            } else {
+                                st.min_value
+                            }
+                        };
+                        let matched = eff_val.and_then(|val| {
                             layer
                                 .stages
                                 .iter()
-                                .filter(|st| r.1.value >= st.min_value)
-                                .max_by(|a, b| a.min_value.total_cmp(&b.min_value))
+                                .enumerate()
+                                .filter(|(idx, st)| val >= eff_stage_min(*idx, st))
+                                .max_by(|(ia, a), (ib, b)| {
+                                    eff_stage_min(*ia, a).total_cmp(&eff_stage_min(*ib, b))
+                                })
+                                .map(|(_, st)| st)
                         });
                         match matched {
                             Some(st) => Some(st),
-                            None if is_forced_shown => layer
+                            None if eval.is_forced_shown || eff_metric.is_none() => layer
                                 .stages
                                 .iter()
-                                .min_by(|a, b| a.min_value.total_cmp(&b.min_value)),
+                                .enumerate()
+                                .min_by(|(ia, a), (ib, b)| {
+                                    eff_stage_min(*ia, a).total_cmp(&eff_stage_min(*ib, b))
+                                })
+                                .map(|(_, st)| st),
                             None => None,
                         }
                     } else {
@@ -664,93 +1152,119 @@ impl SceneRuntime {
                     start + chosen
                 }
                 LayerPlaybackMode::Loop | LayerPlaybackMode::Speed => {
-                    let mult = if layer.playback == LayerPlaybackMode::Speed {
-                        let lo = layer.speed_range[0].max(0.2);
-                        let hi = layer.speed_range[1].max(lo);
-                        (lo + (hi - lo) * ratio) as f64
-                    } else {
-                        1.0
-                    };
-                    let total_cycle: u32 = frames.iter().map(|(_, ms)| (*ms).max(80)).sum();
-                    let entry = self.layer_elapsed_ms.entry(layer.id.clone()).or_insert(0.0);
-                    *entry = (*entry + (dt_ms as f64) * mult) % (total_cycle.max(1) as f64);
-                    let mut rem = *entry;
-                    let mut chosen = 0usize;
-                    for (idx, (_, ms)) in frames.iter().enumerate() {
-                        let d = (*ms).max(80) as f64;
-                        if rem < d {
-                            chosen = idx;
-                            break;
+                    let speed_ratio = if layer.playback == LayerPlaybackMode::Speed {
+                        if let Some(stops) = ov
+                            .and_then(|o| o.speed_stops.as_deref())
+                            .filter(|s| !s.is_empty())
+                        {
+                            eval_speed_stops(stops, (ratio as f64) * 100.0)
+                        } else {
+                            lin_ratio
                         }
-                        rem -= d;
+                    } else {
+                        lin_ratio
+                    };
+                    let target_fps_opt = if layer.playback == LayerPlaybackMode::Speed {
+                        ov.and_then(|o| o.fps_range)
+                            .or(layer.fps_range)
+                            .map(|fps_pair| {
+                                let lo = fps_pair[0].clamp(0.5, 10.0);
+                                let hi = fps_pair[1].clamp(lo, 10.0);
+                                (lo + (hi - lo) * speed_ratio).clamp(0.5, 10.0)
+                            })
+                    } else {
+                        None
+                    };
+
+                    if let Some(target_fps) = target_fps_opt {
+                        let frame_ms = 1000.0 / (target_fps as f64);
+                        let total_cycle = frame_ms * (frames.len() as f64);
+                        let entry =
+                            self.layer_elapsed_ms.entry(layer.id.clone()).or_insert(0.0);
+                        *entry = (*entry + (dt_ms as f64)) % total_cycle.max(1.0);
+                        ((*entry / frame_ms) as usize).min(frames.len() - 1)
+                    } else {
+                        let mult = if layer.playback == LayerPlaybackMode::Speed {
+                            let spd = ov.and_then(|o| o.speed_range).unwrap_or(layer.speed_range);
+                            let lo = spd[0].max(0.2);
+                            let hi = spd[1].max(lo);
+                            (lo + (hi - lo) * speed_ratio) as f64
+                        } else {
+                            1.0
+                        };
+                        let total_cycle: u32 = frames.iter().map(|(_, ms)| (*ms).max(80)).sum();
+                        let entry = self.layer_elapsed_ms.entry(layer.id.clone()).or_insert(0.0);
+                        *entry = (*entry + (dt_ms as f64) * mult) % (total_cycle.max(1) as f64);
+                        let mut rem = *entry;
+                        let mut chosen = 0usize;
+                        for (idx, (_, ms)) in frames.iter().enumerate() {
+                            let d = (*ms).max(80) as f64;
+                            if rem < d {
+                                chosen = idx;
+                                break;
+                            }
+                            rem -= d;
+                        }
+                        chosen
                     }
-                    chosen
                 }
             };
 
             let (ref raw_frame, _) = frames[frame_idx % frames.len()];
 
-            let eff_palette = override_tint
-                .or_else(|| ov.and_then(|o| o.tint_palette))
-                .unwrap_or(layer.tint_palette);
-            let tinted_frame = if eff_palette != TintPalette::None {
-                let eff_tint_metric = ov
-                    .and_then(|o| o.tint_metric.as_ref().map(|m| m.as_deref()))
-                    .unwrap_or(layer.tint_metric.as_deref());
-                let resolved_tint_val: Option<f64> = if override_tint.is_some() {
-                    None
-                } else if let Some(tkey) = eff_tint_metric {
-                    snapshot
-                        .and_then(|s| s.metrics.get(tkey).filter(|m| m.available))
-                        .map(|m| m.value)
-                } else if eff_metric.is_some() {
-                    metric_reading.as_ref().map(|r| r.1.value)
-                } else {
-                    None
-                };
-                let has_tint_binding = eff_tint_metric.is_some() || eff_metric.is_some();
+            let has_targeted_tints = targeted_tints.contains_key(layer.id.as_str());
+            let (mut tinted_frame, embedded_hot) = apply_tint_from_layer_config(
+                raw_frame,
+                layer,
+                ov,
+                &eval,
+                snapshot,
+                if has_targeted_tints { None } else { override_tint },
+            );
+            is_hot |= embedded_hot;
 
-                if eff_palette == TintPalette::Custom && override_tint.is_none() {
-                    if layer.tint_stops.is_empty() {
-                        raw_frame.clone()
-                    } else if let Some(val) = resolved_tint_val {
-                        apply_custom_tint_stops(raw_frame, &layer.tint_stops, val)
-                    } else if !has_tint_binding {
-                        let fallback_val = layer
-                            .tint_stops
-                            .iter()
-                            .map(|s| s.value)
-                            .fold(f64::NEG_INFINITY, f64::max);
-                        apply_custom_tint_stops(raw_frame, &layer.tint_stops, fallback_val)
-                    } else {
-                        raw_frame.clone()
-                    }
-                } else {
-                    let tint_ratio = if override_tint.is_some() {
-                        1.0
-                    } else if let Some(val) = resolved_tint_val {
-                        normalized_range(val, layer.tint_range)
-                    } else if !has_tint_binding {
-                        0.8
-                    } else {
-                        0.0
-                    };
-                    if matches!(eff_palette, TintPalette::Thermal | TintPalette::AlertRed)
-                        && tint_ratio >= 0.72
-                    {
-                        is_hot = true;
-                    }
-                    apply_palette_tint(raw_frame, eff_palette, tint_ratio)
+            if let Some(tint_list) = targeted_tints.get(layer.id.as_str()) {
+                for (tint_layer, tint_ov, tint_eval) in tint_list {
+                    let (next_frame, hot) = apply_tint_from_layer_config(
+                        &tinted_frame,
+                        tint_layer,
+                        *tint_ov,
+                        tint_eval,
+                        snapshot,
+                        override_tint,
+                    );
+                    tinted_frame = next_frame;
+                    is_hot |= hot;
                 }
-            } else {
-                raw_frame.clone()
-            };
+            }
 
-            let eff_opacity = if let Some(okey) = layer.opacity_metric.as_deref() {
+            let eff_op_metric = ov
+                .and_then(|o| o.opacity_metric.as_deref())
+                .map(|raw| clean_metric_key(Some(raw)))
+                .unwrap_or_else(|| clean_metric_key(layer.opacity_metric.as_deref()));
+
+            let eff_opacity = if let Some(okey) = eff_op_metric {
                 if let Some(m) = snapshot.and_then(|s| s.metrics.get(okey).filter(|m| m.available))
                 {
-                    let op_ratio = normalized_range(m.value, layer.opacity_metric_range);
-                    let out = layer.opacity_output_range;
+                    let base_op_ratio = if ov.and_then(|o| o.opacity_metric.as_ref()).is_some()
+                        || ov.and_then(|o| o.use_normalized).unwrap_or(false)
+                    {
+                        (m.ratio as f32).clamp(0.0, 1.0)
+                    } else {
+                        normalized_range(m.value, layer.opacity_metric_range)
+                    };
+                    let op_ratio = if layer.metric.is_none() {
+                        remap_linear_ratio(
+                            (base_op_ratio as f64) * 100.0,
+                            ov.and_then(|o| o.linear_pct_range),
+                            base_op_ratio,
+                        )
+                    } else {
+                        base_op_ratio
+                    };
+                    let out = ov
+                        .and_then(|o| o.opacity_output_range)
+                        .unwrap_or(layer.opacity_output_range);
                     let factor = (out[0] + (out[1] - out[0]) * op_ratio).clamp(0.0, 1.0);
                     factor * layer.opacity
                 } else {
@@ -827,6 +1341,8 @@ mod tests {
                 SceneLayerDef {
                     id: "hero".into(),
                     name: "Hero".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
                     enabled: true,
                     x: 0,
                     y: 0,
@@ -838,6 +1354,7 @@ mod tests {
                     fallback: None,
                     playback: LayerPlaybackMode::Speed,
                     speed_range: [1.0, 3.0],
+                fps_range: None,
                     level_range: [0.0, 100.0],
                     visible_gte: None,
                     visible_lte: None,
@@ -854,6 +1371,8 @@ mod tests {
                 SceneLayerDef {
                     id: "sweat".into(),
                     name: "Sweat".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
                     enabled: true,
                     x: 40,
                     y: 4,
@@ -868,6 +1387,7 @@ mod tests {
                     fallback: None,
                     playback: LayerPlaybackMode::LevelFrame,
                     speed_range: [1.0, 1.0],
+                fps_range: None,
                     level_range: [50.0, 100.0],
                     visible_gte: Some(60.0),
                     visible_lte: None,
@@ -884,6 +1404,8 @@ mod tests {
                 SceneLayerDef {
                     id: "fire".into(),
                     name: "Fire".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
                     enabled: true,
                     x: 8,
                     y: 8,
@@ -895,6 +1417,7 @@ mod tests {
                     fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
+                fps_range: None,
                     level_range: [0.0, 100.0],
                     visible_gte: None,
                     visible_lte: None,
@@ -1005,6 +1528,8 @@ mod tests {
                 SceneLayerDef {
                     id: "sweat_stages".into(),
                     name: "Sweat Stages".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
                     enabled: true,
                     x: 0,
                     y: 0,
@@ -1021,6 +1546,7 @@ mod tests {
                     fallback: None,
                     playback: LayerPlaybackMode::StageAnim,
                     speed_range: [1.0, 1.0],
+                fps_range: None,
                     level_range: [0.0, 100.0],
                     visible_gte: None,
                     visible_lte: None,
@@ -1059,6 +1585,8 @@ mod tests {
                 SceneLayerDef {
                     id: "fade_in".into(),
                     name: "Fade In".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
                     enabled: true,
                     x: 10,
                     y: 0,
@@ -1070,6 +1598,7 @@ mod tests {
                     fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
+                fps_range: None,
                     level_range: [0.0, 100.0],
                     visible_gte: None,
                     visible_lte: None,
@@ -1086,6 +1615,8 @@ mod tests {
                 SceneLayerDef {
                     id: "fade_out".into(),
                     name: "Fade Out".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
                     enabled: true,
                     x: 20,
                     y: 0,
@@ -1097,6 +1628,7 @@ mod tests {
                     fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
+                fps_range: None,
                     level_range: [0.0, 100.0],
                     visible_gte: None,
                     visible_lte: None,
@@ -1196,9 +1728,10 @@ mod tests {
         let p = mid.get_pixel(1, 0);
         assert!(p[0] > 110 && p[2] > 110 && p[1] < 35, "unexpected mid RGB: {:?}", p);
 
-        // Above max stop -> full red
+        // Above max stop -> pure red (luminance-preserving)
         let high = apply_custom_tint_stops(&img, &stops, 100.0);
-        assert_eq!(high.get_pixel(1, 0), [255, 0, 0, 255]);
+        let hp = high.get_pixel(1, 0);
+        assert!(hp[0] >= 200 && hp[1] <= 10 && hp[2] <= 10 && hp[3] == 255, "unexpected high RGB: {hp:?}");
 
         // Inherited tint_metric (None) uses tint_range [40, 80] rather than level_range [0, 100]
         let def = SceneDef {
@@ -1208,6 +1741,8 @@ mod tests {
                 SceneLayerDef {
                     id: "custom_layer".into(),
                     name: "Custom".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
                     enabled: true,
                     x: 0,
                     y: 0,
@@ -1219,6 +1754,7 @@ mod tests {
                     fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
+                fps_range: None,
                     level_range: [0.0, 100.0],
                     visible_gte: None,
                     visible_lte: None,
@@ -1235,6 +1771,8 @@ mod tests {
                 SceneLayerDef {
                     id: "inherited_builtin".into(),
                     name: "Inherited Builtin".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
                     enabled: true,
                     x: 4,
                     y: 0,
@@ -1246,6 +1784,7 @@ mod tests {
                     fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
+                fps_range: None,
                     level_range: [0.0, 100.0],
                     visible_gte: None,
                     visible_lte: None,
@@ -1291,6 +1830,8 @@ mod tests {
             layers: vec![SceneLayerDef {
                 id: "pinwheel".into(),
                 name: "Pinwheel".into(),
+                kind: SceneLayerKind::Sprite,
+                target_layer_id: None,
                 enabled: true,
                 x: 0,
                 y: 0,
@@ -1305,6 +1846,7 @@ mod tests {
                 fallback: Some("temp.cpu".into()),
                 playback: LayerPlaybackMode::Speed,
                 speed_range: [0.5, 4.0],
+                fps_range: None,
                 level_range: [0.0, 4000.0],
                 visible_gte: None,
                 visible_lte: None,
@@ -1336,5 +1878,451 @@ mod tests {
         // With temp.cpu=90 (ratio ~0.818 -> speed ~3.36x), dt=80ms advances ~269ms -> enters frame 1!
         let fan_out = fan_rt.render_scene(&loaded_fan, None, Some(&make_snap(20.0, 50.0, 90.0)), 80);
         assert_eq!(fan_out.image.get_pixel(0, 0), [250, 180, 20, 255]);
+
+        // Test cross-metric normalized override + custom stage_min_values + tint_stops override
+        let mut ov = ScenePackOverride::default();
+        ov.layer_overrides.insert(
+            "pinwheel".into(),
+            SceneLayerOverride {
+                metric: Some(Some("cpu.usage".into())),
+                speed_range: Some([2.0, 6.0]),
+                tint_palette: Some(TintPalette::Custom),
+                tint_stops: Some(vec![
+                    TintStopDef {
+                        value: 0.0,
+                        color: "#00ff00".into(),
+                        strength: 0.0,
+                    },
+                    TintStopDef {
+                        value: 100.0,
+                        color: "#ff0000".into(),
+                        strength: 1.0,
+                    },
+                ]),
+                use_normalized: Some(true),
+                ..Default::default()
+            },
+        );
+        let mut ov_rt = SceneRuntime::default();
+        // cpu=100 -> tint_stops evaluates at 100% -> pure red
+        let ov_out = ov_rt.render_scene(&loaded_fan, Some(&ov), Some(&make_snap(100.0, 50.0, 50.0)), 0);
+        let op = ov_out.image.get_pixel(0, 0);
+        assert!(op[0] >= 200 && op[1] <= 10 && op[2] <= 10 && op[3] == 255, "unexpected ov red: {op:?}");
+
+        // Verify SceneLayerOverride::default() skips serializing all None fields,
+        // "__none__" unbinds a layer metric, and fps_range overrides LayerPlaybackMode::Speed.
+        let empty_json = serde_json::to_string(&SceneLayerOverride::default()).unwrap();
+        assert_eq!(empty_json, "{}");
+
+        let mut fps_ov = ScenePackOverride::default();
+        fps_ov.layer_overrides.insert(
+            "pinwheel".into(),
+            SceneLayerOverride {
+                metric: Some(Some("__none__".into())),
+                fps_range: Some([1.0, 10.0]),
+                ..Default::default()
+            },
+        );
+        // Unbound -> ratio 0 -> lo = 1.0 fps (1000ms/frame); dt=500ms stays on frame 0
+        let mut fps_rt = SceneRuntime::default();
+        let f0 = fps_rt.render_scene(&loaded_fan, Some(&fps_ov), Some(&make_snap(100.0, 50.0, 50.0)), 500);
+        assert_eq!(f0.image.get_pixel(0, 0), [10, 200, 250, 255]);
+
+        // Bind to cpu=100 -> ratio 1 -> hi = 10.0 fps (100ms/frame); dt=120ms advances into frame 1
+        fps_ov.layer_overrides.get_mut("pinwheel").unwrap().metric = Some(Some("cpu.usage".into()));
+        let mut fps_rt2 = SceneRuntime::default();
+        let f1 = fps_rt2.render_scene(&loaded_fan, Some(&fps_ov), Some(&make_snap(100.0, 50.0, 50.0)), 120);
+        assert_eq!(f1.image.get_pixel(0, 0), [250, 180, 20, 255]);
+    }
+
+    #[test]
+    fn independent_tint_layers_and_upgrade_work() {
+        let mut def = SceneDef {
+            width: 32,
+            height: 32,
+            layers: vec![
+                SceneLayerDef {
+                    id: "hero".into(),
+                    name: "Hero".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
+                    enabled: true,
+                    x: 0,
+                    y: 0,
+                    scale: 1.0,
+                    z_index: 0,
+                    opacity: 1.0,
+                    frames: vec![FrameDef::Simple("h.png".into())],
+                    metric: Some("cpu.usage".into()),
+                    fallback: None,
+                    playback: LayerPlaybackMode::Loop,
+                    speed_range: [1.0, 1.0],
+                fps_range: None,
+                    level_range: [0.0, 100.0],
+                    visible_gte: None,
+                    visible_lte: None,
+                    only_when_composite: false,
+                    tint_metric: Some("temp.cpu".into()),
+                    tint_palette: TintPalette::Custom,
+                    tint_range: [40.0, 90.0],
+                    tint_stops: vec![
+                        TintStopDef {
+                            value: 40.0,
+                            color: "#00ff00".into(),
+                            strength: 0.0,
+                        },
+                        TintStopDef {
+                            value: 90.0,
+                            color: "#ff0000".into(),
+                            strength: 1.0,
+                        },
+                    ],
+                    stages: vec![],
+                    opacity_metric: None,
+                    opacity_metric_range: [0.0, 100.0],
+                    opacity_output_range: [0.2, 1.0],
+                },
+                SceneLayerDef {
+                    id: "glass".into(),
+                    name: "Glass".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
+                    enabled: true,
+                    x: 8,
+                    y: 0,
+                    scale: 1.0,
+                    z_index: 2,
+                    opacity: 1.0,
+                    frames: vec![FrameDef::Simple("g.png".into())],
+                    metric: None,
+                    fallback: None,
+                    playback: LayerPlaybackMode::Loop,
+                    speed_range: [1.0, 1.0],
+                fps_range: None,
+                    level_range: [0.0, 100.0],
+                    visible_gte: None,
+                    visible_lte: None,
+                    only_when_composite: false,
+                    tint_metric: None,
+                    tint_palette: TintPalette::None,
+                    tint_range: [0.0, 100.0],
+                    tint_stops: vec![],
+                    stages: vec![],
+                    opacity_metric: None,
+                    opacity_metric_range: [0.0, 100.0],
+                    opacity_output_range: [0.2, 1.0],
+                },
+            ],
+            composite_rules: vec![],
+        };
+
+        // Upgrade embedded tint on `hero` -> extracts `hero_tint` targeting `hero`
+        upgrade_embedded_layer_tints(&mut def);
+        assert!(validate_scene_def(&def).is_ok());
+        assert_eq!(def.layers.len(), 3);
+        assert_eq!(def.layers[0].id, "hero");
+        assert_eq!(def.layers[0].tint_palette, TintPalette::None);
+        assert_eq!(def.layers[1].id, "hero_tint");
+        assert_eq!(def.layers[1].kind, SceneLayerKind::Tint);
+        assert_eq!(def.layers[1].target_layer_id.as_deref(), Some("hero"));
+        assert_eq!(def.layers[1].metric.as_deref(), Some("temp.cpu"));
+        assert!(def.layers[1].frames.is_empty());
+
+        let mut layer_frames = HashMap::new();
+        layer_frames.insert("hero".into(), vec![(solid_img(4, 4, [100, 120, 140, 255]), 200)]);
+        layer_frames.insert("glass".into(), vec![(solid_img(4, 4, [120, 180, 220, 255]), 200)]);
+        let loaded = LoadedScene {
+            def: def.clone(),
+            layer_frames: layer_frames.clone(),
+        };
+        let mut rt = SceneRuntime::default();
+        // temp_cpu = 90 -> hero becomes pure red, glass stays untouched
+        let out = rt.render_scene(&loaded, None, Some(&make_snap(20.0, 50.0, 90.0)), 0);
+        let p0 = out.image.get_pixel(0, 0);
+        assert!(p0[0] >= 200 && p0[1] <= 10 && p0[2] <= 10 && p0[3] == 255, "unexpected hero red: {p0:?}");
+        assert_eq!(out.image.get_pixel(8, 0), [120, 180, 220, 255]);
+
+        // Cross-metric override on `hero_tint` (temp.cpu -> cpu.usage) + global tint targeting __all__
+        let mut def_global = def;
+        def_global.layers.push(SceneLayerDef {
+            id: "global_tint".into(),
+            name: "Global Tint".into(),
+            kind: SceneLayerKind::Tint,
+            target_layer_id: Some("__all__".into()),
+            enabled: true,
+            x: 0,
+            y: 0,
+            scale: 1.0,
+            z_index: 1,
+            opacity: 1.0,
+            frames: vec![],
+            metric: Some("mem.usage".into()),
+            fallback: None,
+            playback: LayerPlaybackMode::Loop,
+            speed_range: [1.0, 1.0],
+            fps_range: None,
+            level_range: [0.0, 100.0],
+            visible_gte: None,
+            visible_lte: None,
+            only_when_composite: false,
+            tint_metric: None,
+            tint_palette: TintPalette::Custom,
+            tint_range: [0.0, 100.0],
+            tint_stops: vec![
+                TintStopDef {
+                    value: 0.0,
+                    color: "#0000ff".into(),
+                    strength: 0.0,
+                },
+                TintStopDef {
+                    value: 100.0,
+                    color: "#00ff00".into(),
+                    strength: 1.0,
+                },
+            ],
+            stages: vec![],
+            opacity_metric: None,
+            opacity_metric_range: [0.0, 100.0],
+            opacity_output_range: [0.2, 1.0],
+        });
+        assert!(validate_scene_def(&def_global).is_ok());
+        let loaded_global = LoadedScene {
+            def: def_global,
+            layer_frames,
+        };
+        let mut rt2 = SceneRuntime::default();
+        // z_index order: hero(0) -> global_tint(1) tints hero to green -> glass(2) drawn later stays [120, 180, 220, 255]
+        let out2 = rt2.render_scene(&loaded_global, None, Some(&make_snap(20.0, 100.0, 40.0)), 0);
+        let p2 = out2.image.get_pixel(0, 0);
+        assert!(p2[1] >= 200 && p2[0] <= 10 && p2[2] <= 10 && p2[3] == 255, "unexpected global green: {p2:?}");
+        assert_eq!(out2.image.get_pixel(8, 0), [120, 180, 220, 255]);
+    }
+
+    #[test]
+    fn unified_linear_pct_range_and_custom_stages_work() {
+        let mut def = SceneDef {
+            width: 16,
+            height: 16,
+            layers: vec![
+                SceneLayerDef {
+                    id: "spinner".into(),
+                    name: "Spinner".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
+                    enabled: true,
+                    x: 0,
+                    y: 0,
+                    scale: 1.0,
+                    z_index: 0,
+                    opacity: 1.0,
+                    frames: vec![FrameDef::Simple("s0.png".into()), FrameDef::Simple("s1.png".into())],
+                    metric: Some("cpu.usage".into()),
+                    fallback: None,
+                    playback: LayerPlaybackMode::Speed,
+                    speed_range: [1.0, 3.0],
+                    fps_range: Some([1.0, 9.0]),
+                    level_range: [0.0, 100.0],
+                    visible_gte: None,
+                    visible_lte: None,
+                    only_when_composite: false,
+                    tint_metric: None,
+                    tint_palette: TintPalette::None,
+                    tint_range: [0.0, 100.0],
+                    tint_stops: vec![],
+                    stages: vec![],
+                    opacity_metric: None,
+                    opacity_metric_range: [0.0, 100.0],
+                    opacity_output_range: [0.2, 1.0],
+                },
+                SceneLayerDef {
+                    id: "staged".into(),
+                    name: "Staged".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
+                    enabled: true,
+                    x: 4,
+                    y: 0,
+                    scale: 1.0,
+                    z_index: 1,
+                    opacity: 1.0,
+                    frames: vec![
+                        FrameDef::Simple("a0.png".into()),
+                        FrameDef::Simple("m0.png".into()),
+                        FrameDef::Simple("b0.png".into()),
+                        FrameDef::Simple("b1.png".into()),
+                    ],
+                    metric: Some("mem.usage".into()),
+                    fallback: None,
+                    playback: LayerPlaybackMode::StageAnim,
+                    speed_range: [1.0, 1.0],
+                    fps_range: None,
+                    level_range: [0.0, 100.0],
+                    visible_gte: None,
+                    visible_lte: None,
+                    only_when_composite: false,
+                    tint_metric: None,
+                    tint_palette: TintPalette::None,
+                    tint_range: [0.0, 100.0],
+                    tint_stops: vec![],
+                    stages: vec![
+                        LayerStageDef { name: "低".into(), min_value: 0.0, frame_start: 0, frame_count: 1, fps: Some(2.0) },
+                        LayerStageDef { name: "中".into(), min_value: 50.0, frame_start: 1, frame_count: 1, fps: Some(4.0) },
+                        LayerStageDef { name: "高".into(), min_value: 80.0, frame_start: 2, frame_count: 2, fps: Some(10.0) },
+                    ],
+                    opacity_metric: None,
+                    opacity_metric_range: [0.0, 100.0],
+                    opacity_output_range: [0.2, 1.0],
+                },
+                SceneLayerDef {
+                    id: "meter".into(),
+                    name: "Meter".into(),
+                    kind: SceneLayerKind::Sprite,
+                    target_layer_id: None,
+                    enabled: true,
+                    x: 8,
+                    y: 0,
+                    scale: 1.0,
+                    z_index: 2,
+                    opacity: 1.0,
+                    frames: vec![
+                        FrameDef::Simple("m0.png".into()),
+                        FrameDef::Simple("m1.png".into()),
+                        FrameDef::Simple("m2.png".into()),
+                    ],
+                    metric: Some("mem.usage".into()),
+                    fallback: None,
+                    playback: LayerPlaybackMode::LevelFrame,
+                    speed_range: [1.0, 1.0],
+                    fps_range: None,
+                    level_range: [0.0, 100.0],
+                    visible_gte: None,
+                    visible_lte: None,
+                    only_when_composite: false,
+                    tint_metric: None,
+                    tint_palette: TintPalette::None,
+                    tint_range: [0.0, 100.0],
+                    tint_stops: vec![],
+                    stages: vec![],
+                    opacity_metric: None,
+                    opacity_metric_range: [0.0, 100.0],
+                    opacity_output_range: [0.2, 1.0],
+                },
+            ],
+            composite_rules: vec![],
+        };
+        def.layers[0].metric = Some("cpu.usage".into());
+        let mut layer_frames = HashMap::new();
+        layer_frames.insert("spinner".into(), vec![
+            (solid_img(2, 2, [10, 10, 10, 255]), 200),
+            (solid_img(2, 2, [250, 250, 250, 255]), 200),
+        ]);
+        layer_frames.insert("staged".into(), vec![
+            (solid_img(2, 2, [20, 40, 60, 255]), 200),
+            (solid_img(2, 2, [0, 200, 120, 255]), 200),
+            (solid_img(2, 2, [100, 200, 100, 255]), 200),
+            (solid_img(2, 2, [200, 50, 50, 255]), 200),
+        ]);
+        layer_frames.insert("meter".into(), vec![
+            (solid_img(2, 2, [0, 0, 100, 255]), 200),
+            (solid_img(2, 2, [0, 255, 0, 255]), 200),
+            (solid_img(2, 2, [255, 0, 0, 255]), 200),
+        ]);
+        let loaded = LoadedScene { def, layer_frames };
+
+        let mut ov = ScenePackOverride::default();
+        ov.layer_overrides.insert("spinner".into(), SceneLayerOverride {
+            linear_pct_range: Some([20.0, 60.0]),
+            ..Default::default()
+        });
+        ov.layer_overrides.insert("staged".into(), SceneLayerOverride {
+            linear_pct_range: Some([20.0, 60.0]),
+            ..Default::default()
+        });
+        ov.layer_overrides.insert("meter".into(), SceneLayerOverride {
+            linear_pct_range: Some([20.0, 60.0]),
+            ..Default::default()
+        });
+
+        let mut rt = SceneRuntime::default();
+        // cpu=60 -> lin_ratio=1.0 -> 9.0 fps (~111ms/frame) -> frame 1 [250,250,250]
+        // mem=40 -> lin_ratio=0.5 -> staged middle stage [0,200,120], meter frame 1 [0,255,0]
+        let out_mid = rt.render_scene(&loaded, Some(&ov), Some(&make_snap(60.0, 40.0, 40.0)), 120);
+        assert_eq!(out_mid.image.get_pixel(0, 0), [250, 250, 250, 255]);
+        assert_eq!(out_mid.image.get_pixel(4, 0), [0, 200, 120, 255]);
+        assert_eq!(out_mid.image.get_pixel(8, 0), [0, 255, 0, 255]);
+
+        // Switch staged to manual custom_stages mapping using Studio's stage fps (10 fps on stage 2)
+        ov.layer_overrides.insert("staged".into(), SceneLayerOverride {
+            custom_stages: Some(vec![
+                SceneStageOverrideDef { min_value: 0.0, stage_index: 0 },
+                SceneStageOverrideDef { min_value: 40.0, stage_index: 2 },
+            ]),
+            ..Default::default()
+        });
+        let mut rt2 = SceneRuntime::default();
+        let out_manual = rt2.render_scene(&loaded, Some(&ov), Some(&make_snap(60.0, 60.0, 40.0)), 120);
+        assert_eq!(out_manual.image.get_pixel(4, 0), [200, 50, 50, 255]);
+        assert_eq!(out_manual.image.get_pixel(8, 0), [255, 0, 0, 255]);
+
+        // Manual speed_stops & LevelFrame custom_stages support
+        let spd_stops = vec![
+            SpeedStopDef { value: 0.0, speed_pct: 0.0 },
+            SpeedStopDef { value: 50.0, speed_pct: 100.0 },
+            SpeedStopDef { value: 100.0, speed_pct: 100.0 },
+        ];
+        assert!((eval_speed_stops(&spd_stops, 25.0) - 0.5).abs() < 1e-4);
+        assert!((eval_speed_stops(&spd_stops, 50.0) - 1.0).abs() < 1e-4);
+
+        ov.layer_overrides.insert("spinner".into(), SceneLayerOverride {
+            speed_stops: Some(spd_stops),
+            ..Default::default()
+        });
+        ov.layer_overrides.insert("meter".into(), SceneLayerOverride {
+            custom_stages: Some(vec![
+                SceneStageOverrideDef { min_value: 0.0, stage_index: 2 },
+                SceneStageOverrideDef { min_value: 50.0, stage_index: 0 },
+            ]),
+            ..Default::default()
+        });
+        let mut rt3 = SceneRuntime::default();
+        // cpu=50 -> speed_stops picks 100% speed (9.0 fps -> 111ms/frame -> frame 1 at 120ms)
+        // mem=40 -> meter custom_stages picks frame 2 [255,0,0]
+        let out_stops = rt3.render_scene(&loaded, Some(&ov), Some(&make_snap(50.0, 40.0, 40.0)), 120);
+        assert_eq!(out_stops.image.get_pixel(0, 0), [250, 250, 250, 255]);
+        assert_eq!(out_stops.image.get_pixel(8, 0), [255, 0, 0, 255]);
+
+        // Linear start/end stage endpoints (including subset and reversed endpoints) & inverse pct range
+        ov.layer_overrides.insert("staged".into(), SceneLayerOverride {
+            linear_pct_range: Some([20.0, 80.0]),
+            linear_stage_range: Some([2, 0]),
+            ..Default::default()
+        });
+        ov.layer_overrides.insert("meter".into(), SceneLayerOverride {
+            linear_pct_range: Some([80.0, 20.0]),
+            linear_stage_range: Some([0, 2]),
+            ..Default::default()
+        });
+        let mut rt4 = SceneRuntime::default();
+        // mem=20 -> staged r_lin=0.0 -> stage 2 ([200,50,50]); meter r_lin=1.0 -> frame 2 ([255,0,0])
+        let out_bounds = rt4.render_scene(&loaded, Some(&ov), Some(&make_snap(50.0, 20.0, 40.0)), 120);
+        assert_eq!(out_bounds.image.get_pixel(4, 0), [200, 50, 50, 255]);
+        assert_eq!(out_bounds.image.get_pixel(8, 0), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn scene_tint_step_mode_uses_hard_thresholds() {
+        let img = solid_img(2, 2, [52, 224, 214, 255]);
+        let stops = vec![
+            TintStopDef { value: 0.0, color: "#36d7cf".into(), strength: 0.0 },
+            TintStopDef { value: 10.0, color: "#ffbe26".into(), strength: 0.55 },
+            TintStopDef { value: 100.0, color: "#ff4430".into(), strength: 0.85 },
+        ];
+        let at10 = apply_custom_tint_stops_with_mode(&img, &stops, 10.0, TintCurveMode::Step);
+        let at34 = apply_custom_tint_stops_with_mode(&img, &stops, 34.0, TintCurveMode::Step);
+        let at99 = apply_custom_tint_stops_with_mode(&img, &stops, 99.0, TintCurveMode::Step);
+        assert_eq!(at34.get_pixel(0, 0), at10.get_pixel(0, 0));
+        assert_eq!(at99.get_pixel(0, 0), at10.get_pixel(0, 0));
+        let p = at34.get_pixel(0, 0);
+        assert!(p[0] > p[1] && p[1] > p[2], "expected yellow at 34% in step mode, got {p:?}");
     }
 }

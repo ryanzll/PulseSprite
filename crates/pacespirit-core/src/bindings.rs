@@ -1,3 +1,4 @@
+use crate::scene::{TintCurveMode, TintStopDef};
 use pacespirit_telemetry::{MetricReading, TelemetrySnapshot};
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +30,21 @@ pub enum MoodTintLevel {
     Hot,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum FillStyle {
+    None,
+    #[default]
+    Backdrop,
+    Body,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BodyStageDef {
+    pub min_value: f64,
+    pub state: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BodyAnimBinding {
     pub metric: String,
@@ -40,6 +56,12 @@ pub struct BodyAnimBinding {
     pub levels: [f64; 2],
     #[serde(default = "default_fps_range")]
     pub fps_range: [f64; 2],
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<BodyStageDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linear_range: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linear_states: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -51,6 +73,38 @@ pub struct MoodTintBinding {
     pub fallback: Option<String>,
     #[serde(default = "default_temp_levels")]
     pub levels: [f64; 2],
+    #[serde(default)]
+    pub stops: Vec<TintStopDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<TintCurveMode>,
+}
+
+impl MoodTintBinding {
+    pub fn effective_mode(&self) -> TintCurveMode {
+        self.mode.unwrap_or_else(|| {
+            if self.stops.len() > 2 {
+                TintCurveMode::Step
+            } else {
+                TintCurveMode::Linear
+            }
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FillGaugeBinding {
+    #[serde(default)]
+    pub style: FillStyle,
+    #[serde(default = "default_fill_metric")]
+    pub metric: String,
+    #[serde(default)]
+    pub fallback: Option<String>,
+    #[serde(default = "default_fill_color")]
+    pub color: String,
+    #[serde(default = "default_fill_range")]
+    pub range: [f64; 2],
+    #[serde(default)]
+    pub use_global_scale: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -72,6 +126,9 @@ pub struct TraySlotBindings {
     pub body_anim: BodyAnimBinding,
     #[serde(default = "default_mood_tint")]
     pub mood_tint: MoodTintBinding,
+    #[serde(default = "default_fill_gauge")]
+    pub fill_gauge: FillGaugeBinding,
+    #[serde(default = "default_disabled_held_prop")]
     pub held_prop: HeldPropBinding,
 }
 
@@ -113,12 +170,14 @@ pub struct BindingProfile {
     pub rotation_interval_sec: f64,
     #[serde(default = "default_pinned_state")]
     pub pinned_state: String,
+    #[serde(default = "default_pinned_fill_level")]
+    pub pinned_fill_level: u8,
     #[serde(default = "default_pinned_prop")]
     pub pinned_prop: String,
     pub tray_bindings: TraySlotBindings,
     #[serde(default)]
     pub alerts: Vec<AlertRule>,
-    #[serde(default = "default_rotation_slots")]
+    #[serde(default)]
     pub tray_rotation_slots: Vec<RotationSlot>,
 }
 
@@ -164,8 +223,49 @@ fn default_rotation_interval() -> f64 {
 fn default_pinned_state() -> String {
     "calm".to_string()
 }
+fn default_pinned_fill_level() -> u8 {
+    4
+}
 fn default_pinned_prop() -> String {
     "builtin:none".to_string()
+}
+fn default_fill_metric() -> String {
+    "mem.usage".to_string()
+}
+fn default_fill_color() -> String {
+    "#7c8cf8".to_string()
+}
+fn default_fill_range() -> [f64; 2] {
+    [0.0, 100.0]
+}
+pub fn default_fill_range_for_metric(metric: &str) -> [f64; 2] {
+    if metric == "fan.rpm" {
+        [800.0, 3500.0]
+    } else if metric.starts_with("temp.") {
+        [40.0, 90.0]
+    } else {
+        [0.0, 100.0]
+    }
+}
+fn default_fill_gauge() -> FillGaugeBinding {
+    FillGaugeBinding {
+        style: FillStyle::Backdrop,
+        metric: default_fill_metric(),
+        fallback: None,
+        color: default_fill_color(),
+        range: default_fill_range(),
+        use_global_scale: false,
+    }
+}
+fn default_disabled_held_prop() -> HeldPropBinding {
+    HeldPropBinding {
+        enabled: false,
+        metric: "mem.usage".to_string(),
+        fallback: None,
+        prop: "builtin:none".to_string(),
+        driver: PropDriver::None,
+        levels: vec![50.0, 80.0, 92.0],
+    }
 }
 fn default_mood_tint() -> MoodTintBinding {
     MoodTintBinding {
@@ -173,66 +273,9 @@ fn default_mood_tint() -> MoodTintBinding {
         metric: "temp.cpu".to_string(),
         fallback: Some("cpu.usage".to_string()),
         levels: [65.0, 80.0],
+        stops: Vec::new(),
+        mode: None,
     }
-}
-
-fn default_rotation_slots() -> Vec<RotationSlot> {
-    vec![
-        RotationSlot {
-            label: "CPU + 内存".to_string(),
-            body_anim: BodyAnimBinding {
-                metric: "cpu.usage".to_string(),
-                fallback: None,
-                driver: PropDriver::Rate,
-                levels: [30.0, 70.0],
-                fps_range: [0.5, 4.0],
-            },
-            held_prop: HeldPropBinding {
-                enabled: true,
-                metric: "mem.usage".to_string(),
-                fallback: None,
-                prop: "builtin:mem_bar".to_string(),
-                driver: PropDriver::Level,
-                levels: vec![50.0, 80.0, 92.0],
-            },
-        },
-        RotationSlot {
-            label: "GPU + 温度".to_string(),
-            body_anim: BodyAnimBinding {
-                metric: "gpu.usage".to_string(),
-                fallback: Some("cpu.usage".to_string()),
-                driver: PropDriver::Rate,
-                levels: [30.0, 75.0],
-                fps_range: [0.5, 4.0],
-            },
-            held_prop: HeldPropBinding {
-                enabled: true,
-                metric: "temp.cpu".to_string(),
-                fallback: Some("disk.usage".to_string()),
-                prop: "builtin:thermometer".to_string(),
-                driver: PropDriver::Level,
-                levels: vec![55.0, 70.0, 80.0],
-            },
-        },
-        RotationSlot {
-            label: "磁盘 + 网络".to_string(),
-            body_anim: BodyAnimBinding {
-                metric: "disk.usage".to_string(),
-                fallback: Some("cpu.usage".to_string()),
-                driver: PropDriver::Rate,
-                levels: [25.0, 70.0],
-                fps_range: [0.5, 4.0],
-            },
-            held_prop: HeldPropBinding {
-                enabled: true,
-                metric: "net.speed".to_string(),
-                fallback: Some("mem.usage".to_string()),
-                prop: "builtin:bolt".to_string(),
-                driver: PropDriver::Rate,
-                levels: vec![5.0, 30.0, 80.0],
-            },
-        },
-    ]
 }
 
 impl Default for BindingProfile {
@@ -268,7 +311,8 @@ pub fn preset_daily_balanced() -> BindingProfile {
         tray_mode: TrayMode::AutoParallel,
         rotation_interval_sec: 5.0,
         pinned_state: "calm".to_string(),
-        pinned_prop: "builtin:mem_bar".to_string(),
+        pinned_fill_level: 4,
+        pinned_prop: "builtin:none".to_string(),
         tray_bindings: TraySlotBindings {
             body_anim: BodyAnimBinding {
                 metric: "cpu.usage".to_string(),
@@ -276,73 +320,30 @@ pub fn preset_daily_balanced() -> BindingProfile {
                 driver: PropDriver::Rate,
                 levels: [30.0, 70.0],
                 fps_range: [0.5, 4.0],
+                stages: Vec::new(),
+                linear_range: None,
+                linear_states: None,
             },
             mood_tint: MoodTintBinding {
                 enabled: true,
                 metric: "temp.cpu".to_string(),
                 fallback: Some("cpu.usage".to_string()),
                 levels: [65.0, 80.0],
+                stops: Vec::new(),
+                mode: None,
             },
-            held_prop: HeldPropBinding {
-                enabled: true,
+            fill_gauge: FillGaugeBinding {
+                style: FillStyle::Backdrop,
                 metric: "mem.usage".to_string(),
                 fallback: None,
-                prop: "builtin:mem_bar".to_string(),
-                driver: PropDriver::Level,
-                levels: vec![50.0, 80.0, 92.0],
+                color: "#7c8cf8".to_string(),
+                range: [0.0, 100.0],
+                use_global_scale: false,
             },
+            held_prop: default_disabled_held_prop(),
         },
-        alerts: vec![
-            AlertRule {
-                id: "hot_alert".to_string(),
-                enabled: true,
-                metric: "temp.cpu".to_string(),
-                fallback: None,
-                gte: 80.0,
-                enter: 2,
-                exit: 5,
-                anim: "hot".to_string(),
-                prop: "builtin:thermometer".to_string(),
-                priority: 1,
-            },
-            AlertRule {
-                id: "fan_alert".to_string(),
-                enabled: true,
-                metric: "fan.rpm".to_string(),
-                fallback: None,
-                gte: 3000.0,
-                enter: 2,
-                exit: 5,
-                anim: "fan".to_string(),
-                prop: "builtin:windmill".to_string(),
-                priority: 2,
-            },
-            AlertRule {
-                id: "cpu_alert".to_string(),
-                enabled: true,
-                metric: "cpu.usage".to_string(),
-                fallback: None,
-                gte: 85.0,
-                enter: 2,
-                exit: 5,
-                anim: "intense".to_string(),
-                prop: "builtin:bolt".to_string(),
-                priority: 3,
-            },
-            AlertRule {
-                id: "mem_alert".to_string(),
-                enabled: true,
-                metric: "mem.usage".to_string(),
-                fallback: None,
-                gte: 92.0,
-                enter: 2,
-                exit: 5,
-                anim: "intense".to_string(),
-                prop: "builtin:mem_bar".to_string(),
-                priority: 4,
-            },
-        ],
-        tray_rotation_slots: default_rotation_slots(),
+        alerts: Vec::new(),
+        tray_rotation_slots: Vec::new(),
     }
 }
 
@@ -353,7 +354,8 @@ pub fn preset_gaming_ai() -> BindingProfile {
         tray_mode: TrayMode::AutoParallel,
         rotation_interval_sec: 5.0,
         pinned_state: "active".to_string(),
-        pinned_prop: "builtin:windmill".to_string(),
+        pinned_fill_level: 5,
+        pinned_prop: "builtin:none".to_string(),
         tray_bindings: TraySlotBindings {
             body_anim: BodyAnimBinding {
                 metric: "gpu.usage".to_string(),
@@ -361,61 +363,30 @@ pub fn preset_gaming_ai() -> BindingProfile {
                 driver: PropDriver::Rate,
                 levels: [25.0, 70.0],
                 fps_range: [0.8, 4.0],
+                stages: Vec::new(),
+                linear_range: None,
+                linear_states: None,
             },
             mood_tint: MoodTintBinding {
                 enabled: true,
                 metric: "temp.gpu".to_string(),
                 fallback: Some("temp.cpu".to_string()),
                 levels: [65.0, 82.0],
+                stops: Vec::new(),
+                mode: None,
             },
-            held_prop: HeldPropBinding {
-                enabled: true,
-                metric: "mem.usage".to_string(),
-                fallback: Some("disk.usage".to_string()),
-                prop: "builtin:mem_bar".to_string(),
-                driver: PropDriver::Level,
-                levels: vec![55.0, 80.0, 92.0],
+            fill_gauge: FillGaugeBinding {
+                style: FillStyle::Backdrop,
+                metric: "fan.rpm".to_string(),
+                fallback: Some("mem.usage".to_string()),
+                color: "#a78bfa".to_string(),
+                range: [800.0, 3500.0],
+                use_global_scale: false,
             },
+            held_prop: default_disabled_held_prop(),
         },
-        alerts: vec![
-            AlertRule {
-                id: "gpu_hot_alert".to_string(),
-                enabled: true,
-                metric: "temp.gpu".to_string(),
-                fallback: Some("temp.cpu".to_string()),
-                gte: 82.0,
-                enter: 2,
-                exit: 5,
-                anim: "hot".to_string(),
-                prop: "builtin:thermometer".to_string(),
-                priority: 1,
-            },
-            AlertRule {
-                id: "gpu_full_alert".to_string(),
-                enabled: true,
-                metric: "gpu.usage".to_string(),
-                fallback: None,
-                gte: 90.0,
-                enter: 2,
-                exit: 5,
-                anim: "intense".to_string(),
-                prop: "builtin:bolt".to_string(),
-                priority: 2,
-            },
-            AlertRule {
-                id: "cpu_alert".to_string(),
-                enabled: true,
-                metric: "cpu.usage".to_string(),
-                fallback: None,
-                gte: 88.0,
-                enter: 2,
-                exit: 5,
-                anim: "intense".to_string(),
-                prop: "builtin:windmill".to_string(),
-                priority: 3,
-            },
-        ],
-        tray_rotation_slots: default_rotation_slots(),
+        alerts: Vec::new(),
+        tray_rotation_slots: Vec::new(),
     }
 }
 
@@ -423,10 +394,11 @@ pub fn preset_quiet_office() -> BindingProfile {
     BindingProfile {
         id: "quiet_office".to_string(),
         name: "静音办公".to_string(),
-        tray_mode: TrayMode::AutoRotate,
+        tray_mode: TrayMode::AutoParallel,
         rotation_interval_sec: 5.0,
         pinned_state: "calm".to_string(),
-        pinned_prop: "builtin:battery".to_string(),
+        pinned_fill_level: 6,
+        pinned_prop: "builtin:none".to_string(),
         tray_bindings: TraySlotBindings {
             body_anim: BodyAnimBinding {
                 metric: "cpu.usage".to_string(),
@@ -434,104 +406,30 @@ pub fn preset_quiet_office() -> BindingProfile {
                 driver: PropDriver::Rate,
                 levels: [40.0, 80.0],
                 fps_range: [0.5, 2.0],
+                stages: Vec::new(),
+                linear_range: None,
+                linear_states: None,
             },
             mood_tint: MoodTintBinding {
                 enabled: true,
                 metric: "temp.cpu".to_string(),
                 fallback: Some("mem.usage".to_string()),
                 levels: [75.0, 88.0],
+                stops: Vec::new(),
+                mode: None,
             },
-            held_prop: HeldPropBinding {
-                enabled: true,
+            fill_gauge: FillGaugeBinding {
+                style: FillStyle::Backdrop,
                 metric: "battery.level".to_string(),
                 fallback: Some("mem.usage".to_string()),
-                prop: "builtin:battery".to_string(),
-                driver: PropDriver::Level,
-                levels: vec![30.0, 60.0, 85.0],
+                color: "#34d399".to_string(),
+                range: [0.0, 100.0],
+                use_global_scale: false,
             },
+            held_prop: default_disabled_held_prop(),
         },
-        alerts: vec![
-            AlertRule {
-                id: "hot_alert".to_string(),
-                enabled: true,
-                metric: "temp.cpu".to_string(),
-                fallback: None,
-                gte: 85.0,
-                enter: 2,
-                exit: 5,
-                anim: "hot".to_string(),
-                prop: "builtin:thermometer".to_string(),
-                priority: 1,
-            },
-            AlertRule {
-                id: "mem_alert".to_string(),
-                enabled: true,
-                metric: "mem.usage".to_string(),
-                fallback: None,
-                gte: 92.0,
-                enter: 2,
-                exit: 5,
-                anim: "intense".to_string(),
-                prop: "builtin:mem_bar".to_string(),
-                priority: 2,
-            },
-        ],
-        tray_rotation_slots: vec![
-            RotationSlot {
-                label: "CPU + 电池/内存".to_string(),
-                body_anim: BodyAnimBinding {
-                    metric: "cpu.usage".to_string(),
-                    fallback: None,
-                    driver: PropDriver::Rate,
-                    levels: [40.0, 80.0],
-                    fps_range: [0.5, 2.0],
-                },
-                held_prop: HeldPropBinding {
-                    enabled: true,
-                    metric: "battery.level".to_string(),
-                    fallback: Some("mem.usage".to_string()),
-                    prop: "builtin:battery".to_string(),
-                    driver: PropDriver::Level,
-                    levels: vec![30.0, 60.0, 85.0],
-                },
-            },
-            RotationSlot {
-                label: "内存 + 磁盘".to_string(),
-                body_anim: BodyAnimBinding {
-                    metric: "mem.usage".to_string(),
-                    fallback: None,
-                    driver: PropDriver::Level,
-                    levels: [60.0, 85.0],
-                    fps_range: [0.5, 2.0],
-                },
-                held_prop: HeldPropBinding {
-                    enabled: true,
-                    metric: "disk.usage".to_string(),
-                    fallback: Some("net.speed".to_string()),
-                    prop: "builtin:disk".to_string(),
-                    driver: PropDriver::Rate,
-                    levels: vec![30.0, 70.0],
-                },
-            },
-            RotationSlot {
-                label: "网络".to_string(),
-                body_anim: BodyAnimBinding {
-                    metric: "net.speed".to_string(),
-                    fallback: Some("cpu.usage".to_string()),
-                    driver: PropDriver::Rate,
-                    levels: [10.0, 50.0],
-                    fps_range: [0.5, 2.0],
-                },
-                held_prop: HeldPropBinding {
-                    enabled: true,
-                    metric: "net.speed".to_string(),
-                    fallback: None,
-                    prop: "builtin:bolt".to_string(),
-                    driver: PropDriver::Rate,
-                    levels: vec![10.0, 50.0],
-                },
-            },
-        ],
+        alerts: Vec::new(),
+        tray_rotation_slots: Vec::new(),
     }
 }
 
@@ -552,12 +450,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preset_profiles_include_all_three_modes_and_lookup_works() {
+    fn preset_profiles_include_all_three_channels_and_lookup_works() {
         let all = preset_profiles();
         assert_eq!(all.len(), 3);
-        assert_eq!(preset_by_id("daily_balanced").unwrap().tray_mode, TrayMode::AutoParallel);
-        assert_eq!(preset_by_id("gaming_ai").unwrap().tray_bindings.body_anim.metric, "gpu.usage");
-        assert_eq!(preset_by_id("quiet_office").unwrap().tray_mode, TrayMode::AutoRotate);
+        let daily = preset_by_id("daily_balanced").unwrap();
+        assert_eq!(daily.tray_mode, TrayMode::AutoParallel);
+        assert_eq!(daily.tray_bindings.fill_gauge.style, FillStyle::Backdrop);
+        assert_eq!(daily.tray_bindings.fill_gauge.metric, "mem.usage");
+        assert!(daily.alerts.is_empty());
+
+        let gaming = preset_by_id("gaming_ai").unwrap();
+        assert_eq!(gaming.tray_bindings.body_anim.metric, "gpu.usage");
+        assert_eq!(gaming.tray_bindings.fill_gauge.metric, "fan.rpm");
+        assert_eq!(gaming.tray_bindings.fill_gauge.range, [800.0, 3500.0]);
+
+        let quiet = preset_by_id("quiet_office").unwrap();
+        assert_eq!(quiet.tray_mode, TrayMode::AutoParallel);
+        assert_eq!(quiet.tray_bindings.fill_gauge.style, FillStyle::Backdrop);
+        assert_eq!(quiet.tray_bindings.fill_gauge.metric, "battery.level");
         assert!(preset_by_id("unknown").is_none());
     }
 }

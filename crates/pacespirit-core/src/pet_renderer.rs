@@ -76,7 +76,7 @@ fn format_compact_value(key: &str, value: f64) -> String {
 pub fn select_pet_metrics(
     snapshot: Option<&TelemetrySnapshot>,
     profile: &BindingProfile,
-    active_alert_id: Option<&str>,
+    _active_alert_id: Option<&str>,
 ) -> Vec<PetMetricChip> {
     let Some(snap) = snapshot else {
         return vec![
@@ -98,17 +98,12 @@ pub fn select_pet_metrics(
     };
 
     let mut ordered_keys: Vec<String> = Vec::new();
-    if let Some(alert_id) = active_alert_id {
-        if let Some(rule) = profile.alerts.iter().find(|a| a.id == alert_id) {
-            ordered_keys.push(rule.metric.clone());
-            if let Some(fb) = &rule.fallback {
-                ordered_keys.push(fb.clone());
-            }
-        }
-    }
     ordered_keys.push(profile.tray_bindings.body_anim.metric.clone());
-    if profile.tray_bindings.held_prop.enabled {
-        ordered_keys.push(profile.tray_bindings.held_prop.metric.clone());
+    if profile.tray_bindings.fill_gauge.style != crate::bindings::FillStyle::None {
+        ordered_keys.push(profile.tray_bindings.fill_gauge.metric.clone());
+    }
+    if profile.tray_bindings.mood_tint.enabled {
+        ordered_keys.push(profile.tray_bindings.mood_tint.metric.clone());
     }
     for std_key in [
         "cpu.usage",
@@ -643,9 +638,9 @@ mod tests {
         assert_eq!(chips.len(), 4);
         assert_eq!(chips[0].label, "CPU");
         assert_eq!(chips[1].label, "MEM");
-        assert_eq!(chips[2].label, "GPU");
-        assert_eq!(chips[3].label, "TMP");
-        assert_eq!(chips[3].value_text, "62C");
+        assert_eq!(chips[2].label, "TMP");
+        assert_eq!(chips[2].value_text, "62C");
+        assert_eq!(chips[3].label, "GPU");
     }
 
     #[test]

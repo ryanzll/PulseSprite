@@ -1,5 +1,4 @@
-use crate::bindings::MoodTintLevel;
-use crate::builtin_props::render_builtin_prop_frames;
+use crate::bindings::{FillStyle, MoodTintLevel};
 use std::collections::HashMap;
 use std::io::Cursor;
 
@@ -166,6 +165,98 @@ pub fn blend_source_over(base: &RgbaImage, overlay: &RgbaImage) -> RgbaImage {
     }
 }
 
+fn rgb_to_hsl(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = (max + min) * 0.5;
+    if (max - min).abs() < 1e-6 {
+        return (0.0, 0.0, l);
+    }
+    let d = max - min;
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
+    let mut h = if (max - r).abs() < 1e-6 {
+        (g - b) / d + if g < b { 6.0 } else { 0.0 }
+    } else if (max - g).abs() < 1e-6 {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    h /= 6.0;
+    (h, s, l)
+}
+
+fn hue_to_rgb(p: f32, q: f32, mut t: f32) -> f32 {
+    if t < 0.0 {
+        t += 1.0;
+    }
+    if t > 1.0 {
+        t -= 1.0;
+    }
+    if t < 1.0 / 6.0 {
+        return p + (q - p) * 6.0 * t;
+    }
+    if t < 0.5 {
+        return q;
+    }
+    if t < 2.0 / 3.0 {
+        return p + (q - p) * (2.0 / 3.0 - t) * 6.0;
+    }
+    p
+}
+
+fn hsl_to_rgb(h: f32, s: f32, l: f32) -> [f32; 3] {
+    if s <= 1e-6 {
+        let v = (l * 255.0).clamp(0.0, 255.0);
+        return [v, v, v];
+    }
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
+    let p = 2.0 * l - q;
+    [
+        (hue_to_rgb(p, q, h + 1.0 / 3.0) * 255.0).clamp(0.0, 255.0),
+        (hue_to_rgb(p, q, h) * 255.0).clamp(0.0, 255.0),
+        (hue_to_rgb(p, q, h - 1.0 / 3.0) * 255.0).clamp(0.0, 255.0),
+    ]
+}
+
+/// Recolors an opaque interior RGB pixel toward `target_rgb` (`0.0..=255.0`) using
+/// luminance-preserving HSL colorization so chromatic sprites do not turn muddy or greenish.
+pub fn blend_tint_pixel(px: [u8; 3], target_rgb: [f32; 3], strength: f32) -> [u8; 3] {
+    let s = strength.clamp(0.0, 1.0);
+    if s <= 0.01 {
+        return px;
+    }
+    let (_, _, src_l) = rgb_to_hsl(
+        px[0] as f32 / 255.0,
+        px[1] as f32 / 255.0,
+        px[2] as f32 / 255.0,
+    );
+    let (tgt_h, tgt_s, tgt_l) = rgb_to_hsl(
+        target_rgb[0] / 255.0,
+        target_rgb[1] / 255.0,
+        target_rgb[2] / 255.0,
+    );
+    let col_l = (src_l * 0.65 + tgt_l * 0.35).clamp(0.10, 0.94);
+    let col = hsl_to_rgb(tgt_h, tgt_s, col_l);
+    let lum = 0.299 * (px[0] as f32) + 0.587 * (px[1] as f32) + 0.114 * (px[2] as f32);
+    let desat_w = (s * 1.6).min(1.0);
+    let tint_w = s.powf(0.78);
+    let mut out = [0u8; 3];
+    for c in 0..3 {
+        let base = (px[c] as f32) * (1.0 - desat_w) + lum * desat_w;
+        let mixed = base * (1.0 - tint_w) + col[c] * tint_w;
+        out[c] = mixed.round().clamp(0.0, 255.0) as u8;
+    }
+    out
+}
+
 /// Applies procedural mood tinting to opaque interior pixels while strictly preserving
 /// dark silhouette outlines (`r < 64 && g < 64 && b < 64`).
 pub fn apply_mood_tint(img: &RgbaImage, tint: MoodTintLevel) -> RgbaImage {
@@ -186,16 +277,245 @@ pub fn apply_mood_tint(img: &RgbaImage, tint: MoodTintLevel) -> RgbaImage {
         if px[0] < 64 && px[1] < 64 && px[2] < 64 {
             continue;
         }
-        for c in 0..3 {
-            let mixed = px[c] as f32 * (1.0 - alpha_blend) + target_rgb[c] * alpha_blend;
-            px[c] = mixed.round().clamp(0.0, 255.0) as u8;
-        }
+        let recolored = blend_tint_pixel([px[0], px[1], px[2]], target_rgb, alpha_blend);
+        px[0] = recolored[0];
+        px[1] = recolored[1];
+        px[2] = recolored[2];
     }
     RgbaImage {
         width: img.width,
         height: img.height,
         rgba: out,
     }
+}
+
+/// Applies procedural custom-color tinting to opaque interior pixels while strictly preserving
+/// dark silhouette outlines (`r < 64 && g < 64 && b < 64`).
+pub fn apply_custom_tint_rgb(img: &RgbaImage, hex: &str, strength: f32) -> RgbaImage {
+    let s = strength.clamp(0.0, 1.0);
+    if s <= 0.01 {
+        return img.clone();
+    }
+    let rgb = parse_hex_rgb(hex);
+    let target_rgb = [rgb[0] as f32, rgb[1] as f32, rgb[2] as f32];
+    let mut out = img.rgba.clone();
+    for px in out.chunks_exact_mut(4) {
+        if px[3] == 0 {
+            continue;
+        }
+        if px[0] < 64 && px[1] < 64 && px[2] < 64 {
+            continue;
+        }
+        let recolored = blend_tint_pixel([px[0], px[1], px[2]], target_rgb, s);
+        px[0] = recolored[0];
+        px[1] = recolored[1];
+        px[2] = recolored[2];
+    }
+    RgbaImage {
+        width: img.width,
+        height: img.height,
+        rgba: out,
+    }
+}
+
+/// Parses `#RRGGBB` or `#RGB` hex color into RGB bytes, falling back to `#36d7cf`.
+pub fn parse_hex_rgb(hex: &str) -> [u8; 3] {
+    let trimmed = hex.trim().trim_start_matches('#');
+    if trimmed.len() == 6 {
+        if let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&trimmed[0..2], 16),
+            u8::from_str_radix(&trimmed[2..4], 16),
+            u8::from_str_radix(&trimmed[4..6], 16),
+        ) {
+            return [r, g, b];
+        }
+    } else if trimmed.len() == 3 {
+        let bytes = trimmed.as_bytes();
+        let hex_dup = |b: u8| -> Option<u8> {
+            let binding = [b, b];
+            let s = std::str::from_utf8(&binding).ok()?;
+            u8::from_str_radix(s, 16).ok()
+        };
+        if let (Some(r), Some(g), Some(b)) = (hex_dup(bytes[0]), hex_dup(bytes[1]), hex_dup(bytes[2]))
+        {
+            return [r, g, b];
+        }
+    }
+    [54, 215, 207]
+}
+
+/// Normalizes a color string into lowercase `#rrggbb` format.
+pub fn normalize_hex_color(hex: &str) -> String {
+    let [r, g, b] = parse_hex_rgb(hex);
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// Applies Channel 3 single-color water fill with animated wave crest either behind the character
+/// (`Backdrop`, pure water) or inside the character's hollow interior (`Body`, preserving dark outlines & face pixels).
+pub fn apply_tray_fill_animated(
+    img: &RgbaImage,
+    style: FillStyle,
+    fill_level: u8,
+    fill_color: &str,
+    wave_phase: usize,
+) -> RgbaImage {
+    if style == FillStyle::None || img.width == 0 || img.height == 0 {
+        return img.clone();
+    }
+
+    let level = fill_level.min(8);
+    let w = img.width;
+    let h = img.height;
+    let water_rows = (h * level as u32) / 8;
+    let surface_y = h.saturating_sub(water_rows);
+    let rgb = parse_hex_rgb(fill_color);
+    let surface_rgb = [
+        rgb[0].saturating_add(48),
+        rgb[1].saturating_add(48),
+        rgb[2].saturating_add(48),
+    ];
+    let sparkle_rgb = [
+        rgb[0].saturating_add(85),
+        rgb[1].saturating_add(85),
+        rgb[2].saturating_add(85),
+    ];
+
+    let period = (w / 2).max(4);
+    let step = (period / 4).max(1);
+    let phase_shift = ((wave_phase as u32) * step) % period;
+    let col_surface = |x: u32| -> (u32, bool) {
+        if level == 0 {
+            return (h, false);
+        }
+        let wave_pos = (x + phase_shift) % period;
+        if level >= 8 {
+            return (0, wave_pos == 0);
+        }
+        let dy = if wave_pos < period / 2 { 0 } else { 1 };
+        let col_y = (surface_y + dy).min(h - 1);
+        let is_sparkle = wave_pos == (period / 4);
+        (col_y, is_sparkle)
+    };
+
+    match style {
+        FillStyle::None => img.clone(),
+        FillStyle::Backdrop => {
+            if water_rows == 0 {
+                return img.clone();
+            }
+            let in_soft_water_mask = |x: u32, y: u32| -> bool {
+                let dx = x.min(w - 1 - x);
+                let dy = y.min(h - 1 - y);
+                if w <= 18 {
+                    !(dx == 0 && dy == 0)
+                } else {
+                    dx + dy >= 2
+                }
+            };
+            let mut water = RgbaImage::new_transparent(w, h);
+            for x in 0..w {
+                let (col_y, is_sparkle) = col_surface(x);
+                for y in col_y..h {
+                    if !in_soft_water_mask(x, y) {
+                        continue;
+                    }
+                    let px = if y == col_y {
+                        let s = if is_sparkle { sparkle_rgb } else { surface_rgb };
+                        let a = if is_sparkle { 250 } else { 238 };
+                        [s[0], s[1], s[2], a]
+                    } else {
+                        let shade = if y + 2 >= h { 14u8 } else { 0u8 };
+                        [
+                            rgb[0].saturating_sub(shade),
+                            rgb[1].saturating_sub(shade),
+                            rgb[2].saturating_sub(shade),
+                            160,
+                        ]
+                    };
+                    water.set_pixel(x, y, px);
+                }
+            }
+            blend_source_over(&water, img)
+        }
+        FillStyle::Body => {
+            let mut out = img.rgba.clone();
+            let is_dark_or_empty = |nx: i32, ny: i32| -> bool {
+                if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
+                    return true;
+                }
+                let nidx = ((ny as u32 * w + nx as u32) * 4) as usize;
+                let na = img.rgba[nidx + 3];
+                na == 0
+                    || (img.rgba[nidx] < 64 && img.rgba[nidx + 1] < 64 && img.rgba[nidx + 2] < 64)
+            };
+            for x in 0..w {
+                let (col_y, is_sparkle) = col_surface(x);
+                for y in 0..h {
+                    let idx = ((y * w + x) * 4) as usize;
+                    let alpha = out[idx + 3];
+                    if alpha == 0 {
+                        continue;
+                    }
+                    // Preserve 1px dark silhouette outlines & dark eyes/mouth untouched.
+                    if out[idx] < 64 && out[idx + 1] < 64 && out[idx + 2] < 64 {
+                        continue;
+                    }
+                    if water_rows > 0 && y == col_y {
+                        let s = if is_sparkle { sparkle_rgb } else { surface_rgb };
+                        out[idx] = s[0];
+                        out[idx + 1] = s[1];
+                        out[idx + 2] = s[2];
+                    } else if water_rows > 0 && y > col_y {
+                        for c in 0..3 {
+                            let mixed = rgb[c] as f32 * 0.85 + out[idx + c] as f32 * 0.15;
+                            out[idx + c] = mixed.round().clamp(0.0, 255.0) as u8;
+                        }
+                    } else {
+                        let xi = x as i32;
+                        let yi = y as i32;
+                        let is_inner_rim = is_dark_or_empty(xi - 1, yi)
+                            || is_dark_or_empty(xi + 1, yi)
+                            || is_dark_or_empty(xi, yi - 1)
+                            || is_dark_or_empty(xi, yi + 1);
+                        if is_inner_rim {
+                            // Crisp frosted silver-white inner rim visible on both dark & light taskbars
+                            let rim = [214.0f32, 228.0, 246.0];
+                            for c in 0..3 {
+                                let mixed = rim[c] * 0.75 + out[idx + c] as f32 * 0.25;
+                                out[idx + c] = mixed.round().clamp(0.0, 255.0) as u8;
+                            }
+                            out[idx + 3] =
+                                ((alpha as f32) * 0.85).round().clamp(160.0, 230.0) as u8;
+                        } else {
+                            // Translucent cool frosted hollow cavity
+                            let cavity = [132.0f32, 152.0, 184.0];
+                            for c in 0..3 {
+                                let mixed = cavity[c] * 0.55 + out[idx + c] as f32 * 0.45;
+                                out[idx + c] = mixed.round().clamp(0.0, 255.0) as u8;
+                            }
+                            out[idx + 3] =
+                                ((alpha as f32) * 0.38).round().clamp(56.0, 120.0) as u8;
+                        }
+                    }
+                }
+            }
+            RgbaImage {
+                width: w,
+                height: h,
+                rgba: out,
+            }
+        }
+    }
+}
+
+/// Applies Channel 3 single-color water fill (static phase 0 convenience wrapper).
+pub fn apply_tray_fill(
+    img: &RgbaImage,
+    style: FillStyle,
+    fill_level: u8,
+    fill_color: &str,
+) -> RgbaImage {
+    apply_tray_fill_animated(img, style, fill_level, fill_color, 0)
 }
 
 fn gcd(mut a: usize, mut b: usize) -> usize {
@@ -216,23 +536,19 @@ fn lcm_capped(a: usize, b: usize, cap: usize) -> usize {
 
 pub struct LazyTrayCache {
     target_px: u32,
-    src_size: u32,
-    needs_pad: bool,
     raw_states: HashMap<String, Vec<(RgbaImage, u32)>>,
-    raw_props: HashMap<String, Vec<RgbaImage>>,
-    prop_aliases: HashMap<String, String>,
-    cache: HashMap<(String, MoodTintLevel, String), Vec<TrayFrame>>,
+    cache: HashMap<(String, MoodTintLevel, String, u8, FillStyle, u8, String), Vec<TrayFrame>>,
     fallback_frames: Vec<TrayFrame>,
 }
 
 impl LazyTrayCache {
     pub fn new(
         target_px: u32,
-        src_size: u32,
+        _src_size: u32,
         needs_pad: bool,
         raw_states: HashMap<String, Vec<(RgbaImage, u32)>>,
-        raw_props: HashMap<String, Vec<RgbaImage>>,
-        prop_aliases: HashMap<String, String>,
+        _raw_props: HashMap<String, Vec<RgbaImage>>,
+        _prop_aliases: HashMap<String, String>,
         fallback_img: RgbaImage,
     ) -> Self {
         let fb_final = if needs_pad || fallback_img.width != target_px || fallback_img.height != target_px
@@ -243,11 +559,7 @@ impl LazyTrayCache {
         };
         Self {
             target_px,
-            src_size,
-            needs_pad,
             raw_states,
-            raw_props,
-            prop_aliases,
             cache: HashMap::new(),
             fallback_frames: vec![TrayFrame {
                 width: fb_final.width,
@@ -288,54 +600,62 @@ impl LazyTrayCache {
         self.raw_states.values().next()
     }
 
-    fn resolve_prop_frames(&self, prop: &str) -> Vec<RgbaImage> {
-        if prop == "none" || prop == "builtin:none" || prop.is_empty() {
-            return Vec::new();
-        }
-        if let Some(frames) = self.raw_props.get(prop) {
-            if !frames.is_empty() {
-                return frames.clone();
-            }
-        }
-        if let Some(alias) = self.prop_aliases.get(prop) {
-            if alias.starts_with("builtin:") {
-                if let Some(frames) = render_builtin_prop_frames(alias, self.src_size) {
-                    return frames;
-                }
-            }
-        }
-        if prop.starts_with("builtin:") {
-            if let Some(frames) = render_builtin_prop_frames(prop, self.src_size) {
-                return frames;
-            }
-        }
-        let mapped_builtin = match prop {
-            "mem" | "mem_bar" => Some("builtin:mem_bar"),
-            "fan" | "windmill" => Some("builtin:windmill"),
-            "temp" | "thermometer" => Some("builtin:thermometer"),
-            "battery" => Some("builtin:battery"),
-            "bolt" => Some("builtin:bolt"),
-            "disk" => Some("builtin:disk"),
-            "alert" => Some("builtin:alert"),
-            _ => None,
-        };
-        if let Some(b_id) = mapped_builtin {
-            if let Some(frames) = render_builtin_prop_frames(b_id, self.src_size) {
-                return frames;
-            }
-        }
-        Vec::new()
-    }
-
     pub fn get_or_composite(
         &mut self,
         state: &str,
         mood: MoodTintLevel,
-        prop: &str,
+        fill_style: FillStyle,
+        fill_level: u8,
+        fill_color: &str,
     ) -> &[TrayFrame] {
-        let key = (state.to_string(), mood, prop.to_string());
+        self.get_or_composite_tinted(state, mood, None, 0, fill_style, fill_level, fill_color)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_or_composite_tinted(
+        &mut self,
+        state: &str,
+        mood: MoodTintLevel,
+        tint_color: Option<&str>,
+        tint_strength_pct: u8,
+        fill_style: FillStyle,
+        fill_level: u8,
+        fill_color: &str,
+    ) -> &[TrayFrame] {
+        let clamped_level = if fill_style == FillStyle::None {
+            0
+        } else {
+            fill_level.min(8)
+        };
+        let norm_color = if fill_style == FillStyle::None {
+            String::new()
+        } else {
+            normalize_hex_color(fill_color)
+        };
+        let (custom_hex, custom_pct) = if let Some(hex) = tint_color.filter(|_| tint_strength_pct > 0) {
+            (normalize_hex_color(hex), tint_strength_pct.min(100))
+        } else {
+            (String::new(), 0)
+        };
+        let key = (
+            state.to_string(),
+            mood,
+            custom_hex.clone(),
+            custom_pct,
+            fill_style,
+            clamped_level,
+            norm_color.clone(),
+        );
         if !self.cache.contains_key(&key) {
-            let built = self.build_combo(state, mood, prop);
+            let built = self.build_combo(
+                state,
+                mood,
+                &custom_hex,
+                custom_pct,
+                fill_style,
+                clamped_level,
+                &norm_color,
+            );
             self.cache.insert(key.clone(), built);
         }
         self.cache
@@ -344,44 +664,56 @@ impl LazyTrayCache {
             .unwrap_or(&self.fallback_frames)
     }
 
-    fn build_combo(&self, state: &str, mood: MoodTintLevel, prop: &str) -> Vec<TrayFrame> {
+    #[allow(clippy::too_many_arguments)]
+    fn build_combo(
+        &self,
+        state: &str,
+        mood: MoodTintLevel,
+        custom_tint_hex: &str,
+        custom_tint_pct: u8,
+        fill_style: FillStyle,
+        fill_level: u8,
+        fill_color: &str,
+    ) -> Vec<TrayFrame> {
         let Some(base_frames) = self.resolve_state_frames(state) else {
             return self.fallback_frames.clone();
         };
         if base_frames.is_empty() {
             return self.fallback_frames.clone();
         }
-        let prop_frames = self.resolve_prop_frames(prop);
-        let total_frames = if prop_frames.is_empty() {
-            base_frames.len()
+
+        let has_water_wave = fill_style != FillStyle::None && fill_level > 0;
+        let total_frames = if has_water_wave {
+            lcm_capped(base_frames.len(), 4, 12)
         } else {
-            lcm_capped(base_frames.len(), prop_frames.len(), 8)
+            base_frames.len()
         };
 
         let mut out = Vec::with_capacity(total_frames);
         for idx in 0..total_frames {
             let (ref raw_base, raw_ms) = base_frames[idx % base_frames.len()];
-            let tinted = if state == "hot" && mood == MoodTintLevel::Hot {
+            let scaled =
+                if raw_base.width != self.target_px || raw_base.height != self.target_px {
+                    scale_nearest(raw_base, self.target_px)
+                } else {
+                    raw_base.clone()
+                };
+            let tinted = if !custom_tint_hex.is_empty() && custom_tint_pct > 0 {
+                apply_custom_tint_rgb(&scaled, custom_tint_hex, custom_tint_pct as f32 / 100.0)
+            } else if state == "hot" && mood == MoodTintLevel::Hot {
                 // Avoid double-reddening frames that are already dedicated hot assets.
-                raw_base.clone()
+                scaled
             } else {
-                apply_mood_tint(raw_base, mood)
+                apply_mood_tint(&scaled, mood)
             };
-            let composited = if prop_frames.is_empty() {
-                tinted
-            } else {
-                let p_img = &prop_frames[idx % prop_frames.len()];
-                blend_source_over(&tinted, p_img)
-            };
-            let final_img = if self.needs_pad
-                || composited.width != self.target_px
-                || composited.height != self.target_px
-            {
-                pad_centered(&composited, self.target_px)
-            } else {
-                composited
-            };
-            let duration_ms = if prop_frames.len() > 1 && base_frames.len() > 1 {
+            let final_img = apply_tray_fill_animated(
+                &tinted,
+                fill_style,
+                fill_level,
+                fill_color,
+                if has_water_wave { idx % 4 } else { 0 },
+            );
+            let duration_ms = if has_water_wave {
                 raw_ms.min(500)
             } else {
                 raw_ms
@@ -401,7 +733,7 @@ pub struct FrameScheduler;
 
 impl FrameScheduler {
     /// Computes the next frame display delay in milliseconds honoring per-frame durations
-    /// while strictly enforcing the <= 4.0 fps anti-flicker ceiling (avg >= 250ms/frame).
+    /// while strictly enforcing the <= 10.0 fps anti-flicker ceiling (avg >= 100ms/frame).
     pub fn effective_delay_ms(
         frames: &[TrayFrame],
         frame_idx: usize,
@@ -412,12 +744,12 @@ impl FrameScheduler {
         }
         let sum_ms: f64 = frames.iter().map(|f| f.duration_ms as f64).sum();
         let avg_ms = (sum_ms / frames.len() as f64).max(1.0);
-        let requested_speed = speed_multiplier.clamp(0.25, 4.0);
-        // Hard <= 4.0 fps average ceiling -> avg_ms / effective_speed >= 250ms
-        let max_safe_speed = (avg_ms / 250.0).max(0.25);
+        let requested_speed = speed_multiplier.clamp(0.25, 5.0);
+        // Hard <= 10.0 fps average ceiling -> avg_ms / effective_speed >= 100ms
+        let max_safe_speed = (avg_ms / 100.0).max(0.25);
         let effective_speed = requested_speed.min(max_safe_speed);
         let cur_ms = frames[frame_idx % frames.len()].duration_ms as f64;
-        (cur_ms / effective_speed).round().clamp(120.0, 3000.0) as u64
+        (cur_ms / effective_speed).round().clamp(80.0, 3000.0) as u64
     }
 }
 
@@ -437,6 +769,59 @@ mod tests {
     }
 
     #[test]
+    fn backdrop_fill_keeps_pure_water_color_and_character_mood_independent_and_waves() {
+        let mut img = RgbaImage::new_transparent(16, 16);
+        img.set_pixel(8, 12, [44, 218, 210, 255]); // opaque interior inside water region
+        let tinted = apply_mood_tint(&img, MoodTintLevel::Hot);
+        let out0 = apply_tray_fill_animated(&tinted, FillStyle::Backdrop, 4, "#36d7cf", 0);
+        let out2 = apply_tray_fill_animated(&tinted, FillStyle::Backdrop, 4, "#36d7cf", 2);
+        // Pixel (0, 12) has no character -> translucent backdrop water in #36d7cf
+        let bg = out0.get_pixel(0, 12);
+        assert_eq!(bg[3], 160);
+        assert_eq!([bg[0], bg[1], bg[2]], [54, 215, 207]);
+        // Outermost corner (0, 15) is beveled transparent so backdrop is soft rather than boxy
+        assert_eq!(out0.get_pixel(0, 15)[3], 0);
+        // Pixel (8, 12) has opaque hot-tinted character on top -> stays warm red
+        let fg = out0.get_pixel(8, 12);
+        assert!(fg[0] > 100);
+        assert!(fg[2] < 210);
+        // Animated wave shifts surface height between phase 0 and phase 2
+        assert_ne!(out0.get_pixel(0, 8), out2.get_pixel(0, 8));
+    }
+
+    #[test]
+    fn body_fill_preserves_dark_outline_and_creates_hollow_upper_cavity() {
+        let mut img = RgbaImage::new_transparent(16, 16);
+        for y in 2..=13 {
+            for x in 3..=11 {
+                let is_outline = x == 3 || x == 11 || y == 2 || y == 13;
+                img.set_pixel(
+                    x,
+                    y,
+                    if is_outline {
+                        [20, 24, 40, 255]
+                    } else {
+                        [44, 218, 210, 255]
+                    },
+                );
+            }
+        }
+        let out = apply_tray_fill(&img, FillStyle::Body, 4, "#a78bfa");
+        // Dark outline preserved verbatim
+        assert_eq!(out.get_pixel(3, 4), [20, 24, 40, 255]);
+        // Inner rim next to outline above water is bright frosted silver-white
+        let rim = out.get_pixel(4, 4);
+        assert!(rim[0] > 140 && rim[3] >= 160, "expected bright rim, got {rim:?}");
+        // Deeper interior above water is translucent hollow glass
+        let cavity = out.get_pixel(7, 5);
+        assert!(cavity[3] < 140, "expected translucent cavity, got {cavity:?}");
+        // Filled interior below water uses single user color #a78bfa
+        let filled = out.get_pixel(7, 11);
+        assert_eq!(filled[3], 255);
+        assert!(filled[0] > 140 && filled[2] > 230);
+    }
+
+    #[test]
     fn lazy_cache_only_builds_requested_combinations() {
         let mut states = HashMap::new();
         states.insert(
@@ -447,8 +832,8 @@ mod tests {
             ],
         );
         let mut cache = LazyTrayCache::new(
-            16,
-            16,
+            20,
+            24,
             false,
             states,
             HashMap::new(),
@@ -456,22 +841,25 @@ mod tests {
             RgbaImage::new_transparent(16, 16),
         );
         assert_eq!(cache.cached_combo_count(), 0);
-        let f1 = cache.get_or_composite("calm", MoodTintLevel::Normal, "builtin:mem_bar");
-        assert_eq!(f1.len(), 2);
+        let f1 = cache.get_or_composite("calm", MoodTintLevel::Normal, FillStyle::Backdrop, 4, "#36D7CF");
+        assert_eq!(f1.len(), 4);
+        assert_eq!(f1[0].width, 20);
+        assert_eq!(f1[0].height, 20);
+        assert!(f1.iter().all(|f| f.duration_ms <= 500));
         assert_eq!(cache.cached_combo_count(), 1);
-        // Repeated lookup reuses cache
-        let _ = cache.get_or_composite("calm", MoodTintLevel::Normal, "builtin:mem_bar");
+        // Repeated lookup with lowercase equivalent hex reuses cache
+        let _ = cache.get_or_composite("calm", MoodTintLevel::Normal, FillStyle::Backdrop, 4, "#36d7cf");
         assert_eq!(cache.cached_combo_count(), 1);
     }
 
     #[test]
-    fn scheduler_caps_average_rate_at_4fps() {
+    fn scheduler_caps_average_rate_at_10fps() {
         let frames = vec![
             TrayFrame {
                 width: 16,
                 height: 16,
                 rgba: vec![],
-                duration_ms: 1600,
+                duration_ms: 800,
             },
             TrayFrame {
                 width: 16,
@@ -480,18 +868,51 @@ mod tests {
                 duration_ms: 200,
             },
         ];
-        // avg_ms = 900; max_safe_speed = 900/250 = 3.6; even if requested=4.0, average >= 250ms
-        let d0 = FrameScheduler::effective_delay_ms(&frames, 0, 4.0);
-        let d1 = FrameScheduler::effective_delay_ms(&frames, 1, 4.0);
-        assert!((d0 + d1) / 2 >= 250);
+        // avg_ms = 500; max_safe_speed = 500/100 = 5.0; even if requested=6.0, average >= 100ms
+        let d0 = FrameScheduler::effective_delay_ms(&frames, 0, 6.0);
+        let d1 = FrameScheduler::effective_delay_ms(&frames, 1, 6.0);
+        assert!((d0 + d1) / 2 >= 100);
 
         let fast_frames = vec![TrayFrame {
             width: 16,
             height: 16,
             rgba: vec![],
-            duration_ms: 250,
+            duration_ms: 100,
         }];
         let df = FrameScheduler::effective_delay_ms(&fast_frames, 0, 3.0);
-        assert_eq!(df, 250);
+        assert_eq!(df, 100);
+    }
+
+    #[test]
+    fn custom_tint_rgb_preserves_dark_outline_and_tints_interior() {
+        let mut img = RgbaImage::new_transparent(4, 4);
+        img.set_pixel(0, 0, [20, 20, 30, 255]); // dark outline
+        img.set_pixel(1, 1, [200, 200, 200, 255]); // bright interior
+        let out = apply_custom_tint_rgb(&img, "#0080ff", 0.5);
+        assert_eq!(out.get_pixel(0, 0), [20, 20, 30, 255]);
+        let p = out.get_pixel(1, 1);
+        assert!(p[2] > 200 && p[2] > p[1] && p[1] > p[0], "expected clean blue tint, got {p:?}");
+    }
+
+    #[test]
+    fn custom_tint_rgb_recolors_cyan_to_clean_yellow_and_red_preserving_shading() {
+        let mut img = RgbaImage::new_transparent(4, 1);
+        img.set_pixel(0, 0, [20, 24, 38, 255]); // outline
+        img.set_pixel(1, 0, [24, 158, 170, 255]); // cyan shadow
+        img.set_pixel(2, 0, [52, 224, 214, 255]); // cyan body
+        img.set_pixel(3, 0, [182, 255, 250, 255]); // cyan highlight
+
+        let yellow = apply_custom_tint_rgb(&img, "#ffbe26", 0.55);
+        assert_eq!(yellow.get_pixel(0, 0), [20, 24, 38, 255]);
+        let ys = yellow.get_pixel(1, 0);
+        let yb = yellow.get_pixel(2, 0);
+        let yh = yellow.get_pixel(3, 0);
+        assert!(yb[0] > yb[1] && yb[1] > yb[2], "expected warm yellow body (not green), got {yb:?}");
+        assert!(yh[0] > yb[0] && yb[0] > ys[0], "expected shading preserved: {ys:?} < {yb:?} < {yh:?}");
+
+        let red = apply_custom_tint_rgb(&img, "#ff4430", 0.55);
+        assert_eq!(red.get_pixel(0, 0), [20, 24, 38, 255]);
+        let rb = red.get_pixel(2, 0);
+        assert!(rb[0] > 200 && (rb[0] as i32 - rb[1] as i32) > 90, "expected clean red, got {rb:?}");
     }
 }

@@ -8,13 +8,15 @@ pub mod resolver;
 pub mod scene;
 
 pub use bindings::{
-    preset_by_id, preset_daily_balanced, preset_gaming_ai, preset_profiles, preset_quiet_office,
-    resolve_metric, AlertRule, BindingProfile, BodyAnimBinding, HeldPropBinding, MoodTintBinding,
+    default_fill_range_for_metric, preset_by_id, preset_daily_balanced, preset_gaming_ai,
+    preset_profiles, preset_quiet_office, resolve_metric, AlertRule, BindingProfile,
+    BodyAnimBinding, BodyStageDef, FillGaugeBinding, FillStyle, HeldPropBinding, MoodTintBinding,
     MoodTintLevel, PropDriver, RotationSlot, TrayMode, TraySlotBindings,
 };
 pub use builtin_props::{builtin_prop_catalog, render_builtin_prop_frames, BuiltinPropInfo};
 pub use compositor::{
-    apply_mood_tint, blend_source_over, decode_rgba8_png, pad_centered, scale_nearest,
+    apply_mood_tint, apply_tray_fill, apply_tray_fill_animated, blend_source_over,
+    decode_rgba8_png, normalize_hex_color, pad_centered, parse_hex_rgb, scale_nearest,
     FrameScheduler, LazyTrayCache, RgbaImage, TrayFrame,
 };
 pub use loader::{
@@ -28,8 +30,9 @@ pub use pet_renderer::{
 };
 pub use resolver::{BindingResolver, HysteresisChannel, ResolvedVisual};
 pub use scene::{
-    apply_custom_tint_stops, apply_palette_tint, validate_scene_def, CompositeCondition,
-    CompositeMatchMode, CompositeRuleDef, ConditionOp, LayerPlaybackMode, LayerStageDef,
-    LoadedScene, SceneDef, SceneFrameResult, SceneLayerDef, SceneLayerOverride, ScenePackOverride,
-    SceneRuntime, TintPalette, TintStopDef,
+    apply_custom_tint_stops, apply_custom_tint_stops_with_mode, apply_palette_tint, eval_speed_stops,
+    upgrade_embedded_layer_tints, validate_scene_def, CompositeCondition, CompositeMatchMode,
+    CompositeRuleDef, ConditionOp, LayerPlaybackMode, LayerStageDef, LoadedScene, SceneDef,
+    SceneFrameResult, SceneLayerDef, SceneLayerKind, SceneLayerOverride, ScenePackOverride,
+    SceneRuntime, SceneStageOverrideDef, SpeedStopDef, TintCurveMode, TintPalette, TintStopDef,
 };

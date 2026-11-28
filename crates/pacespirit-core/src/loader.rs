@@ -429,8 +429,13 @@ pub fn load_pack_from_path(
     );
 
     let scene = if let Some(ref scene_def) = manifest.scene {
-        let mut layer_frames = HashMap::with_capacity(scene_def.layers.len());
-        for layer in &scene_def.layers {
+        let mut upgraded_def = scene_def.clone();
+        crate::scene::upgrade_embedded_layer_tints(&mut upgraded_def);
+        let mut layer_frames = HashMap::with_capacity(upgraded_def.layers.len());
+        for layer in &upgraded_def.layers {
+            if layer.kind == crate::SceneLayerKind::Tint {
+                continue;
+            }
             let mut frames = Vec::with_capacity(layer.frames.len());
             for frame in &layer.frames {
                 let fname = frame.file();
@@ -444,7 +449,7 @@ pub fn load_pack_from_path(
             layer_frames.insert(layer.id.clone(), frames);
         }
         Some(LoadedScene {
-            def: scene_def.clone(),
+            def: upgraded_def,
             layer_frames,
         })
     } else {
@@ -618,11 +623,16 @@ mod tests {
 
         assert_eq!(loaded.source_kind, "zip");
         assert_eq!(loaded.manifest.id, "zip_test_pack");
-        let frames = loaded
+        let frames_none = loaded
             .cache
-            .get_or_composite("calm", MoodTintLevel::Warm, "builtin:mem_bar");
-        assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0].duration_ms, 900);
+            .get_or_composite("calm", MoodTintLevel::Warm, crate::bindings::FillStyle::None, 0, "#36d7cf");
+        assert_eq!(frames_none.len(), 1);
+        assert_eq!(frames_none[0].duration_ms, 900);
+        let frames_wave = loaded
+            .cache
+            .get_or_composite("calm", MoodTintLevel::Warm, crate::bindings::FillStyle::Backdrop, 4, "#36d7cf");
+        assert_eq!(frames_wave.len(), 4);
+        assert_eq!(frames_wave[0].duration_ms, 500);
         assert!(loaded.scene.is_none());
     }
 
@@ -694,7 +704,7 @@ mod tests {
         let scene = loaded.scene.as_ref().expect("spirit_aqua_star must contain scene");
         assert_eq!(scene.def.width, 64);
         assert_eq!(scene.def.height, 64);
-        assert_eq!(scene.def.layers.len(), 4);
+        assert_eq!(scene.def.layers.len(), 5);
         let waterline = scene
             .def
             .layers
@@ -702,6 +712,14 @@ mod tests {
             .find(|l| l.id == "waterline")
             .expect("waterline layer exists");
         assert_eq!(waterline.tint_palette, crate::TintPalette::None);
+        let hero_tint = scene
+            .def
+            .layers
+            .iter()
+            .find(|l| l.id == "hero_tint")
+            .expect("hero_tint layer exists");
+        assert_eq!(hero_tint.kind, crate::SceneLayerKind::Tint);
+        assert_eq!(hero_tint.target_layer_id.as_deref(), Some("hero_star"));
         assert_eq!(scene.layer_frames["waterline"].len(), 44);
         assert_eq!(scene.layer_frames["hero_star"].len(), 12);
         assert_eq!(scene.layer_frames["prop_pinwheel"].len(), 8);
