@@ -8,6 +8,28 @@ pub use schema::{
     TelemetrySnapshot, TemperatureReading, STANDARD_METRIC_KEYS,
 };
 
+/// Configures how the telemetry collector discovers and prioritizes fan/temperature bridges.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SensorBridgeConfig {
+    pub read_external: bool,
+    pub external_http_port: u16,
+    pub read_helper: bool,
+    pub helper_http_port: u16,
+    pub prefer_helper_over_external: bool,
+}
+
+impl Default for SensorBridgeConfig {
+    fn default() -> Self {
+        Self {
+            read_external: true,
+            external_http_port: 8085,
+            read_helper: false,
+            helper_http_port: 28985,
+            prefer_helper_over_external: false,
+        }
+    }
+}
+
 pub struct TelemetryCollector {
     #[cfg(windows)]
     inner: windows::WindowsTelemetryCollector,
@@ -25,8 +47,29 @@ impl TelemetryCollector {
         }
     }
 
+    pub fn set_bridge_config(&mut self, cfg: SensorBridgeConfig) {
+        #[cfg(windows)]
+        self.inner.set_bridge_config(cfg);
+        #[cfg(not(windows))]
+        let _ = cfg;
+    }
+
     pub fn sample(&mut self) -> TelemetrySnapshot {
         self.inner.sample()
+    }
+}
+
+/// Probes whether an external hardware sensor server (HWiNFO64 SHM, LibreHardwareMonitor HTTP/WMI,
+/// or OpenHardwareMonitor WMI) is currently online on this host.
+pub fn probe_external_sensor_server(http_port: u16) -> Option<String> {
+    #[cfg(windows)]
+    {
+        windows::probe_external_sensor_server(http_port)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = http_port;
+        None
     }
 }
 

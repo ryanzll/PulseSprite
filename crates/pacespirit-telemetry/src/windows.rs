@@ -2,6 +2,7 @@ use crate::schema::{
     classify_motherboard_fans, current_unix_timestamp, FanReading, RawTelemetrySample,
     SensorDiagnostic, TelemetrySnapshot, TemperatureReading,
 };
+use crate::SensorBridgeConfig;
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr};
 use std::io::{Read, Write};
@@ -1046,17 +1047,18 @@ fn parse_lhm_http_json(json_bytes: &[u8]) -> Result<ExternalSensors, String> {
     Ok(out)
 }
 
-fn read_lhm_http() -> Result<ExternalSensors, String> {
-    let addr: SocketAddr = "127.0.0.1:8085"
+fn http_get_loopback(port: u16, path: &str, label: &str) -> Result<Vec<u8>, String> {
+    let addr: SocketAddr = format!("127.0.0.1:{port}")
         .parse()
-        .map_err(|e| format!("invalid LHM socket addr: {e}"))?;
+        .map_err(|e| format!("invalid {label} socket addr: {e}"))?;
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(120))
-        .map_err(|e| format!("127.0.0.1:8085 unreachable ({e})"))?;
+        .map_err(|e| format!("127.0.0.1:{port} unreachable ({e})"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+    let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
     stream
-        .write_all(b"GET /data.json HTTP/1.1\r\nHost: 127.0.0.1:8085\r\nConnection: close\r\n\r\n")
-        .map_err(|e| format!("LHM HTTP write failed: {e}"))?;
+        .write_all(req.as_bytes())
+        .map_err(|e| format!("{label} HTTP write failed: {e}"))?;
 
     let mut raw = Vec::with_capacity(64 * 1024);
     let mut chunk = [0u8; 8192];
@@ -1066,7 +1068,7 @@ fn read_lhm_http() -> Result<ExternalSensors, String> {
             Ok(0) => break,
             Ok(n) => {
                 if raw.len() + n > MAX_HTTP_BYTES {
-                    return Err("LHM HTTP response exceeded 4 MiB".to_string());
+                    return Err(format!("{label} HTTP response exceeded 4 MiB"));
                 }
                 raw.extend_from_slice(&chunk[..n]);
             }
@@ -1078,12 +1080,93 @@ fn read_lhm_http() -> Result<ExternalSensors, String> {
             {
                 break;
             }
-            Err(e) => return Err(format!("LHM HTTP read failed: {e}")),
+            Err(e) => return Err(format!("{label} HTTP read failed: {e}")),
         }
     }
-    let body = decode_http_body(&raw)
-        .ok_or_else(|| "LHM HTTP response missing 200 status or body".to_string())?;
+    decode_http_body(&raw)
+        .ok_or_else(|| format!("{label} HTTP response missing 200 status or body"))
+}
+
+fn read_lhm_http(port: u16) -> Result<ExternalSensors, String> {
+    let body = http_get_loopback(port, "/data.json", "LHM")?;
     parse_lhm_http_json(&body)
+}
+
+fn parse_helper_http_json(json_bytes: &[u8]) -> Result<ExternalSensors, String> {
+    let root: serde_json::Value =
+        serde_json::from_slice(json_bytes).map_err(|e| format!("Helper JSON parse error: {e}"))?;
+    let mut out = ExternalSensors::default();
+    if let Some(fans) = root.get("fans").and_then(|v| v.as_array()) {
+        for item in fans {
+            let parent = item
+                .get("parent")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let label = item
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Fan")
+                .to_string();
+            if let Some(rpm) = item.get("rpm").and_then(|v| v.as_u64()) {
+                if rpm <= 20_000 {
+                    out.fans
+                        .push((parent, label, rpm as u32, "PaceSpiritSensorHelper (PawnIO)"));
+                }
+            }
+        }
+    }
+    if let Some(temps) = root.get("temps").and_then(|v| v.as_array()) {
+        for item in temps {
+            let parent = item
+                .get("parent")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let label = item
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Temperature")
+                .to_string();
+            if let Some(val) = item.get("value_c").and_then(|v| v.as_f64()) {
+                if val.is_finite() && (5.0..=125.0).contains(&val) {
+                    out.temps
+                        .push((parent, label, val, "PaceSpiritSensorHelper (PawnIO)"));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn read_helper_http(port: u16) -> Result<ExternalSensors, String> {
+    let body = http_get_loopback(port, "/sensors.json", "Helper")?;
+    parse_helper_http_json(&body)
+}
+
+/// Probes whether any external sensor server is currently online on Windows.
+pub fn probe_external_sensor_server(http_port: u16) -> Option<String> {
+    if let Ok(hw) = read_hwinfo_shm() {
+        if !hw.fans.is_empty() || !hw.temps.is_empty() {
+            return Some("HWiNFO64 Shared Memory".to_string());
+        }
+    }
+    if let Ok(s) = read_lhm_http(http_port) {
+        if !s.fans.is_empty() || !s.temps.is_empty() {
+            return Some(format!("LibreHardwareMonitor HTTP (127.0.0.1:{http_port})"));
+        }
+    }
+    if let Ok(s) = read_ohm_lhm_wmi(r"root\LibreHardwareMonitor", "LibreHardwareMonitor") {
+        if !s.fans.is_empty() || !s.temps.is_empty() {
+            return Some("LibreHardwareMonitor WMI".to_string());
+        }
+    }
+    if let Ok(s) = read_ohm_lhm_wmi(r"root\OpenHardwareMonitor", "OpenHardwareMonitor") {
+        if !s.fans.is_empty() || !s.temps.is_empty() {
+            return Some("OpenHardwareMonitor WMI".to_string());
+        }
+    }
+    None
 }
 
 pub struct WindowsTelemetryCollector {
@@ -1095,11 +1178,14 @@ pub struct WindowsTelemetryCollector {
     wmi_acpi_probe_detail: String,
     wmi_win32_fan_supported: bool,
     wmi_cimv2_probe_diagnostics: Vec<SensorDiagnostic>,
+    bridge_config: SensorBridgeConfig,
     lhm_http_available: bool,
     last_lhm_http_probe: Instant,
     lhm_wmi_available: bool,
     ohm_wmi_available: bool,
     last_ext_wmi_probe: Instant,
+    helper_http_available: bool,
+    last_helper_http_probe: Instant,
     nvml: Option<NvmlProbe>,
     vendor_diagnostics: Vec<SensorDiagnostic>,
 }
@@ -1172,8 +1258,9 @@ impl WindowsTelemetryCollector {
             }),
         }
 
-        let lhm_http_available =
-            read_lhm_http().is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
+        let bridge_config = SensorBridgeConfig::default();
+        let lhm_http_available = read_lhm_http(bridge_config.external_http_port)
+            .is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
         let lhm_wmi_available = read_ohm_lhm_wmi(r"root\LibreHardwareMonitor", "LibreHardwareMonitor")
             .is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
         let ohm_wmi_available = read_ohm_lhm_wmi(r"root\OpenHardwareMonitor", "OpenHardwareMonitor")
@@ -1230,14 +1317,208 @@ impl WindowsTelemetryCollector {
             wmi_acpi_probe_detail,
             wmi_win32_fan_supported,
             wmi_cimv2_probe_diagnostics,
+            bridge_config,
             lhm_http_available,
             last_lhm_http_probe: Instant::now(),
             lhm_wmi_available,
             ohm_wmi_available,
             last_ext_wmi_probe: Instant::now(),
+            helper_http_available: false,
+            last_helper_http_probe: Instant::now() - Duration::from_secs(10),
             nvml,
             vendor_diagnostics,
         }
+    }
+
+    pub fn set_bridge_config(&mut self, cfg: SensorBridgeConfig) {
+        if self.bridge_config.external_http_port != cfg.external_http_port {
+            self.lhm_http_available = false;
+            self.last_lhm_http_probe = Instant::now() - Duration::from_secs(10);
+        }
+        if self.bridge_config.helper_http_port != cfg.helper_http_port || !cfg.read_helper {
+            self.helper_http_available = false;
+            self.last_helper_http_probe = Instant::now() - Duration::from_secs(10);
+        }
+        self.bridge_config = cfg;
+    }
+
+    fn sample_external_bridges(&mut self, diagnostics: &mut Vec<SensorDiagnostic>) -> ExternalSensors {
+        let mut ext_sensors = ExternalSensors::default();
+        match read_hwinfo_shm() {
+            Ok(hw) if !hw.fans.is_empty() || !hw.temps.is_empty() => {
+                diagnostics.push(SensorDiagnostic {
+                    sensor: "fan.cpu".to_string(),
+                    backend: r"HWiNFO64 Shared Memory (HWiNFO_SENS_SM2)".to_string(),
+                    available: !hw.fans.is_empty(),
+                    detail: format!("{} fan(s), {} temp(s)", hw.fans.len(), hw.temps.len()),
+                });
+                ext_sensors = hw;
+            }
+            Ok(_) => diagnostics.push(SensorDiagnostic {
+                sensor: "fan.cpu".to_string(),
+                backend: r"HWiNFO64 Shared Memory (HWiNFO_SENS_SM2)".to_string(),
+                available: false,
+                detail: "connected with 0 fan/temp readings".to_string(),
+            }),
+            Err(err) => diagnostics.push(SensorDiagnostic {
+                sensor: "fan.cpu".to_string(),
+                backend: r"HWiNFO64 Shared Memory (HWiNFO_SENS_SM2)".to_string(),
+                available: false,
+                detail: err,
+            }),
+        }
+
+        let ext_port = self.bridge_config.external_http_port;
+        if ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty() {
+            if !self.lhm_http_available && self.last_lhm_http_probe.elapsed() >= Duration::from_secs(5)
+            {
+                self.last_lhm_http_probe = Instant::now();
+                self.lhm_http_available = read_lhm_http(ext_port)
+                    .is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
+            }
+            if self.lhm_http_available {
+                match read_lhm_http(ext_port) {
+                    Ok(s) if !s.fans.is_empty() || !s.temps.is_empty() => {
+                        diagnostics.push(SensorDiagnostic {
+                            sensor: "fan.cpu".to_string(),
+                            backend: format!(
+                                "LibreHardwareMonitor HTTP (http://127.0.0.1:{ext_port}/data.json)"
+                            ),
+                            available: !s.fans.is_empty(),
+                            detail: format!("{} fan(s), {} temp(s)", s.fans.len(), s.temps.len()),
+                        });
+                        ext_sensors = s;
+                    }
+                    Ok(_) | Err(_) => {
+                        self.lhm_http_available = false;
+                        self.last_lhm_http_probe = Instant::now();
+                    }
+                }
+            }
+            if !self.lhm_http_available && ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty()
+            {
+                diagnostics.push(SensorDiagnostic {
+                    sensor: "fan.cpu".to_string(),
+                    backend: format!(
+                        "LibreHardwareMonitor HTTP (http://127.0.0.1:{ext_port}/data.json)"
+                    ),
+                    available: false,
+                    detail: format!(
+                        "127.0.0.1:{ext_port} unreachable (in LibreHardwareMonitor: Options -> Remote Web Server -> Run)"
+                    ),
+                });
+            }
+        }
+
+        if ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty() {
+            let should_reprobe = self.last_ext_wmi_probe.elapsed() >= Duration::from_secs(15);
+            if should_reprobe {
+                self.last_ext_wmi_probe = Instant::now();
+                if !self.lhm_wmi_available {
+                    self.lhm_wmi_available =
+                        read_ohm_lhm_wmi(r"root\LibreHardwareMonitor", "LibreHardwareMonitor")
+                            .is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
+                }
+                if !self.ohm_wmi_available {
+                    self.ohm_wmi_available =
+                        read_ohm_lhm_wmi(r"root\OpenHardwareMonitor", "OpenHardwareMonitor")
+                            .is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
+                }
+            }
+
+            if self.lhm_wmi_available {
+                match read_ohm_lhm_wmi(r"root\LibreHardwareMonitor", "LibreHardwareMonitor") {
+                    Ok(s) if !s.fans.is_empty() || !s.temps.is_empty() => {
+                        diagnostics.push(SensorDiagnostic {
+                            sensor: "fan.cpu".to_string(),
+                            backend: r"WMI root\LibreHardwareMonitor".to_string(),
+                            available: !s.fans.is_empty(),
+                            detail: format!("{} fan(s), {} temp(s)", s.fans.len(), s.temps.len()),
+                        });
+                        ext_sensors = s;
+                    }
+                    Ok(_) | Err(_) => {
+                        self.lhm_wmi_available = false;
+                    }
+                }
+            } else {
+                diagnostics.push(SensorDiagnostic {
+                    sensor: "fan.cpu".to_string(),
+                    backend: r"WMI root\LibreHardwareMonitor".to_string(),
+                    available: false,
+                    detail: "namespace unavailable (start LibreHardwareMonitor or FanControl with WMI)"
+                        .to_string(),
+                });
+            }
+
+            if ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty() {
+                if self.ohm_wmi_available {
+                    match read_ohm_lhm_wmi(r"root\OpenHardwareMonitor", "OpenHardwareMonitor") {
+                        Ok(s) if !s.fans.is_empty() || !s.temps.is_empty() => {
+                            diagnostics.push(SensorDiagnostic {
+                                sensor: "fan.cpu".to_string(),
+                                backend: r"WMI root\OpenHardwareMonitor".to_string(),
+                                available: !s.fans.is_empty(),
+                                detail: format!(
+                                    "{} fan(s), {} temp(s)",
+                                    s.fans.len(),
+                                    s.temps.len()
+                                ),
+                            });
+                            ext_sensors = s;
+                        }
+                        Ok(_) | Err(_) => {
+                            self.ohm_wmi_available = false;
+                        }
+                    }
+                } else {
+                    diagnostics.push(SensorDiagnostic {
+                        sensor: "fan.cpu".to_string(),
+                        backend: r"WMI root\OpenHardwareMonitor".to_string(),
+                        available: false,
+                        detail: "namespace unavailable".to_string(),
+                    });
+                }
+            }
+        }
+        ext_sensors
+    }
+
+    fn sample_helper_bridge(&mut self, diagnostics: &mut Vec<SensorDiagnostic>) -> ExternalSensors {
+        let port = self.bridge_config.helper_http_port;
+        if !self.helper_http_available
+            && self.last_helper_http_probe.elapsed() >= Duration::from_secs(2)
+        {
+            self.last_helper_http_probe = Instant::now();
+            self.helper_http_available =
+                read_helper_http(port).is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
+        }
+        if self.helper_http_available {
+            match read_helper_http(port) {
+                Ok(s) if !s.fans.is_empty() || !s.temps.is_empty() => {
+                    diagnostics.push(SensorDiagnostic {
+                        sensor: "fan.cpu".to_string(),
+                        backend: format!(
+                            "PaceSpiritSensorHelper (http://127.0.0.1:{port}/sensors.json)"
+                        ),
+                        available: !s.fans.is_empty(),
+                        detail: format!("{} fan(s), {} temp(s)", s.fans.len(), s.temps.len()),
+                    });
+                    return s;
+                }
+                Ok(_) | Err(_) => {
+                    self.helper_http_available = false;
+                    self.last_helper_http_probe = Instant::now();
+                }
+            }
+        }
+        diagnostics.push(SensorDiagnostic {
+            sensor: "fan.cpu".to_string(),
+            backend: format!("PaceSpiritSensorHelper (http://127.0.0.1:{port}/sensors.json)"),
+            available: false,
+            detail: format!("127.0.0.1:{port} unreachable or 0 fan/temp readings"),
+        });
+        ExternalSensors::default()
     }
 
     pub fn sample(&mut self) -> TelemetrySnapshot {
@@ -1579,136 +1860,27 @@ impl WindowsTelemetryCollector {
             }
         }
 
-        // 8. External unprivileged Fan & Temperature Bridges (HWiNFO64 SHM -> LHM WMI -> OHM WMI -> Win32_Fan)
+        // 8. Fan & Temperature Bridges (External HWiNFO64/LHM/OHM and/or built-in PaceSpiritSensorHelper -> Win32_Fan)
         let mut ext_sensors = ExternalSensors::default();
-        match read_hwinfo_shm() {
-            Ok(hw) if !hw.fans.is_empty() || !hw.temps.is_empty() => {
-                diagnostics.push(SensorDiagnostic {
-                    sensor: "fan.cpu".to_string(),
-                    backend: r"HWiNFO64 Shared Memory (HWiNFO_SENS_SM2)".to_string(),
-                    available: !hw.fans.is_empty(),
-                    detail: format!("{} fan(s), {} temp(s)", hw.fans.len(), hw.temps.len()),
-                });
-                ext_sensors = hw;
+        if self.bridge_config.prefer_helper_over_external {
+            if self.bridge_config.read_helper {
+                ext_sensors = self.sample_helper_bridge(&mut diagnostics);
             }
-            Ok(_) => diagnostics.push(SensorDiagnostic {
-                sensor: "fan.cpu".to_string(),
-                backend: r"HWiNFO64 Shared Memory (HWiNFO_SENS_SM2)".to_string(),
-                available: false,
-                detail: "connected with 0 fan/temp readings".to_string(),
-            }),
-            Err(err) => diagnostics.push(SensorDiagnostic {
-                sensor: "fan.cpu".to_string(),
-                backend: r"HWiNFO64 Shared Memory (HWiNFO_SENS_SM2)".to_string(),
-                available: false,
-                detail: err,
-            }),
-        }
-
-        if ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty() {
-            if !self.lhm_http_available && self.last_lhm_http_probe.elapsed() >= Duration::from_secs(5) {
-                self.last_lhm_http_probe = Instant::now();
-                self.lhm_http_available =
-                    read_lhm_http().is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
+            if ext_sensors.fans.is_empty()
+                && ext_sensors.temps.is_empty()
+                && self.bridge_config.read_external
+            {
+                ext_sensors = self.sample_external_bridges(&mut diagnostics);
             }
-            if self.lhm_http_available {
-                match read_lhm_http() {
-                    Ok(s) if !s.fans.is_empty() || !s.temps.is_empty() => {
-                        diagnostics.push(SensorDiagnostic {
-                            sensor: "fan.cpu".to_string(),
-                            backend: "LibreHardwareMonitor HTTP (http://127.0.0.1:8085/data.json)"
-                                .to_string(),
-                            available: !s.fans.is_empty(),
-                            detail: format!("{} fan(s), {} temp(s)", s.fans.len(), s.temps.len()),
-                        });
-                        ext_sensors = s;
-                    }
-                    Ok(_) | Err(_) => {
-                        self.lhm_http_available = false;
-                        self.last_lhm_http_probe = Instant::now();
-                    }
-                }
+        } else {
+            if self.bridge_config.read_external {
+                ext_sensors = self.sample_external_bridges(&mut diagnostics);
             }
-            if !self.lhm_http_available && ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty() {
-                diagnostics.push(SensorDiagnostic {
-                    sensor: "fan.cpu".to_string(),
-                    backend: "LibreHardwareMonitor HTTP (http://127.0.0.1:8085/data.json)"
-                        .to_string(),
-                    available: false,
-                    detail: "127.0.0.1:8085 unreachable (in LibreHardwareMonitor: Options -> Remote Web Server -> Run)"
-                        .to_string(),
-                });
-            }
-        }
-
-        if ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty() {
-            let should_reprobe = self.last_ext_wmi_probe.elapsed() >= Duration::from_secs(15);
-            if should_reprobe {
-                self.last_ext_wmi_probe = Instant::now();
-                if !self.lhm_wmi_available {
-                    self.lhm_wmi_available =
-                        read_ohm_lhm_wmi(r"root\LibreHardwareMonitor", "LibreHardwareMonitor")
-                            .is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
-                }
-                if !self.ohm_wmi_available {
-                    self.ohm_wmi_available =
-                        read_ohm_lhm_wmi(r"root\OpenHardwareMonitor", "OpenHardwareMonitor")
-                            .is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
-                }
-            }
-
-            if self.lhm_wmi_available {
-                match read_ohm_lhm_wmi(r"root\LibreHardwareMonitor", "LibreHardwareMonitor") {
-                    Ok(s) if !s.fans.is_empty() || !s.temps.is_empty() => {
-                        diagnostics.push(SensorDiagnostic {
-                            sensor: "fan.cpu".to_string(),
-                            backend: r"WMI root\LibreHardwareMonitor".to_string(),
-                            available: !s.fans.is_empty(),
-                            detail: format!("{} fan(s), {} temp(s)", s.fans.len(), s.temps.len()),
-                        });
-                        ext_sensors = s;
-                    }
-                    Ok(_) => {
-                        self.lhm_wmi_available = false;
-                    }
-                    Err(_) => {
-                        self.lhm_wmi_available = false;
-                    }
-                }
-            } else {
-                diagnostics.push(SensorDiagnostic {
-                    sensor: "fan.cpu".to_string(),
-                    backend: r"WMI root\LibreHardwareMonitor".to_string(),
-                    available: false,
-                    detail: "namespace unavailable (start LibreHardwareMonitor or FanControl with WMI)"
-                        .to_string(),
-                });
-            }
-
-            if ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty() {
-                if self.ohm_wmi_available {
-                    match read_ohm_lhm_wmi(r"root\OpenHardwareMonitor", "OpenHardwareMonitor") {
-                        Ok(s) if !s.fans.is_empty() || !s.temps.is_empty() => {
-                            diagnostics.push(SensorDiagnostic {
-                                sensor: "fan.cpu".to_string(),
-                                backend: r"WMI root\OpenHardwareMonitor".to_string(),
-                                available: !s.fans.is_empty(),
-                                detail: format!("{} fan(s), {} temp(s)", s.fans.len(), s.temps.len()),
-                            });
-                            ext_sensors = s;
-                        }
-                        Ok(_) | Err(_) => {
-                            self.ohm_wmi_available = false;
-                        }
-                    }
-                } else {
-                    diagnostics.push(SensorDiagnostic {
-                        sensor: "fan.cpu".to_string(),
-                        backend: r"WMI root\OpenHardwareMonitor".to_string(),
-                        available: false,
-                        detail: "namespace unavailable".to_string(),
-                    });
-                }
+            if ext_sensors.fans.is_empty()
+                && ext_sensors.temps.is_empty()
+                && self.bridge_config.read_helper
+            {
+                ext_sensors = self.sample_helper_bridge(&mut diagnostics);
             }
         }
 
@@ -1961,6 +2133,46 @@ mod tests {
         assert_eq!(
             pick_external_gpu_temp(&parsed.temps),
             Some((46.0, "LibreHardwareMonitor HTTP (GPU Core)".to_string()))
+        );
+    }
+
+    #[test]
+    fn parses_sensor_helper_json_fans_and_temps() {
+        let json_body = br#"{
+          "version": 1,
+          "backend": "PaceSpiritSensorHelper (PawnIO)",
+          "elevated": true,
+          "fans": [
+            { "parent": "Nuvoton NCT6798D", "label": "CPU Fan", "rpm": 1410 },
+            { "parent": "Nuvoton NCT6798D", "label": "Chassis Fan #1", "rpm": 980 },
+            { "parent": "NVIDIA RTX 4070", "label": "GPU Fan", "rpm": 1800 }
+          ],
+          "temps": [
+            { "parent": "AMD Ryzen 7", "label": "Core (Tctl/Tdie)", "value_c": 61.5 },
+            { "parent": "NVIDIA RTX 4070", "label": "GPU Core", "value_c": 45.0 }
+          ]
+        }"#;
+        let parsed = parse_helper_http_json(json_body).unwrap();
+        let refs: Vec<(&str, &str, u32, &str)> = parsed
+            .fans
+            .iter()
+            .map(|(p, l, r, s)| (p.as_str(), l.as_str(), *r, *s))
+            .collect();
+        let (cpu, sys) = classify_motherboard_fans(&refs);
+        assert_eq!(
+            cpu,
+            Some((1410, "PaceSpiritSensorHelper (PawnIO)".to_string()))
+        );
+        assert_eq!(
+            sys,
+            Some((980, "PaceSpiritSensorHelper (PawnIO)".to_string()))
+        );
+        assert_eq!(
+            pick_external_cpu_temp(&parsed.temps),
+            Some((
+                61.5,
+                "PaceSpiritSensorHelper (PawnIO) (Core (Tctl/Tdie))".to_string()
+            ))
         );
     }
 }

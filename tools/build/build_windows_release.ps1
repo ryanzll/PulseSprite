@@ -32,9 +32,15 @@ try {
         Write-Host "[1-2/5] Skipping unit tests (-SkipTests)."
     }
 
-    Write-Host "[3/5] Building Rust release binaries & Studio production bundle..."
+    Write-Host "[3/5] Building Rust release binaries, Sensor Helper & Studio production bundle..."
     & cargo build --release --workspace --offline
     if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed with exit code $LASTEXITCODE" }
+
+    $helperProj = Join-Path $RepoRoot "tools\sensor-helper\PaceSpiritSensorHelper.csproj"
+    if (Test-Path $helperProj) {
+        & dotnet publish $helperProj -c Release -r win-x64
+        if ($LASTEXITCODE -ne 0) { throw "dotnet publish PaceSpiritSensorHelper failed with exit code $LASTEXITCODE" }
+    }
 
     & npm --prefix studio run build
     if ($LASTEXITCODE -ne 0) { throw "npm run build failed with exit code $LASTEXITCODE" }
@@ -96,6 +102,10 @@ try {
 
     # 1. Portable Client Package (strictly excludes Studio)
     Copy-Item $exePath (Join-Path $clientStage "PaceSpirit.exe")
+    $helperExePath = Join-Path $RepoRoot "tools\sensor-helper\bin\Release\net10.0-windows\win-x64\publish\PaceSpiritSensorHelper.exe"
+    if (Test-Path $helperExePath) {
+        Copy-Item $helperExePath (Join-Path $clientStage "PaceSpiritSensorHelper.exe")
+    }
     Copy-Item (Join-Path $RepoRoot "assets\packs\spirit_aqua_star") (Join-Path $clientStage "packs\spirit_aqua_star") -Recurse
 
     $readmeClientRaw = @"
@@ -106,10 +116,16 @@ PaceSpirit v$Version - Windows Portable Client
 2. Right-click the tray icon to:
    - Open Settings (Simple Mode by default: live preview, 1-click presets, quick controls, .zip skin import; switch to Advanced Mode for custom rules & simulator)
    - Switch preset / toggle autostart (HKCU Run) / pause or resume / rescan packs / exit
-3. Custom Skin Packs (.zip):
+3. Fan & CPU Temperature Monitoring:
+   - Automatically detects running LibreHardwareMonitor (HTTP Web Server port 8085 / WMI) or HWiNFO64 (Shared Memory).
+   - Optionally enable the built-in PaceSpiritSensorHelper.exe (co-located in this folder, uses LibreHardwareMonitorLib + PawnIO, elevated only when chosen by the user).
+4. Custom Skin Packs (.zip):
    - Import directly in Settings -> "Import Skin Pack (.zip)" or drop packs into:
      %LOCALAPPDATA%\PaceSpirit\packs
-4. PaceSpirit Studio is distributed separately in PaceSpirit-Studio-v$Version-web.zip.
+5. PaceSpirit Studio is distributed separately in PaceSpirit-Studio-v$Version-web.zip.
+
+Third-Party Notices:
+- Built-in optional PaceSpiritSensorHelper uses LibreHardwareMonitorLib (MPL-2.0) and PawnIO (GPLv2 driver binary by namazso, signed).
 "@
     Set-Content -Path (Join-Path $clientStage "README_WINDOWS.txt") -Value $readmeClientRaw -Encoding UTF8
 

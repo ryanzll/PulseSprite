@@ -9,6 +9,10 @@
 # Rust / Cargo
 target/
 
+# .NET Sensor Helper build outputs
+tools/sensor-helper/bin/
+tools/sensor-helper/obj/
+
 # Node / Web / Tauri / Studio
 node_modules/
 .vite/
