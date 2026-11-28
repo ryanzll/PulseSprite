@@ -136,7 +136,10 @@ impl MetricScalesConfig {
         if let Some(m) = snap.metrics.get_mut("temp.gpu") {
             recalc(m, self.temp_gpu);
         }
-        if let Some(m) = snap.metrics.get_mut("fan.rpm") {
+        if let Some(m) = snap.metrics.get_mut("fan.cpu") {
+            recalc(m, self.fan_rpm);
+        }
+        if let Some(m) = snap.metrics.get_mut("fan.sys") {
             recalc(m, self.fan_rpm);
         }
         if let Some(m) = snap.metrics.get_mut("net.speed") {
@@ -183,6 +186,58 @@ impl Default for AppConfig {
     }
 }
 
+impl AppConfig {
+    /// Migrates legacy single `"fan.rpm"` metric keys in saved profiles and scene overrides
+    /// to `"fan.cpu"`. Returns `true` if any field was updated.
+    pub fn migrate_legacy_metrics(&mut self) -> bool {
+        fn rewrite_str(s: &mut String) -> bool {
+            if s == "fan.rpm" {
+                *s = "fan.cpu".to_string();
+                true
+            } else {
+                false
+            }
+        }
+        fn rewrite_opt(opt: &mut Option<String>) -> bool {
+            opt.as_mut().is_some_and(rewrite_str)
+        }
+        fn rewrite_nested_opt(opt: &mut Option<Option<String>>) -> bool {
+            opt.as_mut().is_some_and(rewrite_opt)
+        }
+
+        let mut changed = false;
+        let tb = &mut self.binding_profile.tray_bindings;
+        changed |= rewrite_str(&mut tb.body_anim.metric);
+        changed |= rewrite_opt(&mut tb.body_anim.fallback);
+        changed |= rewrite_str(&mut tb.mood_tint.metric);
+        changed |= rewrite_opt(&mut tb.mood_tint.fallback);
+        changed |= rewrite_str(&mut tb.fill_gauge.metric);
+        changed |= rewrite_opt(&mut tb.fill_gauge.fallback);
+        changed |= rewrite_str(&mut tb.held_prop.metric);
+        changed |= rewrite_opt(&mut tb.held_prop.fallback);
+
+        for alert in &mut self.binding_profile.alerts {
+            changed |= rewrite_str(&mut alert.metric);
+            changed |= rewrite_opt(&mut alert.fallback);
+        }
+        for slot in &mut self.binding_profile.tray_rotation_slots {
+            changed |= rewrite_str(&mut slot.body_anim.metric);
+            changed |= rewrite_opt(&mut slot.body_anim.fallback);
+            changed |= rewrite_str(&mut slot.held_prop.metric);
+            changed |= rewrite_opt(&mut slot.held_prop.fallback);
+        }
+
+        for pack_ov in self.scene_overrides.values_mut() {
+            for layer_ov in pack_ov.layer_overrides.values_mut() {
+                changed |= rewrite_nested_opt(&mut layer_ov.metric);
+                changed |= rewrite_nested_opt(&mut layer_ov.tint_metric);
+                changed |= rewrite_opt(&mut layer_ov.opacity_metric);
+            }
+        }
+        changed
+    }
+}
+
 pub fn config_file_path() -> Option<PathBuf> {
     dirs::config_dir().map(|dir| dir.join("PaceSpirit").join("config.json"))
 }
@@ -197,6 +252,9 @@ pub fn load_app_config() -> AppConfig {
     let mut cfg: AppConfig = serde_json::from_str(&raw).unwrap_or_default();
     cfg.pet = cfg.pet.normalized();
     cfg.metric_scales = cfg.metric_scales.normalized();
+    if cfg.migrate_legacy_metrics() {
+        let _ = save_app_config(&cfg);
+    }
     cfg
 }
 
@@ -265,12 +323,40 @@ mod tests {
         let mut snap = pacespirit_telemetry::TelemetrySnapshot::from_raw(
             pacespirit_telemetry::RawTelemetrySample {
                 temp_cpu_c: Some((60.0, "test".to_string())),
-                fan_rpm: Some((2150, "test".to_string())),
+                fan_cpu_rpm: Some((2150, "test".to_string())),
                 ..Default::default()
             },
         );
         scales.apply_to_snapshot(&mut snap);
         assert!((snap.metrics["temp.cpu"].ratio - 0.5).abs() < 1e-6);
-        assert!((snap.metrics["fan.rpm"].ratio - 0.5).abs() < 1e-6);
+        assert!((snap.metrics["fan.cpu"].ratio - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn migrates_legacy_fan_rpm_bindings_to_fan_cpu() {
+        let mut cfg = AppConfig::default();
+        cfg.binding_profile.tray_bindings.fill_gauge.metric = "fan.rpm".to_string();
+        cfg.binding_profile.tray_bindings.mood_tint.fallback = Some("fan.rpm".to_string());
+
+        let mut layer_ov = pacespirit_core::SceneLayerOverride::default();
+        layer_ov.metric = Some(Some("fan.rpm".to_string()));
+        layer_ov.tint_metric = Some(Some("fan.rpm".to_string()));
+        layer_ov.opacity_metric = Some("fan.rpm".to_string());
+
+        let mut pack_ov = ScenePackOverride::default();
+        pack_ov.layer_overrides.insert("prop_pinwheel".to_string(), layer_ov);
+        cfg.scene_overrides.insert("spirit_aqua_star".to_string(), pack_ov);
+
+        assert!(cfg.migrate_legacy_metrics());
+        assert_eq!(cfg.binding_profile.tray_bindings.fill_gauge.metric, "fan.cpu");
+        assert_eq!(
+            cfg.binding_profile.tray_bindings.mood_tint.fallback.as_deref(),
+            Some("fan.cpu")
+        );
+        let migrated_layer = &cfg.scene_overrides["spirit_aqua_star"].layer_overrides["prop_pinwheel"];
+        assert_eq!(migrated_layer.metric, Some(Some("fan.cpu".to_string())));
+        assert_eq!(migrated_layer.tint_metric, Some(Some("fan.cpu".to_string())));
+        assert_eq!(migrated_layer.opacity_metric.as_deref(), Some("fan.cpu"));
+        assert!(!cfg.migrate_legacy_metrics());
     }
 }

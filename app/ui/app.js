@@ -10,7 +10,8 @@
     { key: "net.speed", max: 100, step: 0.5, unit: "Mbps" },
     { key: "temp.cpu", max: 110, step: 1, unit: "°C" },
     { key: "temp.gpu", max: 110, step: 1, unit: "°C" },
-    { key: "fan.rpm", max: 5000, step: 100, unit: "rpm" },
+    { key: "fan.cpu", max: 5000, step: 100, unit: "rpm" },
+    { key: "fan.sys", max: 5000, step: 100, unit: "rpm" },
     { key: "battery.level", max: 100, step: 1, unit: "%" }
   ];
   const METRIC_MAP = new Map(METRIC_OPTIONS.map((m) => [m.key, m]));
@@ -24,7 +25,8 @@
       "net.speed": 1.5,
       "temp.cpu": 44,
       "temp.gpu": 40,
-      "fan.rpm": 1000,
+      "fan.cpu": 1000,
+      "fan.sys": 800,
       "battery.level": 92
     },
     busy: {
@@ -35,7 +37,8 @@
       "net.speed": 22,
       "temp.cpu": 68,
       "temp.gpu": 66,
-      "fan.rpm": 2100,
+      "fan.cpu": 2100,
+      "fan.sys": 1600,
       "battery.level": 60
     },
     full: {
@@ -46,7 +49,8 @@
       "net.speed": 65,
       "temp.cpu": 78,
       "temp.gpu": 76,
-      "fan.rpm": 3200,
+      "fan.cpu": 3200,
+      "fan.sys": 2400,
       "battery.level": 25
     }
   };
@@ -792,7 +796,7 @@
       [lo, hi] = Array.isArray(ms.temp_cpu) && ms.temp_cpu.length === 2 ? ms.temp_cpu : [35, 95];
     } else if (metricKey === "temp.gpu") {
       [lo, hi] = Array.isArray(ms.temp_gpu) && ms.temp_gpu.length === 2 ? ms.temp_gpu : [35, 90];
-    } else if (metricKey === "fan.rpm") {
+    } else if (metricKey === "fan.cpu" || metricKey === "fan.sys") {
       [lo, hi] = Array.isArray(ms.fan_rpm) && ms.fan_rpm.length === 2 ? ms.fan_rpm : [800, 3500];
     } else if (metricKey === "net.speed") {
       [lo, hi] = Array.isArray(ms.net_speed) && ms.net_speed.length === 2 ? ms.net_speed : [0, 100];
@@ -842,7 +846,7 @@
   }
 
   function defaultFillRangeForMetric(metric) {
-    if (metric === "fan.rpm") return [800, 3500];
+    if (metric === "fan.cpu" || metric === "fan.sys") return [800, 3500];
     if (metric && metric.startsWith("temp.")) return [40, 90];
     return [0, 100];
   }
@@ -881,7 +885,7 @@
     if (selectedVal && !Array.from(selectEl.options).some((o) => o.value === selectedVal)) {
       const extra = document.createElement("option");
       extra.value = selectedVal;
-      extra.textContent = selectedVal;
+      extra.textContent = I18N.metricLabel(selectedVal);
       selectEl.appendChild(extra);
     }
     selectEl.value = selectedVal || "";
@@ -1430,7 +1434,7 @@
     if (!Array.from(bodySel.options).some((o) => o.value === bm)) {
       const opt = document.createElement("option");
       opt.value = bm;
-      opt.textContent = bm;
+      opt.textContent = I18N.metricLabel(bm);
       bodySel.appendChild(opt);
     }
     if (document.activeElement !== bodySel) bodySel.value = bm;
@@ -1805,6 +1809,12 @@
         o.value = m.key;
         o.textContent = t("scene.layerMetricFollow", { metric: I18N.metricShortLabel(m.key) });
         mSel.appendChild(o);
+      }
+      if (effMetric && !Array.from(mSel.options).some((o) => o.value === effMetric)) {
+        const extra = document.createElement("option");
+        extra.value = effMetric;
+        extra.textContent = t("scene.layerMetricFollow", { metric: I18N.metricShortLabel(effMetric) });
+        mSel.appendChild(extra);
       }
       mSel.value = effMetric || "__none__";
       mSel.onchange = () => {

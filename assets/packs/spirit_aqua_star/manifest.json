@@ -696,7 +696,7 @@
             "ms": 150
           }
         ],
-        "metric": "fan.rpm",
+        "metric": "fan.cpu",
         "fallback": "temp.cpu",
         "playback": "speed",
         "speed_range": [

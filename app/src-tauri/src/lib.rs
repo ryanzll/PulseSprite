@@ -626,7 +626,7 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
                 let mut profile = sh.resolver.lock().unwrap().profile().clone();
                 profile.tray_mode = pacespirit_core::TrayMode::AutoParallel;
                 profile.tray_bindings.fill_gauge.style = pacespirit_core::FillStyle::Body;
-                profile.tray_bindings.fill_gauge.metric = "fan.rpm".to_string();
+                profile.tray_bindings.fill_gauge.metric = "fan.cpu".to_string();
                 profile.tray_bindings.fill_gauge.fallback = Some("mem.usage".to_string());
                 profile.tray_bindings.fill_gauge.range = [800.0, 3500.0];
                 sh.apply_binding_profile(&app_h, profile);

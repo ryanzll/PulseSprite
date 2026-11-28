@@ -43,7 +43,8 @@ fn metric_short_tag(key: &str) -> &'static str {
         "net.speed" => "NET",
         "temp.cpu" => "TMP",
         "temp.gpu" => "GT",
-        "fan.rpm" => "FAN",
+        "fan.cpu" => "CFAN",
+        "fan.sys" => "SFAN",
         "battery.level" => "BAT",
         _ => "SYS",
     }
@@ -52,7 +53,7 @@ fn metric_short_tag(key: &str) -> &'static str {
 fn format_compact_value(key: &str, value: f64) -> String {
     match key {
         "temp.cpu" | "temp.gpu" => format!("{}C", value.round().clamp(0.0, 999.0) as u32),
-        "fan.rpm" => {
+        "fan.cpu" | "fan.sys" => {
             if value >= 1000.0 {
                 format!("{:.1}K", value / 1000.0)
             } else {
@@ -113,7 +114,8 @@ pub fn select_pet_metrics(
         "temp.gpu",
         "disk.usage",
         "net.speed",
-        "fan.rpm",
+        "fan.cpu",
+        "fan.sys",
         "battery.level",
     ] {
         ordered_keys.push(std_key.to_string());
@@ -630,7 +632,8 @@ mod tests {
             temp_cpu_c: Some((62.0, "test".into())),
             temp_gpu_c: None,
             fans: vec![],
-            fan_rpm: None,
+            fan_cpu_rpm: None,
+            fan_sys_rpm: None,
             diagnostics: vec![],
         };
         let snap = TelemetrySnapshot::from_raw(raw);

@@ -239,7 +239,7 @@ fn default_fill_range() -> [f64; 2] {
     [0.0, 100.0]
 }
 pub fn default_fill_range_for_metric(metric: &str) -> [f64; 2] {
-    if metric == "fan.rpm" {
+    if matches!(metric, "fan.cpu" | "fan.sys") {
         [800.0, 3500.0]
     } else if metric.starts_with("temp.") {
         [40.0, 90.0]
@@ -377,7 +377,7 @@ pub fn preset_gaming_ai() -> BindingProfile {
             },
             fill_gauge: FillGaugeBinding {
                 style: FillStyle::Backdrop,
-                metric: "fan.rpm".to_string(),
+                metric: "fan.cpu".to_string(),
                 fallback: Some("mem.usage".to_string()),
                 color: "#a78bfa".to_string(),
                 range: [800.0, 3500.0],
@@ -461,7 +461,7 @@ mod tests {
 
         let gaming = preset_by_id("gaming_ai").unwrap();
         assert_eq!(gaming.tray_bindings.body_anim.metric, "gpu.usage");
-        assert_eq!(gaming.tray_bindings.fill_gauge.metric, "fan.rpm");
+        assert_eq!(gaming.tray_bindings.fill_gauge.metric, "fan.cpu");
         assert_eq!(gaming.tray_bindings.fill_gauge.range, [800.0, 3500.0]);
 
         let quiet = preset_by_id("quiet_office").unwrap();

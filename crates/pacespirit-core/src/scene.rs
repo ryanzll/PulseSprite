@@ -1317,7 +1317,8 @@ mod tests {
             temp_cpu_c: Some((temp_cpu, "test".into())),
             temp_gpu_c: None,
             fans: vec![],
-            fan_rpm: None,
+            fan_cpu_rpm: None,
+            fan_sys_rpm: None,
             diagnostics: vec![],
         })
     }
@@ -1823,7 +1824,7 @@ mod tests {
         assert!(c_px[2] > 160 && c_px[0] < 60, "expected blue tint at cpu=60, got {:?}", c_px);
         assert_eq!(out.image.get_pixel(4, 0), [100, 100, 100, 255]);
 
-        // Fallback sensor (fan.rpm unavailable -> temp.cpu=90 -> ratio ~0.818) drives speed scaling properly
+        // Fallback sensor (fan.cpu unavailable -> temp.cpu=90 -> ratio ~0.818) drives speed scaling properly
         let fan_def = SceneDef {
             width: 32,
             height: 32,
@@ -1842,7 +1843,7 @@ mod tests {
                     FrameDef::Simple("p1.png".into()),
                     FrameDef::Simple("p2.png".into()),
                 ],
-                metric: Some("fan.rpm".into()),
+                metric: Some("fan.cpu".into()),
                 fallback: Some("temp.cpu".into()),
                 playback: LayerPlaybackMode::Speed,
                 speed_range: [0.5, 4.0],

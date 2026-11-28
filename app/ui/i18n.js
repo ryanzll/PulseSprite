@@ -161,6 +161,7 @@
 
       "scales.title": "硬件指标量程",
       "scales.sub": "定义非百分比指标对应 0% ~ 100% 动画强度的物理范围，所有角色通用",
+      "scales.fanRpm": "风扇转速 (rpm)",
       "scales.reset": "恢复默认",
       "scales.saved": "量程已保存",
       "scales.resetToast": "已恢复默认硬件量程",
@@ -205,8 +206,10 @@
       "metric.temp.cpu.label": "CPU 温度 (°C)",
       "metric.temp.gpu.short": "显卡温度",
       "metric.temp.gpu.label": "显卡温度 (°C)",
-      "metric.fan.rpm.short": "风扇转速",
-      "metric.fan.rpm.label": "风扇转速 (rpm)",
+      "metric.fan.cpu.short": "CPU 风扇",
+      "metric.fan.cpu.label": "CPU 风扇 (rpm)",
+      "metric.fan.sys.short": "系统风扇",
+      "metric.fan.sys.label": "系统风扇 (rpm)",
       "metric.battery.level.short": "电池电量",
       "metric.battery.level.label": "电池电量 (%)",
 
@@ -408,6 +411,7 @@
 
       "scales.title": "Hardware Metric Scales",
       "scales.sub": "Calibrate the physical 0%–100% range for non-percentage sensors across all characters",
+      "scales.fanRpm": "Fan Speed (rpm)",
       "scales.reset": "Reset Defaults",
       "scales.saved": "Scales saved",
       "scales.resetToast": "Restored default metric scales",
@@ -452,8 +456,10 @@
       "metric.temp.cpu.label": "CPU Temp (°C)",
       "metric.temp.gpu.short": "GPU Temp",
       "metric.temp.gpu.label": "GPU Temp (°C)",
-      "metric.fan.rpm.short": "Fan Speed",
-      "metric.fan.rpm.label": "Fan Speed (rpm)",
+      "metric.fan.cpu.short": "CPU Fan",
+      "metric.fan.cpu.label": "CPU Fan (rpm)",
+      "metric.fan.sys.short": "System Fan",
+      "metric.fan.sys.label": "System Fan (rpm)",
       "metric.battery.level.short": "Battery",
       "metric.battery.level.label": "Battery Level (%)",
 

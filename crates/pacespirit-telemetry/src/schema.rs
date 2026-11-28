@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// All 9 standardized v2 metric dictionary keys.
-pub const STANDARD_METRIC_KEYS: [&str; 9] = [
+/// All 10 standardized v2 metric dictionary keys.
+pub const STANDARD_METRIC_KEYS: [&str; 10] = [
     "cpu.usage",
     "gpu.usage",
     "mem.usage",
@@ -10,7 +10,8 @@ pub const STANDARD_METRIC_KEYS: [&str; 9] = [
     "net.speed",
     "temp.cpu",
     "temp.gpu",
-    "fan.rpm",
+    "fan.cpu",
+    "fan.sys",
     "battery.level",
 ];
 
@@ -72,6 +73,10 @@ pub struct TelemetryCapabilities {
     pub temp_cpu: bool,
     pub temp_gpu: bool,
     pub fan: bool,
+    #[serde(default)]
+    pub fan_cpu: bool,
+    #[serde(default)]
+    pub fan_sys: bool,
     pub elevated: bool,
 }
 
@@ -164,8 +169,131 @@ pub struct RawTelemetrySample {
     pub temp_cpu_c: Option<(f64, String)>,
     pub temp_gpu_c: Option<(f64, String)>,
     pub fans: Vec<FanReading>,
-    pub fan_rpm: Option<(u32, String)>,
+    pub fan_cpu_rpm: Option<(u32, String)>,
+    pub fan_sys_rpm: Option<(u32, String)>,
     pub diagnostics: Vec<SensorDiagnostic>,
+}
+
+fn is_gpu_fan_entry(group_lower: &str, label_lower: &str) -> bool {
+    const GPU_MARKERS: [&str; 9] = [
+        "gpu", "nvidia", "radeon", "geforce", "rtx", "gtx", "vga", "graphics", "igpu",
+    ];
+    GPU_MARKERS
+        .iter()
+        .any(|m| group_lower.contains(m) || label_lower.contains(m))
+}
+
+/// Classifies raw `(group_or_parent, label, rpm, source)` fan sensor readings into
+/// `(fan.cpu, fan.sys)` while excluding GPU fans and ignoring disconnected 0-RPM headers
+/// when choosing generic numbered motherboard fans.
+pub fn classify_motherboard_fans(
+    entries: &[(&str, &str, u32, &str)],
+) -> (Option<(u32, String)>, Option<(u32, String)>) {
+    let mut mobo: Vec<(String, String, u32, String)> = Vec::new();
+    for (group, label, rpm, source) in entries {
+        if *rpm > 20_000 {
+            continue;
+        }
+        let gl = group.to_ascii_lowercase();
+        let ll = label.to_ascii_lowercase();
+        if is_gpu_fan_entry(&gl, &ll) {
+            continue;
+        }
+        mobo.push((gl, ll, *rpm, (*source).to_string()));
+    }
+
+    if mobo.is_empty() {
+        return (None, None);
+    }
+
+    let mut cpu_idx: Option<usize> = None;
+    // 1. Primary CPU fan (avoid CPU_OPT if a spinning primary CPU fan exists)
+    for (i, (_, ll, rpm, _)) in mobo.iter().enumerate() {
+        if *rpm > 0 && ll.contains("cpu") && !ll.contains("opt") {
+            cpu_idx = Some(i);
+            break;
+        }
+    }
+    if cpu_idx.is_none() {
+        for (i, (_, ll, rpm, _)) in mobo.iter().enumerate() {
+            if *rpm > 0 && ll.contains("cpu") {
+                cpu_idx = Some(i);
+                break;
+            }
+        }
+    }
+    if cpu_idx.is_none() {
+        for (i, (_, ll, rpm, _)) in mobo.iter().enumerate() {
+            if *rpm > 0 && (ll.contains("pump") || ll.contains("aio") || ll.contains("water")) {
+                cpu_idx = Some(i);
+                break;
+            }
+        }
+    }
+    if cpu_idx.is_none() {
+        for (i, (_, ll, _, _)) in mobo.iter().enumerate() {
+            if ll.contains("cpu") {
+                cpu_idx = Some(i);
+                break;
+            }
+        }
+    }
+
+    const SYS_MARKERS: [&str; 14] = [
+        "sys",
+        "system",
+        "chassis",
+        "case",
+        "cha",
+        "front",
+        "rear",
+        "top",
+        "bottom",
+        "exhaust",
+        "intake",
+        "aux",
+        "mobo",
+        "motherboard",
+    ];
+    let is_sys_label = |ll: &str| SYS_MARKERS.iter().any(|m| ll.contains(m));
+
+    let mut sys_idx: Option<usize> = mobo
+        .iter()
+        .enumerate()
+        .filter(|(i, (_, ll, rpm, _))| Some(*i) != cpu_idx && *rpm > 0 && is_sys_label(ll))
+        .max_by_key(|(_, (_, _, rpm, _))| *rpm)
+        .map(|(i, _)| i);
+
+    if sys_idx.is_none() {
+        sys_idx = mobo
+            .iter()
+            .enumerate()
+            .find(|(i, (_, ll, _, _))| Some(*i) != cpu_idx && is_sys_label(ll))
+            .map(|(i, _)| i);
+    }
+
+    // Fallback for generic numbered headers ("Fan #1", "Fan #2", ...)
+    if cpu_idx.is_none() {
+        if let Some((i, _)) = mobo
+            .iter()
+            .enumerate()
+            .find(|(i, (_, ll, rpm, _))| Some(*i) != sys_idx && *rpm > 0 && !is_sys_label(ll))
+        {
+            cpu_idx = Some(i);
+        }
+    }
+    if sys_idx.is_none() {
+        sys_idx = mobo
+            .iter()
+            .enumerate()
+            .filter(|(i, (_, _, rpm, _))| Some(*i) != cpu_idx && *rpm > 0)
+            .max_by_key(|(_, (_, _, rpm, _))| *rpm)
+            .map(|(i, _)| i);
+    }
+
+    let fan_cpu = cpu_idx.map(|i| (mobo[i].2, mobo[i].3.clone()));
+    let fan_sys = sys_idx.map(|i| (mobo[i].2, mobo[i].3.clone()));
+    (fan_cpu, fan_sys)
 }
 
 impl TelemetrySnapshot {
@@ -283,18 +411,33 @@ impl TelemetrySnapshot {
             );
         }
 
-        if let Some((rpm, src)) = raw.fan_rpm {
-            capabilities.fan = true;
+        if let Some((rpm, src)) = raw.fan_cpu_rpm.clone() {
+            capabilities.fan_cpu = true;
             metrics.insert(
-                "fan.rpm".to_string(),
+                "fan.cpu".to_string(),
                 MetricReading::available(rpm as f64, normalize_fan_rpm(rpm as f64), "rpm", src),
             );
         } else {
             metrics.insert(
-                "fan.rpm".to_string(),
+                "fan.cpu".to_string(),
                 MetricReading::unavailable("rpm", "unavailable"),
             );
         }
+
+        if let Some((rpm, src)) = raw.fan_sys_rpm.clone() {
+            capabilities.fan_sys = true;
+            metrics.insert(
+                "fan.sys".to_string(),
+                MetricReading::available(rpm as f64, normalize_fan_rpm(rpm as f64), "rpm", src),
+            );
+        } else {
+            metrics.insert(
+                "fan.sys".to_string(),
+                MetricReading::unavailable("rpm", "unavailable"),
+            );
+        }
+
+        capabilities.fan = capabilities.fan_cpu || capabilities.fan_sys;
 
         let (battery_percent, battery_charging) =
             if let Some((pct, charging, src)) = raw.battery {
@@ -354,8 +497,9 @@ impl TelemetrySnapshot {
             .unwrap_or_else(|| "N/A".to_string());
         let fan_str = self
             .metrics
-            .get("fan.rpm")
+            .get("fan.cpu")
             .filter(|m| m.available)
+            .or_else(|| self.metrics.get("fan.sys").filter(|m| m.available))
             .map(|m| format!("{}rpm", m.value.round() as i64))
             .unwrap_or_else(|| "N/A".to_string());
 
@@ -380,6 +524,7 @@ mod tests {
 
         assert_eq!(snap.schema_version, 2);
         assert_eq!(snap.metrics.len(), STANDARD_METRIC_KEYS.len());
+        assert!(!snap.metrics.contains_key("fan.rpm"));
         for key in STANDARD_METRIC_KEYS {
             let m = snap
                 .metrics
@@ -430,7 +575,8 @@ mod tests {
             temp_cpu_c: None,
             temp_gpu_c: None,
             fans: vec![],
-            fan_rpm: None,
+            fan_cpu_rpm: None,
+            fan_sys_rpm: None,
             diagnostics: vec![SensorDiagnostic {
                 sensor: "temp.cpu".to_string(),
                 backend: "WMI MSAcpi_ThermalZoneTemperature".to_string(),
@@ -452,5 +598,40 @@ mod tests {
         assert!(snap.capabilities.cpu);
         assert!(!snap.capabilities.temp_cpu);
         assert!(!snap.capabilities.elevated);
+    }
+
+    #[test]
+    fn classifies_motherboard_fans_into_cpu_and_sys_while_skipping_gpu() {
+        let entries = [
+            ("NVIDIA GeForce RTX 4070", "GPU Fan", 1800, "HWiNFO64"),
+            ("Nuvoton NCT6798D", "CPU Fan", 1320, "HWiNFO64"),
+            ("Nuvoton NCT6798D", "Chassis Fan 1", 950, "HWiNFO64"),
+            ("Nuvoton NCT6798D", "System Fan 2", 1180, "HWiNFO64"),
+        ];
+        let (cpu, sys) = classify_motherboard_fans(&entries);
+        assert_eq!(cpu, Some((1320, "HWiNFO64".to_string())));
+        assert_eq!(sys, Some((1180, "HWiNFO64".to_string())));
+
+        // Generic numbered headers skip disconnected 0-RPM ports
+        let generic = [
+            ("/lpc/nct6798d", "Fan #1", 0, "LibreHardwareMonitor"),
+            ("/lpc/nct6798d", "Fan #2", 1450, "LibreHardwareMonitor"),
+            ("/lpc/nct6798d", "Fan #3", 1020, "LibreHardwareMonitor"),
+        ];
+        let (g_cpu, g_sys) = classify_motherboard_fans(&generic);
+        assert_eq!(g_cpu, Some((1450, "LibreHardwareMonitor".to_string())));
+        assert_eq!(g_sys, Some((1020, "LibreHardwareMonitor".to_string())));
+
+        let snap = TelemetrySnapshot::from_raw(RawTelemetrySample {
+            fan_cpu_rpm: cpu,
+            fan_sys_rpm: sys,
+            ..Default::default()
+        });
+        assert!(snap.capabilities.fan_cpu);
+        assert!(snap.capabilities.fan_sys);
+        assert!(snap.capabilities.fan);
+        assert_eq!(snap.metrics["fan.cpu"].value, 1320.0);
+        assert_eq!(snap.metrics["fan.sys"].value, 1180.0);
+        assert!(!snap.metrics.contains_key("fan.rpm"));
     }
 }

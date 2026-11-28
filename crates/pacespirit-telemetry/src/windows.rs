@@ -1,12 +1,14 @@
 use crate::schema::{
-    current_unix_timestamp, FanReading, RawTelemetrySample, SensorDiagnostic, TelemetrySnapshot,
-    TemperatureReading,
+    classify_motherboard_fans, current_unix_timestamp, FanReading, RawTelemetrySample,
+    SensorDiagnostic, TelemetrySnapshot, TemperatureReading,
 };
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr};
+use std::io::{Read, Write};
 use std::mem::size_of;
+use std::net::{SocketAddr, TcpStream};
 use std::ptr::null_mut;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use windows::core::{s, BSTR, PCWSTR, VARIANT};
 use windows::Win32::Foundation::{
     CloseHandle, FreeLibrary, ERROR_SUCCESS, FILETIME, HMODULE, MAX_PATH, RPC_E_CHANGED_MODE,
@@ -19,6 +21,9 @@ use windows::Win32::System::Com::{
     COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
 };
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::Memory::{
+    MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_READ,
+};
 use windows::Win32::System::Performance::{
     PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
     PdhGetFormattedCounterValue, PdhOpenQueryW, PDH_FMT_COUNTERVALUE,
@@ -642,6 +647,445 @@ fn check_dll_export(dll_name: &str, symbol: Option<&'static std::ffi::CStr>) -> 
     }
 }
 
+#[derive(Debug, Clone, Default)]
+struct ExternalSensors {
+    fans: Vec<(String, String, u32, &'static str)>,
+    temps: Vec<(String, String, f64, &'static str)>,
+}
+
+fn read_cstr_slice(slice: &[u8]) -> String {
+    let end = slice.iter().position(|&b| b == 0).unwrap_or(slice.len());
+    String::from_utf8_lossy(&slice[..end]).trim().to_string()
+}
+
+fn read_u32_le(buf: &[u8], off: usize) -> Option<u32> {
+    let bytes: [u8; 4] = buf.get(off..off + 4)?.try_into().ok()?;
+    Some(u32::from_le_bytes(bytes))
+}
+
+fn read_f64_le(buf: &[u8], off: usize) -> Option<f64> {
+    let bytes: [u8; 8] = buf.get(off..off + 8)?.try_into().ok()?;
+    Some(f64::from_le_bytes(bytes))
+}
+
+fn hwinfo_shm_total_bytes(header: &[u8]) -> Option<usize> {
+    if header.len() < 44 || &header[0..4] != b"HWiS" {
+        return None;
+    }
+    let sensor_off = read_u32_le(header, 20)? as usize;
+    let sensor_size = read_u32_le(header, 24)? as usize;
+    let sensor_count = read_u32_le(header, 28)? as usize;
+    let reading_off = read_u32_le(header, 32)? as usize;
+    let reading_size = read_u32_le(header, 36)? as usize;
+    let reading_count = read_u32_le(header, 40)? as usize;
+
+    let end_sensors = sensor_off.checked_add(sensor_size.checked_mul(sensor_count)?)?;
+    let end_readings = reading_off.checked_add(reading_size.checked_mul(reading_count)?)?;
+    let total = end_sensors.max(end_readings).max(44);
+    const MAX_SHM_BYTES: usize = 16 * 1024 * 1024;
+    if total > MAX_SHM_BYTES {
+        return None;
+    }
+    Some(total)
+}
+
+fn parse_hwinfo_shm_bytes(buf: &[u8]) -> Option<ExternalSensors> {
+    if buf.len() < 44 || &buf[0..4] != b"HWiS" {
+        return None;
+    }
+    let sensor_off = read_u32_le(buf, 20)? as usize;
+    let sensor_size = read_u32_le(buf, 24)? as usize;
+    let sensor_count = read_u32_le(buf, 28)? as usize;
+    let reading_off = read_u32_le(buf, 32)? as usize;
+    let reading_size = read_u32_le(buf, 36)? as usize;
+    let reading_count = read_u32_le(buf, 40)? as usize;
+
+    let mut sensor_names = Vec::with_capacity(sensor_count);
+    if sensor_size >= 264 {
+        for i in 0..sensor_count {
+            let base = sensor_off.saturating_add(i.saturating_mul(sensor_size));
+            if base + 264 > buf.len() {
+                break;
+            }
+            let user = read_cstr_slice(&buf[base + 136..base + 264]);
+            let name = if user.is_empty() {
+                read_cstr_slice(&buf[base + 8..base + 136])
+            } else {
+                user
+            };
+            sensor_names.push(name);
+        }
+    }
+
+    let mut out = ExternalSensors::default();
+    if reading_size >= 292 {
+        for i in 0..reading_count {
+            let base = reading_off.saturating_add(i.saturating_mul(reading_size));
+            if base + 292 > buf.len() {
+                break;
+            }
+            let r_type = read_u32_le(buf, base)?;
+            let sensor_idx = read_u32_le(buf, base + 4)? as usize;
+            let user_lbl = read_cstr_slice(&buf[base + 140..base + 268]);
+            let label = if user_lbl.is_empty() {
+                read_cstr_slice(&buf[base + 12..base + 140])
+            } else {
+                user_lbl
+            };
+            let value = read_f64_le(buf, base + 284)?;
+            if !value.is_finite() {
+                continue;
+            }
+            let sensor_name = sensor_names
+                .get(sensor_idx)
+                .cloned()
+                .unwrap_or_default();
+
+            if r_type == 3 && (0.0..=20_000.0).contains(&value) {
+                out.fans
+                    .push((sensor_name, label, value.round() as u32, "HWiNFO64"));
+            } else if r_type == 1 && (5.0..=125.0).contains(&value) {
+                out.temps.push((sensor_name, label, value, "HWiNFO64"));
+            }
+        }
+    }
+    Some(out)
+}
+
+fn read_hwinfo_shm() -> Result<ExternalSensors, String> {
+    const MAP_NAMES: [&str; 2] = [r"Global\HWiNFO_SENS_SM2", r"Local\HWiNFO_SENS_SM2"];
+    let mut last_err = String::new();
+    for map_name in MAP_NAMES {
+        let wide = to_wide(map_name);
+        let h_map = match unsafe { OpenFileMappingW(FILE_MAP_READ.0, false, PCWSTR(wide.as_ptr())) } {
+            Ok(h) => h,
+            Err(e) => {
+                last_err = format!("{map_name} unavailable (0x{:08X})", e.code().0 as u32);
+                continue;
+            }
+        };
+
+        let hdr_view = unsafe { MapViewOfFile(h_map, FILE_MAP_READ, 0, 0, 44) };
+        if hdr_view.Value.is_null() {
+            unsafe {
+                let _ = CloseHandle(h_map);
+            }
+            return Err(format!("MapViewOfFile({map_name}, 44) returned null"));
+        }
+        let hdr_slice = unsafe { std::slice::from_raw_parts(hdr_view.Value as *const u8, 44) };
+        let total_opt = hwinfo_shm_total_bytes(hdr_slice);
+        unsafe {
+            let _ = UnmapViewOfFile(hdr_view);
+        }
+
+        let Some(total) = total_opt else {
+            unsafe {
+                let _ = CloseHandle(h_map);
+            }
+            return Err(format!("{map_name} invalid header or unsupported size"));
+        };
+
+        let full_view = unsafe { MapViewOfFile(h_map, FILE_MAP_READ, 0, 0, total) };
+        if full_view.Value.is_null() {
+            unsafe {
+                let _ = CloseHandle(h_map);
+            }
+            return Err(format!("MapViewOfFile({map_name}, {total}) returned null"));
+        }
+        let full_slice = unsafe { std::slice::from_raw_parts(full_view.Value as *const u8, total) };
+        let parsed = parse_hwinfo_shm_bytes(full_slice);
+        unsafe {
+            let _ = UnmapViewOfFile(full_view);
+            let _ = CloseHandle(h_map);
+        }
+
+        return parsed.ok_or_else(|| format!("{map_name} parse failed"));
+    }
+    Err(last_err)
+}
+
+fn read_ohm_lhm_wmi(namespace: &str, source_label: &'static str) -> Result<ExternalSensors, String> {
+    let rows = query_wmi(
+        namespace,
+        "SELECT Name, Parent, SensorType, Value FROM Sensor WHERE SensorType = 'Fan' OR SensorType = 'Temperature'",
+        &["Name", "Parent", "SensorType", "Value"],
+    )?;
+    let mut out = ExternalSensors::default();
+    for row in rows {
+        let Some(WmiValue::Text(st)) = row.fields.get("SensorType") else {
+            continue;
+        };
+        let Some(WmiValue::Number(val)) = row.fields.get("Value") else {
+            continue;
+        };
+        if !val.is_finite() {
+            continue;
+        }
+        let name = match row.fields.get("Name") {
+            Some(WmiValue::Text(s)) => s.clone(),
+            _ => "Sensor".to_string(),
+        };
+        let parent = match row.fields.get("Parent") {
+            Some(WmiValue::Text(s)) => s.clone(),
+            _ => String::new(),
+        };
+        if st.eq_ignore_ascii_case("Fan") && (0.0..=20_000.0).contains(val) {
+            out.fans.push((parent, name, val.round() as u32, source_label));
+        } else if st.eq_ignore_ascii_case("Temperature") && (5.0..=125.0).contains(val) {
+            out.temps.push((parent, name, *val, source_label));
+        }
+    }
+    Ok(out)
+}
+
+fn pick_external_cpu_temp(temps: &[(String, String, f64, &'static str)]) -> Option<(f64, String)> {
+    const PRIORITY_PATTERNS: [&[&str]; 3] = [
+        &["cpu package", "tctl/tdie", "core max", "cpu (tctl"],
+        &["cpu", "package", "tdie", "tctl", "core"],
+        &[],
+    ];
+    for pats in PRIORITY_PATTERNS {
+        for (parent, label, val, src) in temps {
+            let pl = parent.to_ascii_lowercase();
+            let ll = label.to_ascii_lowercase();
+            if pl.contains("gpu")
+                || ll.contains("gpu")
+                || pl.contains("nvme")
+                || ll.contains("drive")
+                || ll.contains("ssd")
+            {
+                continue;
+            }
+            if pats.is_empty() || pats.iter().any(|p| ll.contains(p) || pl.contains(p)) {
+                return Some((*val, format!("{src} ({label})")));
+            }
+        }
+    }
+    None
+}
+
+fn pick_external_gpu_temp(temps: &[(String, String, f64, &'static str)]) -> Option<(f64, String)> {
+    for (parent, label, val, src) in temps {
+        let pl = parent.to_ascii_lowercase();
+        let ll = label.to_ascii_lowercase();
+        if (pl.contains("gpu")
+            || ll.contains("gpu")
+            || pl.contains("nvidia")
+            || pl.contains("radeon")
+            || pl.contains("geforce"))
+            && !ll.contains("hot spot")
+        {
+            return Some((*val, format!("{src} ({label})")));
+        }
+    }
+    for (parent, label, val, src) in temps {
+        let pl = parent.to_ascii_lowercase();
+        let ll = label.to_ascii_lowercase();
+        if pl.contains("gpu") || ll.contains("gpu") {
+            return Some((*val, format!("{src} ({label})")));
+        }
+    }
+    None
+}
+
+fn decode_http_body(raw: &[u8]) -> Option<Vec<u8>> {
+    let hdr_end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let header_str = std::str::from_utf8(&raw[..hdr_end]).ok()?;
+    let status_line = header_str.lines().next()?;
+    if !status_line.contains("200") {
+        return None;
+    }
+    let body = &raw[hdr_end + 4..];
+    let is_chunked = header_str.lines().any(|l| {
+        let low = l.to_ascii_lowercase();
+        low.starts_with("transfer-encoding:") && low.contains("chunked")
+    });
+    if !is_chunked {
+        return Some(body.to_vec());
+    }
+
+    let mut decoded = Vec::new();
+    let mut pos = 0usize;
+    while pos < body.len() {
+        let rel_crlf = body[pos..].windows(2).position(|w| w == b"\r\n")?;
+        let line_bytes = &body[pos..pos + rel_crlf];
+        let line_str = std::str::from_utf8(line_bytes).ok()?.trim();
+        let hex_part = line_str.split(';').next()?.trim();
+        let chunk_len = usize::from_str_radix(hex_part, 16).ok()?;
+        pos += rel_crlf + 2;
+        if chunk_len == 0 {
+            break;
+        }
+        let chunk_end = pos.checked_add(chunk_len)?;
+        if chunk_end > body.len() {
+            break;
+        }
+        decoded.extend_from_slice(&body[pos..chunk_end]);
+        pos = chunk_end;
+        if body.get(pos..pos + 2) == Some(b"\r\n") {
+            pos += 2;
+        }
+    }
+    Some(decoded)
+}
+
+fn parse_leading_f64(text: &str) -> Option<f64> {
+    let trimmed = text.trim();
+    let mut token = String::new();
+    let mut seen_digit = false;
+    for ch in trimmed.chars() {
+        if ch.is_ascii_digit() {
+            token.push(ch);
+            seen_digit = true;
+        } else if (ch == '.' || ch == ',') && seen_digit && !token.contains('.') {
+            token.push('.');
+        } else if (ch == '-' || ch == '+') && token.is_empty() {
+            token.push(ch);
+        } else if seen_digit {
+            break;
+        }
+    }
+    if !seen_digit {
+        return None;
+    }
+    let val = token.parse::<f64>().ok()?;
+    if val.is_finite() {
+        Some(val)
+    } else {
+        None
+    }
+}
+
+fn collect_lhm_http_node(
+    node: &serde_json::Value,
+    hardware_name: &str,
+    group_name: &str,
+    out: &mut ExternalSensors,
+) {
+    let text = node.get("Text").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let children = node
+        .get("Children")
+        .and_then(|v| v.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    if children.is_empty() {
+        let val_str = node.get("Value").and_then(|v| v.as_str()).unwrap_or("");
+        let Some(val) = parse_leading_f64(val_str) else {
+            return;
+        };
+        let sensor_id = node
+            .get("SensorId")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let sensor_type = node.get("Type").and_then(|v| v.as_str()).unwrap_or("");
+        let id_low = sensor_id.to_ascii_lowercase();
+        let val_low = val_str.to_ascii_lowercase();
+
+        let is_fan = sensor_type.eq_ignore_ascii_case("Fan")
+            || id_low.contains("/fan/")
+            || val_low.contains("rpm")
+            || group_name.eq_ignore_ascii_case("Fans");
+        let is_temp = sensor_type.eq_ignore_ascii_case("Temperature")
+            || id_low.contains("/temperature/")
+            || val_str.contains("°C")
+            || val_low.ends_with(" c")
+            || group_name.eq_ignore_ascii_case("Temperatures");
+
+        let parent = if sensor_id.is_empty() {
+            hardware_name.to_string()
+        } else {
+            format!("{sensor_id} {hardware_name}")
+        };
+        let label = if text.is_empty() { "Sensor" } else { text }.to_string();
+
+        if is_fan && (0.0..=20_000.0).contains(&val) {
+            out.fans
+                .push((parent, label, val.round() as u32, "LibreHardwareMonitor HTTP"));
+        } else if is_temp && (5.0..=125.0).contains(&val) {
+            out.temps
+                .push((parent, label, val, "LibreHardwareMonitor HTTP"));
+        }
+        return;
+    }
+
+    let is_group = matches!(
+        text.to_ascii_lowercase().as_str(),
+        "temperatures"
+            | "fans"
+            | "controls"
+            | "voltages"
+            | "clocks"
+            | "load"
+            | "powers"
+            | "data"
+            | "factors"
+            | "levels"
+            | "throughput"
+    );
+    let next_group = if is_group { text } else { group_name };
+    let next_hw = if !is_group
+        && !text.is_empty()
+        && node.get("SensorId").and_then(|v| v.as_str()).unwrap_or("").is_empty()
+    {
+        text
+    } else {
+        hardware_name
+    };
+
+    for child in children {
+        collect_lhm_http_node(child, next_hw, next_group, out);
+    }
+}
+
+fn parse_lhm_http_json(json_bytes: &[u8]) -> Result<ExternalSensors, String> {
+    let root: serde_json::Value =
+        serde_json::from_slice(json_bytes).map_err(|e| format!("LHM JSON parse error: {e}"))?;
+    let mut out = ExternalSensors::default();
+    collect_lhm_http_node(&root, "", "", &mut out);
+    Ok(out)
+}
+
+fn read_lhm_http() -> Result<ExternalSensors, String> {
+    let addr: SocketAddr = "127.0.0.1:8085"
+        .parse()
+        .map_err(|e| format!("invalid LHM socket addr: {e}"))?;
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(120))
+        .map_err(|e| format!("127.0.0.1:8085 unreachable ({e})"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+    stream
+        .write_all(b"GET /data.json HTTP/1.1\r\nHost: 127.0.0.1:8085\r\nConnection: close\r\n\r\n")
+        .map_err(|e| format!("LHM HTTP write failed: {e}"))?;
+
+    let mut raw = Vec::with_capacity(64 * 1024);
+    let mut chunk = [0u8; 8192];
+    const MAX_HTTP_BYTES: usize = 4 * 1024 * 1024;
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if raw.len() + n > MAX_HTTP_BYTES {
+                    return Err("LHM HTTP response exceeded 4 MiB".to_string());
+                }
+                raw.extend_from_slice(&chunk[..n]);
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) && !raw.is_empty() =>
+            {
+                break;
+            }
+            Err(e) => return Err(format!("LHM HTTP read failed: {e}")),
+        }
+    }
+    let body = decode_http_body(&raw)
+        .ok_or_else(|| "LHM HTTP response missing 200 status or body".to_string())?;
+    parse_lhm_http_json(&body)
+}
+
 pub struct WindowsTelemetryCollector {
     elevated: bool,
     prev_sys_times: Option<(u64, u64, u64)>,
@@ -649,7 +1093,13 @@ pub struct WindowsTelemetryCollector {
     pdh: PdhState,
     wmi_acpi_thermal_supported: bool,
     wmi_acpi_probe_detail: String,
+    wmi_win32_fan_supported: bool,
     wmi_cimv2_probe_diagnostics: Vec<SensorDiagnostic>,
+    lhm_http_available: bool,
+    last_lhm_http_probe: Instant,
+    lhm_wmi_available: bool,
+    ohm_wmi_available: bool,
+    last_ext_wmi_probe: Instant,
     nvml: Option<NvmlProbe>,
     vendor_diagnostics: Vec<SensorDiagnostic>,
 }
@@ -677,24 +1127,31 @@ impl WindowsTelemetryCollector {
         };
 
         let mut wmi_cimv2_probe_diagnostics = Vec::new();
-        match query_wmi(
+        let wmi_win32_fan_supported = match query_wmi(
             r"root\CIMV2",
             "SELECT Name, DesiredSpeed FROM Win32_Fan",
             &["Name", "DesiredSpeed"],
         ) {
-            Ok(rows) => wmi_cimv2_probe_diagnostics.push(SensorDiagnostic {
-                sensor: "fan.rpm".to_string(),
-                backend: r"WMI root\CIMV2 Win32_Fan".to_string(),
-                available: !rows.is_empty(),
-                detail: format!("returned {} row(s)", rows.len()),
-            }),
-            Err(err) => wmi_cimv2_probe_diagnostics.push(SensorDiagnostic {
-                sensor: "fan.rpm".to_string(),
-                backend: r"WMI root\CIMV2 Win32_Fan".to_string(),
-                available: false,
-                detail: err,
-            }),
-        }
+            Ok(rows) => {
+                let has_rows = !rows.is_empty();
+                wmi_cimv2_probe_diagnostics.push(SensorDiagnostic {
+                    sensor: "fan.cpu".to_string(),
+                    backend: r"WMI root\CIMV2 Win32_Fan".to_string(),
+                    available: has_rows,
+                    detail: format!("returned {} row(s)", rows.len()),
+                });
+                has_rows
+            }
+            Err(err) => {
+                wmi_cimv2_probe_diagnostics.push(SensorDiagnostic {
+                    sensor: "fan.cpu".to_string(),
+                    backend: r"WMI root\CIMV2 Win32_Fan".to_string(),
+                    available: false,
+                    detail: err,
+                });
+                false
+            }
+        };
 
         match query_wmi(
             r"root\CIMV2",
@@ -714,6 +1171,13 @@ impl WindowsTelemetryCollector {
                 detail: err,
             }),
         }
+
+        let lhm_http_available =
+            read_lhm_http().is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
+        let lhm_wmi_available = read_ohm_lhm_wmi(r"root\LibreHardwareMonitor", "LibreHardwareMonitor")
+            .is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
+        let ohm_wmi_available = read_ohm_lhm_wmi(r"root\OpenHardwareMonitor", "OpenHardwareMonitor")
+            .is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
 
         let mut vendor_diagnostics = Vec::new();
         let nvml = match NvmlProbe::try_load() {
@@ -764,7 +1228,13 @@ impl WindowsTelemetryCollector {
             pdh,
             wmi_acpi_thermal_supported,
             wmi_acpi_probe_detail,
+            wmi_win32_fan_supported,
             wmi_cimv2_probe_diagnostics,
+            lhm_http_available,
+            last_lhm_http_probe: Instant::now(),
+            lhm_wmi_available,
+            ohm_wmi_available,
+            last_ext_wmi_probe: Instant::now(),
             nvml,
             vendor_diagnostics,
         }
@@ -1092,8 +1562,6 @@ impl WindowsTelemetryCollector {
         }
 
         // 7. NVML GPU temp if present
-        let fans: Vec<FanReading> = Vec::new();
-        let fan_rpm: Option<(u32, String)> = None;
         if let Some(nvml) = &self.nvml {
             for (label, maybe_temp, maybe_fan_pct) in nvml.read() {
                 if let Some(tc) = maybe_temp {
@@ -1108,6 +1576,203 @@ impl WindowsTelemetryCollector {
                     }
                 }
                 let _ = maybe_fan_pct; // NVML reports %, not RPM.
+            }
+        }
+
+        // 8. External unprivileged Fan & Temperature Bridges (HWiNFO64 SHM -> LHM WMI -> OHM WMI -> Win32_Fan)
+        let mut ext_sensors = ExternalSensors::default();
+        match read_hwinfo_shm() {
+            Ok(hw) if !hw.fans.is_empty() || !hw.temps.is_empty() => {
+                diagnostics.push(SensorDiagnostic {
+                    sensor: "fan.cpu".to_string(),
+                    backend: r"HWiNFO64 Shared Memory (HWiNFO_SENS_SM2)".to_string(),
+                    available: !hw.fans.is_empty(),
+                    detail: format!("{} fan(s), {} temp(s)", hw.fans.len(), hw.temps.len()),
+                });
+                ext_sensors = hw;
+            }
+            Ok(_) => diagnostics.push(SensorDiagnostic {
+                sensor: "fan.cpu".to_string(),
+                backend: r"HWiNFO64 Shared Memory (HWiNFO_SENS_SM2)".to_string(),
+                available: false,
+                detail: "connected with 0 fan/temp readings".to_string(),
+            }),
+            Err(err) => diagnostics.push(SensorDiagnostic {
+                sensor: "fan.cpu".to_string(),
+                backend: r"HWiNFO64 Shared Memory (HWiNFO_SENS_SM2)".to_string(),
+                available: false,
+                detail: err,
+            }),
+        }
+
+        if ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty() {
+            if !self.lhm_http_available && self.last_lhm_http_probe.elapsed() >= Duration::from_secs(5) {
+                self.last_lhm_http_probe = Instant::now();
+                self.lhm_http_available =
+                    read_lhm_http().is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
+            }
+            if self.lhm_http_available {
+                match read_lhm_http() {
+                    Ok(s) if !s.fans.is_empty() || !s.temps.is_empty() => {
+                        diagnostics.push(SensorDiagnostic {
+                            sensor: "fan.cpu".to_string(),
+                            backend: "LibreHardwareMonitor HTTP (http://127.0.0.1:8085/data.json)"
+                                .to_string(),
+                            available: !s.fans.is_empty(),
+                            detail: format!("{} fan(s), {} temp(s)", s.fans.len(), s.temps.len()),
+                        });
+                        ext_sensors = s;
+                    }
+                    Ok(_) | Err(_) => {
+                        self.lhm_http_available = false;
+                        self.last_lhm_http_probe = Instant::now();
+                    }
+                }
+            }
+            if !self.lhm_http_available && ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty() {
+                diagnostics.push(SensorDiagnostic {
+                    sensor: "fan.cpu".to_string(),
+                    backend: "LibreHardwareMonitor HTTP (http://127.0.0.1:8085/data.json)"
+                        .to_string(),
+                    available: false,
+                    detail: "127.0.0.1:8085 unreachable (in LibreHardwareMonitor: Options -> Remote Web Server -> Run)"
+                        .to_string(),
+                });
+            }
+        }
+
+        if ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty() {
+            let should_reprobe = self.last_ext_wmi_probe.elapsed() >= Duration::from_secs(15);
+            if should_reprobe {
+                self.last_ext_wmi_probe = Instant::now();
+                if !self.lhm_wmi_available {
+                    self.lhm_wmi_available =
+                        read_ohm_lhm_wmi(r"root\LibreHardwareMonitor", "LibreHardwareMonitor")
+                            .is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
+                }
+                if !self.ohm_wmi_available {
+                    self.ohm_wmi_available =
+                        read_ohm_lhm_wmi(r"root\OpenHardwareMonitor", "OpenHardwareMonitor")
+                            .is_ok_and(|s| !s.fans.is_empty() || !s.temps.is_empty());
+                }
+            }
+
+            if self.lhm_wmi_available {
+                match read_ohm_lhm_wmi(r"root\LibreHardwareMonitor", "LibreHardwareMonitor") {
+                    Ok(s) if !s.fans.is_empty() || !s.temps.is_empty() => {
+                        diagnostics.push(SensorDiagnostic {
+                            sensor: "fan.cpu".to_string(),
+                            backend: r"WMI root\LibreHardwareMonitor".to_string(),
+                            available: !s.fans.is_empty(),
+                            detail: format!("{} fan(s), {} temp(s)", s.fans.len(), s.temps.len()),
+                        });
+                        ext_sensors = s;
+                    }
+                    Ok(_) => {
+                        self.lhm_wmi_available = false;
+                    }
+                    Err(_) => {
+                        self.lhm_wmi_available = false;
+                    }
+                }
+            } else {
+                diagnostics.push(SensorDiagnostic {
+                    sensor: "fan.cpu".to_string(),
+                    backend: r"WMI root\LibreHardwareMonitor".to_string(),
+                    available: false,
+                    detail: "namespace unavailable (start LibreHardwareMonitor or FanControl with WMI)"
+                        .to_string(),
+                });
+            }
+
+            if ext_sensors.fans.is_empty() && ext_sensors.temps.is_empty() {
+                if self.ohm_wmi_available {
+                    match read_ohm_lhm_wmi(r"root\OpenHardwareMonitor", "OpenHardwareMonitor") {
+                        Ok(s) if !s.fans.is_empty() || !s.temps.is_empty() => {
+                            diagnostics.push(SensorDiagnostic {
+                                sensor: "fan.cpu".to_string(),
+                                backend: r"WMI root\OpenHardwareMonitor".to_string(),
+                                available: !s.fans.is_empty(),
+                                detail: format!("{} fan(s), {} temp(s)", s.fans.len(), s.temps.len()),
+                            });
+                            ext_sensors = s;
+                        }
+                        Ok(_) | Err(_) => {
+                            self.ohm_wmi_available = false;
+                        }
+                    }
+                } else {
+                    diagnostics.push(SensorDiagnostic {
+                        sensor: "fan.cpu".to_string(),
+                        backend: r"WMI root\OpenHardwareMonitor".to_string(),
+                        available: false,
+                        detail: "namespace unavailable".to_string(),
+                    });
+                }
+            }
+        }
+
+        if ext_sensors.fans.is_empty() && self.wmi_win32_fan_supported {
+            if let Ok(rows) = query_wmi(
+                r"root\CIMV2",
+                "SELECT Name, DesiredSpeed FROM Win32_Fan",
+                &["Name", "DesiredSpeed"],
+            ) {
+                for (idx, row) in rows.into_iter().enumerate() {
+                    if let Some(WmiValue::Number(rpm)) = row.fields.get("DesiredSpeed") {
+                        if rpm.is_finite() && (0.0..=20_000.0).contains(rpm) {
+                            let label = match row.fields.get("Name") {
+                                Some(WmiValue::Text(s)) if !s.trim().is_empty() => s.clone(),
+                                _ => format!("Win32_Fan #{idx}"),
+                            };
+                            ext_sensors.fans.push((
+                                "Win32_Fan".to_string(),
+                                label,
+                                rpm.round() as u32,
+                                "Win32_Fan",
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut fans: Vec<FanReading> = Vec::with_capacity(ext_sensors.fans.len());
+        for (_, label, rpm, src) in &ext_sensors.fans {
+            fans.push(FanReading {
+                label: label.clone(),
+                rpm: *rpm,
+                available: true,
+                source: (*src).to_string(),
+            });
+        }
+
+        let fan_refs: Vec<(&str, &str, u32, &str)> = ext_sensors
+            .fans
+            .iter()
+            .map(|(p, l, r, s)| (p.as_str(), l.as_str(), *r, *s))
+            .collect();
+        let (fan_cpu_rpm, fan_sys_rpm) = classify_motherboard_fans(&fan_refs);
+
+        if !ext_sensors.temps.is_empty() {
+            for (_, label, val, src) in &ext_sensors.temps {
+                temperatures.push(TemperatureReading {
+                    label: label.clone(),
+                    value_c: *val,
+                    available: true,
+                    source: (*src).to_string(),
+                });
+            }
+            let is_generic_thermal_zone = temp_cpu_c
+                .as_ref()
+                .is_some_and(|(_, src)| src.starts_with("PDH Thermal Zone"));
+            if temp_cpu_c.is_none() || is_generic_thermal_zone {
+                if let Some(ext_cpu) = pick_external_cpu_temp(&ext_sensors.temps) {
+                    temp_cpu_c = Some(ext_cpu);
+                }
+            }
+            if temp_gpu_c.is_none() {
+                temp_gpu_c = pick_external_gpu_temp(&ext_sensors.temps);
             }
         }
 
@@ -1132,8 +1797,170 @@ impl WindowsTelemetryCollector {
             temp_cpu_c,
             temp_gpu_c,
             fans,
-            fan_rpm,
+            fan_cpu_rpm,
+            fan_sys_rpm,
             diagnostics,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_cstr_field(dst: &mut [u8], s: &str) {
+        let bytes = s.as_bytes();
+        let n = bytes.len().min(dst.len().saturating_sub(1));
+        dst[..n].copy_from_slice(&bytes[..n]);
+    }
+
+    #[test]
+    fn parses_synthetic_hwinfo_shm_v2_fans_and_temps() {
+        const SENSOR_OFF: usize = 44;
+        const SENSOR_SIZE: usize = 264;
+        const SENSOR_COUNT: usize = 2;
+        const READING_OFF: usize = SENSOR_OFF + SENSOR_SIZE * SENSOR_COUNT;
+        const READING_SIZE: usize = 292;
+        const READING_COUNT: usize = 4;
+
+        let mut buf = vec![0u8; READING_OFF + READING_SIZE * READING_COUNT];
+        buf[0..4].copy_from_slice(b"HWiS");
+        buf[20..24].copy_from_slice(&(SENSOR_OFF as u32).to_le_bytes());
+        buf[24..28].copy_from_slice(&(SENSOR_SIZE as u32).to_le_bytes());
+        buf[28..32].copy_from_slice(&(SENSOR_COUNT as u32).to_le_bytes());
+        buf[32..36].copy_from_slice(&(READING_OFF as u32).to_le_bytes());
+        buf[36..40].copy_from_slice(&(READING_SIZE as u32).to_le_bytes());
+        buf[40..44].copy_from_slice(&(READING_COUNT as u32).to_le_bytes());
+
+        write_cstr_field(&mut buf[SENSOR_OFF + 8..SENSOR_OFF + 136], "ASUS EC / SuperIO");
+        write_cstr_field(
+            &mut buf[SENSOR_OFF + SENSOR_SIZE + 8..SENSOR_OFF + SENSOR_SIZE + 136],
+            "NVIDIA GeForce RTX 4070",
+        );
+
+        let write_reading = |buf: &mut [u8], idx: usize, rtype: u32, sidx: u32, lbl: &str, val: f64| {
+            let b = READING_OFF + idx * READING_SIZE;
+            buf[b..b + 4].copy_from_slice(&rtype.to_le_bytes());
+            buf[b + 4..b + 8].copy_from_slice(&sidx.to_le_bytes());
+            write_cstr_field(&mut buf[b + 12..b + 140], lbl);
+            buf[b + 284..b + 292].copy_from_slice(&val.to_le_bytes());
+        };
+
+        write_reading(&mut buf, 0, 3, 0, "CPU Fan", 1420.0);
+        write_reading(&mut buf, 1, 3, 0, "Chassis Fan 1", 980.0);
+        write_reading(&mut buf, 2, 3, 1, "GPU Fan", 1900.0);
+        write_reading(&mut buf, 3, 1, 0, "CPU Package", 61.5);
+
+        let parsed = parse_hwinfo_shm_bytes(&buf).expect("valid HWiS buffer");
+        assert_eq!(parsed.fans.len(), 3);
+        assert_eq!(parsed.temps.len(), 1);
+
+        let refs: Vec<(&str, &str, u32, &str)> = parsed
+            .fans
+            .iter()
+            .map(|(p, l, r, s)| (p.as_str(), l.as_str(), *r, *s))
+            .collect();
+        let (cpu, sys) = classify_motherboard_fans(&refs);
+        assert_eq!(cpu, Some((1420, "HWiNFO64".to_string())));
+        assert_eq!(sys, Some((980, "HWiNFO64".to_string())));
+        assert_eq!(
+            pick_external_cpu_temp(&parsed.temps),
+            Some((61.5, "HWiNFO64 (CPU Package)".to_string()))
+        );
+    }
+
+    #[test]
+    fn parses_lhm_http_data_json_fans_and_temps() {
+        let json_body = r#"{
+          "id": 0,
+          "Text": "DESKTOP-TEST",
+          "Children": [
+            {
+              "id": 1,
+              "Text": "ASUS ROG STRIX",
+              "Children": [
+                {
+                  "id": 2,
+                  "Text": "Nuvoton NCT6798D",
+                  "Children": [
+                    {
+                      "id": 3,
+                      "Text": "Fans",
+                      "Children": [
+                        { "id": 4, "Text": "CPU Fan", "SensorId": "/lpc/nct6798d/fan/0", "Type": "Fan", "Value": "1380 RPM" },
+                        { "id": 5, "Text": "Chassis Fan #1", "SensorId": "/lpc/nct6798d/fan/1", "Type": "Fan", "Value": "940 RPM" }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 6,
+              "Text": "AMD Ryzen 7",
+              "Children": [
+                {
+                  "id": 7,
+                  "Text": "Temperatures",
+                  "Children": [
+                    { "id": 8, "Text": "Core (Tctl/Tdie)", "SensorId": "/amdcpu/0/temperature/2", "Type": "Temperature", "Value": "58.4 °C" }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 9,
+              "Text": "NVIDIA GeForce RTX 4070",
+              "Children": [
+                {
+                  "id": 10,
+                  "Text": "Fans",
+                  "Children": [
+                    { "id": 11, "Text": "GPU Fan 1", "SensorId": "/gpu-nvidia/0/fan/0", "Type": "Fan", "Value": "1750 RPM" }
+                  ]
+                },
+                {
+                  "id": 12,
+                  "Text": "Temperatures",
+                  "Children": [
+                    { "id": 13, "Text": "GPU Core", "SensorId": "/gpu-nvidia/0/temperature/0", "Type": "Temperature", "Value": "46.0 °C" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }"#;
+
+        let plain_resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{json_body}"
+        );
+        let decoded_plain = decode_http_body(plain_resp.as_bytes()).unwrap();
+        assert_eq!(decoded_plain, json_body.as_bytes());
+
+        let chunked_resp = format!(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{json_body}\r\n0\r\n\r\n",
+            json_body.len()
+        );
+        let decoded_chunked = decode_http_body(chunked_resp.as_bytes()).unwrap();
+        let parsed = parse_lhm_http_json(&decoded_chunked).unwrap();
+        assert_eq!(parsed.fans.len(), 3);
+        assert_eq!(parsed.temps.len(), 2);
+
+        let refs: Vec<(&str, &str, u32, &str)> = parsed
+            .fans
+            .iter()
+            .map(|(p, l, r, s)| (p.as_str(), l.as_str(), *r, *s))
+            .collect();
+        let (cpu, sys) = classify_motherboard_fans(&refs);
+        assert_eq!(cpu, Some((1380, "LibreHardwareMonitor HTTP".to_string())));
+        assert_eq!(sys, Some((940, "LibreHardwareMonitor HTTP".to_string())));
+        assert_eq!(
+            pick_external_cpu_temp(&parsed.temps),
+            Some((58.4, "LibreHardwareMonitor HTTP (Core (Tctl/Tdie))".to_string()))
+        );
+        assert_eq!(
+            pick_external_gpu_temp(&parsed.temps),
+            Some((46.0, "LibreHardwareMonitor HTTP (GPU Core)".to_string()))
+        );
     }
 }

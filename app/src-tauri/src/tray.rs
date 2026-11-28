@@ -110,7 +110,8 @@ impl Default for SimulationState {
             ("net.speed", 4.5, true),
             ("temp.cpu", 54.0, true),
             ("temp.gpu", 48.0, false),
-            ("fan.rpm", 1600.0, false),
+            ("fan.cpu", 1600.0, false),
+            ("fan.sys", 1200.0, false),
             ("battery.level", 85.0, false),
         ];
         for (k, v, avail) in defaults {
@@ -143,7 +144,8 @@ impl SimulationState {
             (total_mb * (clamped / 100.0), total_mb, clamped, src)
         });
         let bat = val("battery.level").map(|(pct, src)| (pct, true, src));
-        let fan = val("fan.rpm").map(|(rpm, src)| (rpm.max(0.0).round() as u32, src));
+        let fan_cpu = val("fan.cpu").map(|(rpm, src)| (rpm.max(0.0).round() as u32, src));
+        let fan_sys = val("fan.sys").map(|(rpm, src)| (rpm.max(0.0).round() as u32, src));
         let net = val("net.speed");
 
         let mut raw = RawTelemetrySample {
@@ -167,7 +169,8 @@ impl SimulationState {
             temp_cpu_c: val("temp.cpu"),
             temp_gpu_c: val("temp.gpu"),
             fans: vec![],
-            fan_rpm: fan,
+            fan_cpu_rpm: fan_cpu,
+            fan_sys_rpm: fan_sys,
             diagnostics: vec![],
         };
         for key in STANDARD_METRIC_KEYS {

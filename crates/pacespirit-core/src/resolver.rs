@@ -417,7 +417,7 @@ mod tests {
             gpu_usage: gpu.map(|v| (v, "test".to_string())),
             memory: Some((mem * 100.0, 10_000.0, mem, "test".to_string())),
             temp_cpu_c: temp_cpu.map(|v| (v, "test".to_string())),
-            fan_rpm: fan.map(|v| (v, "test".to_string())),
+            fan_cpu_rpm: fan.map(|v| (v, "test".to_string())),
             ..Default::default()
         })
     }
@@ -425,7 +425,7 @@ mod tests {
     #[test]
     fn fallback_chain_switches_cleanly_when_primary_unavailable() {
         let mut resolver = BindingResolver::new(preset_gaming_ai());
-        // gpu.usage & fan.rpm are unavailable -> body falls back to cpu.usage (75% -> intense),
+        // gpu.usage & fan.cpu are unavailable -> body falls back to cpu.usage (75% -> intense),
         // fill falls back to mem.usage (50%).
         let snap = make_snap(75.0, None, 50.0, None, None);
         let res = resolver.process_telemetry(&snap, 0);
@@ -437,7 +437,7 @@ mod tests {
     #[test]
     fn high_metrics_do_not_trigger_alert_preemption_and_preserves_three_channels() {
         let mut resolver = BindingResolver::new(preset_gaming_ai());
-        // temp_cpu = 84 -> mood Warm/Hot via fallback temp.cpu, while fan.rpm 2150 maps to [800, 3500]
+        // temp_cpu = 84 -> mood Warm/Hot via fallback temp.cpu, while fan.cpu 2150 maps to [800, 3500]
         // (2150 - 800) / 2700 = 0.5 -> fill_level = 4; cpu/gpu drive body state normally without alert override.
         let hot = make_snap(20.0, Some(15.0), 40.0, Some(84.0), Some(2150));
         let r = resolver.process_telemetry(&hot, 1000);
