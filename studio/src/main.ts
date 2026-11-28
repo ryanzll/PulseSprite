@@ -950,7 +950,8 @@ function applySimScenario(scenario: string): void {
     setVal("net.speed", 2.0, true);
     setVal("temp.cpu", 48, true);
     setVal("temp.gpu", 44, false);
-    setVal("fan.rpm", 1200, false);
+    setVal("fan.cpu", 1200, false);
+    setVal("fan.sys", 900, false);
     setVal("battery.level", 88, false);
   } else if (scenario === "gaming") {
     setVal("cpu.usage", 76, true);
@@ -960,19 +961,22 @@ function applySimScenario(scenario: string): void {
     setVal("net.speed", 24, true);
     setVal("temp.cpu", 74, true);
     setVal("temp.gpu", 76, true);
-    setVal("fan.rpm", 2600, true);
+    setVal("fan.cpu", 2600, true);
+    setVal("fan.sys", 1900, true);
     setVal("battery.level", 75, true);
   } else if (scenario === "hot_alert") {
     setVal("temp.cpu", 86, true);
     setVal("temp.gpu", 85, true);
     setVal("cpu.usage", 68, true);
   } else if (scenario === "fan_alert") {
-    setVal("fan.rpm", 3800, true);
+    setVal("fan.cpu", 3800, true);
+    setVal("fan.sys", 2800, true);
     setVal("temp.cpu", 62, true);
   } else if (scenario === "no_sensors") {
     setVal("temp.cpu", 55, false);
     setVal("temp.gpu", 55, false);
-    setVal("fan.rpm", 1600, false);
+    setVal("fan.cpu", 1600, false);
+    setVal("fan.sys", 1200, false);
     setVal("battery.level", 65, false);
     setVal("cpu.usage", 66, true);
     setVal("mem.usage", 72, true);

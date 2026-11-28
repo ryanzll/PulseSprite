@@ -146,12 +146,13 @@ export const STANDARD_METRICS: MetricMeta[] = [
   { key: "net.speed", label: "网络速率", unit: "Mbps", max: 100, step: 0.5, defaultVal: 4.5, defaultAvailable: true },
   { key: "temp.cpu", label: "CPU 温度", unit: "°C", max: 110, step: 1, defaultVal: 54, defaultAvailable: true },
   { key: "temp.gpu", label: "GPU 温度", unit: "°C", max: 110, step: 1, defaultVal: 48, defaultAvailable: false },
-  { key: "fan.rpm", label: "风扇转速", unit: "rpm", max: 5000, step: 100, defaultVal: 1600, defaultAvailable: false },
+  { key: "fan.cpu", label: "CPU 风扇", unit: "rpm", max: 5000, step: 100, defaultVal: 1600, defaultAvailable: false },
+  { key: "fan.sys", label: "系统风扇", unit: "rpm", max: 5000, step: 100, defaultVal: 1200, defaultAvailable: false },
   { key: "battery.level", label: "电池电量", unit: "%", max: 100, step: 1, defaultVal: 85, defaultAvailable: false }
 ];
 
 export function defaultFillRangeForMetric(metric: string): [number, number] {
-  if (metric === "fan.rpm") return [800, 3500];
+  if (metric === "fan.cpu" || metric === "fan.sys") return [800, 3500];
   if (metric.startsWith("temp.")) return [40, 90];
   return [0, 100];
 }
@@ -184,7 +185,7 @@ const GAMING_AI: BindingProfile = {
   tray_bindings: {
     body_anim: { metric: "gpu.usage", fallback: "cpu.usage", driver: "rate", levels: [25, 70], fps_range: [0.8, 4.0] },
     mood_tint: { enabled: true, metric: "temp.gpu", fallback: "temp.cpu", levels: [65, 82] },
-    fill_gauge: { style: "backdrop", metric: "fan.rpm", fallback: "mem.usage", color: "#a78bfa", range: [800, 3500] }
+    fill_gauge: { style: "backdrop", metric: "fan.cpu", fallback: "mem.usage", color: "#a78bfa", range: [800, 3500] }
   },
   alerts: [],
   tray_rotation_slots: []

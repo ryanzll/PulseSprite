@@ -618,7 +618,7 @@ export function buildStarAquaSceneTemplate(): SceneTemplate {
             scale: 1,
             z_index: 2,
             opacity: 1,
-            metric: "fan.rpm",
+            metric: "fan.cpu",
             fallback: "temp.cpu",
             playback: "speed",
             level_range: [0, 4000],

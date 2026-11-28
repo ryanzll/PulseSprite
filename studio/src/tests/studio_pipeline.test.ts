@@ -70,7 +70,8 @@ function makeSnapshot(overrides: Record<string, { value: number; available?: boo
     "net.speed": { value: 3, available: true },
     "temp.cpu": { value: 52, available: true },
     "temp.gpu": { value: 48, available: false },
-    "fan.rpm": { value: 1400, available: false },
+    "fan.cpu": { value: 1400, available: false },
+    "fan.sys": { value: 1000, available: false },
     "battery.level": { value: 85, available: false }
   };
   for (const [k, v] of Object.entries(overrides)) {
@@ -81,7 +82,7 @@ function makeSnapshot(overrides: Record<string, { value: number; available?: boo
     snap[k] = {
       value: v.value,
       ratio: computeRatio(k, v.value),
-      unit: k.startsWith("temp") ? "°C" : k === "fan.rpm" ? "rpm" : "%",
+      unit: k.startsWith("temp") ? "°C" : k.startsWith("fan.") ? "rpm" : "%",
       available: v.available
     };
   }
@@ -372,16 +373,16 @@ describe("PaceSpirit Studio core pipeline", () => {
     }
   });
 
-  it("enforces 3-channel evaluation, fan.rpm fill range, deadband, fallback, 4fps cap, and backdrop/body fill compositor", () => {
+  it("enforces 3-channel evaluation, fan.cpu fill range, deadband, fallback, 4fps cap, and backdrop/body fill compositor", () => {
     const profile = getPresetById("gaming_ai");
     const resolver = new PreviewResolver(profile);
 
-    // 1. High temp & fan do not preempt; fan.rpm [800, 3500] maps 2150 -> level 4 (50%), single user color #a78bfa
+    // 1. High temp & fan do not preempt; fan.cpu [800, 3500] maps 2150 -> level 4 (50%), single user color #a78bfa
     const hotSnap = makeSnapshot({
       "cpu.usage": { value: 60, available: true },
       "gpu.usage": { value: 20, available: true },
       "temp.gpu": { value: 85, available: true },
-      "fan.rpm": { value: 2150, available: true }
+      "fan.cpu": { value: 2150, available: true }
     });
     const rHot = resolver.process(hotSnap, 1000);
     assert.equal(rHot.state, "calm");
@@ -390,11 +391,11 @@ describe("PaceSpirit Studio core pipeline", () => {
     assert.equal(rHot.fillLevel, 4);
     assert.equal(rHot.fillColor, "#a78bfa");
 
-    // 2. Fallback when gpu.usage & fan.rpm unavailable -> gpu falls back to cpu.usage, fan falls back to mem.usage
+    // 2. Fallback when gpu.usage & fan.cpu unavailable -> gpu falls back to cpu.usage, fan falls back to mem.usage
     const noGpuSnap = makeSnapshot({
       "cpu.usage": { value: 78, available: true },
       "gpu.usage": { value: 0, available: false },
-      "fan.rpm": { value: 1800, available: false },
+      "fan.cpu": { value: 1800, available: false },
       "mem.usage": { value: 75, available: true }
     });
     const fbRes = resolver.process(noGpuSnap, 2000);
@@ -528,7 +529,7 @@ describe("PaceSpirit Studio core pipeline", () => {
         "cpu.usage": { value: 20, available: true },
         "mem.usage": { value: 30, available: true },
         "temp.cpu": { value: 42, available: true },
-        "fan.rpm": { value: 0, available: false }
+        "fan.cpu": { value: 0, available: false }
       }),
       120
     );
@@ -542,7 +543,7 @@ describe("PaceSpirit Studio core pipeline", () => {
         "cpu.usage": { value: 90, available: true },
         "mem.usage": { value: 92, available: true },
         "temp.cpu": { value: 85, available: true },
-        "fan.rpm": { value: 0, available: false }
+        "fan.cpu": { value: 0, available: false }
       }),
       120
     );
@@ -1139,8 +1140,8 @@ describe("PaceSpirit Studio core pipeline", () => {
       assert.ok(sceneTemplateName("star_aqua_tank").includes("Star Aqua Tank"));
       assert.ok(builtinAssetName("hero_star_spin").includes("Spinning Star Spirit"));
       assert.equal(
-        localizeResolverDesc("gpu.usage(降级->cpu.usage) 75% | 水位 fan.rpm 2150rpm"),
-        "gpu.usage(fallback->cpu.usage) 75% | Fill fan.rpm 2150rpm"
+        localizeResolverDesc("gpu.usage(降级->cpu.usage) 75% | 水位 fan.cpu 2150rpm"),
+        "gpu.usage(fallback->cpu.usage) 75% | Fill fan.cpu 2150rpm"
       );
       assert.ok(localizeRevivalWarning("有效轮廓占比偏低（<22%）")?.includes("<22%"));
 

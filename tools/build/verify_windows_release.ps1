@@ -154,7 +154,7 @@ fs.writeFileSync(outPath, built.zipBytes);
     if (-not (Test-Path $probeJsonPath)) { throw "Test 4 failed: telemetry_probe JSON not written" }
     $probeJson = Get-Content $probeJsonPath -Raw | ConvertFrom-Json
     if ($probeJson.capabilities.elevated -ne $false) { throw "Test 4 failed: expected elevated=false" }
-    $expectedKeys = @("cpu.usage", "gpu.usage", "mem.usage", "disk.usage", "net.speed", "temp.cpu", "temp.gpu", "fan.rpm", "battery.level")
+    $expectedKeys = @("cpu.usage", "gpu.usage", "mem.usage", "disk.usage", "net.speed", "temp.cpu", "temp.gpu", "fan.cpu", "fan.sys", "battery.level")
     foreach ($k in $expectedKeys) {
         if (-not ($probeJson.metrics.PSObject.Properties.Name -contains $k)) {
             throw "Test 4 failed: missing metric $k"

@@ -33,7 +33,7 @@ export function computeRatio(key: string, value: number): number {
   if (!Number.isFinite(value)) return 0;
   if (key === "net.speed") return Math.min(1, Math.max(0, value / 100));
   if (key === "temp.cpu" || key === "temp.gpu") return Math.min(1, Math.max(0, (value - 30) / 70));
-  if (key === "fan.rpm") return Math.min(1, Math.max(0, value / 5000));
+  if (key === "fan.cpu" || key === "fan.sys") return Math.min(1, Math.max(0, value / 5000));
   return Math.min(1, Math.max(0, value / 100));
 }
 

@@ -83,12 +83,12 @@ function buildPreviewSheet(tpl) {
 
   // Row 1: 6 telemetry states (0%, 20%, 45%, 65%, 82%, 96% mem; rising CPU & temp)
   const states = [
-    { "cpu.usage": 10, "mem.usage": 5, "temp.cpu": 36, "fan.rpm": 800 },
-    { "cpu.usage": 25, "mem.usage": 24, "temp.cpu": 46, "fan.rpm": 1400 },
-    { "cpu.usage": 48, "mem.usage": 48, "temp.cpu": 58, "fan.rpm": 2100 },
-    { "cpu.usage": 68, "mem.usage": 66, "temp.cpu": 68, "fan.rpm": 2800 },
-    { "cpu.usage": 84, "mem.usage": 84, "temp.cpu": 78, "fan.rpm": 3500 },
-    { "cpu.usage": 96, "mem.usage": 96, "temp.cpu": 88, "fan.rpm": 4000 }
+    { "cpu.usage": 10, "mem.usage": 5, "temp.cpu": 36, "fan.cpu": 800 },
+    { "cpu.usage": 25, "mem.usage": 24, "temp.cpu": 46, "fan.cpu": 1400 },
+    { "cpu.usage": 48, "mem.usage": 48, "temp.cpu": 58, "fan.cpu": 2100 },
+    { "cpu.usage": 68, "mem.usage": 66, "temp.cpu": 68, "fan.cpu": 2800 },
+    { "cpu.usage": 84, "mem.usage": 84, "temp.cpu": 78, "fan.cpu": 3500 },
+    { "cpu.usage": 96, "mem.usage": 96, "temp.cpu": 88, "fan.cpu": 4000 }
   ];
   const engine = new ScenePreviewEngine();
   states.forEach((st, idx) => {

@@ -891,7 +891,7 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             y: 26,
             scale: 1.5,
             z_index: 2,
-            metric: "fan.rpm",
+            metric: "fan.cpu",
             fallback: "cpu.usage",
             playback: "speed",
             speed_range: [0.8, 4.0],

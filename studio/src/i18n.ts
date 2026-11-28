@@ -441,7 +441,8 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "metric.net.speed": "网络速率",
     "metric.temp.cpu": "CPU 温度",
     "metric.temp.gpu": "GPU 温度",
-    "metric.fan.rpm": "风扇转速",
+    "metric.fan.cpu": "CPU 风扇",
+    "metric.fan.sys": "系统风扇",
     "metric.battery.level": "电池电量",
 
     "prop.builtin:none": "无道具",
@@ -941,7 +942,8 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "metric.net.speed": "Network Speed",
     "metric.temp.cpu": "CPU Temp",
     "metric.temp.gpu": "GPU Temp",
-    "metric.fan.rpm": "Fan Speed",
+    "metric.fan.cpu": "CPU Fan",
+    "metric.fan.sys": "System Fan",
     "metric.battery.level": "Battery",
 
     "prop.builtin:none": "None",
