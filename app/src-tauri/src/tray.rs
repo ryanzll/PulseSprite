@@ -1,13 +1,20 @@
-use crate::config::{save_app_config, AppConfig, FloatingPetConfig, MetricScalesConfig};
+use crate::config::{save_app_config, AppConfig, FloatingPetConfig, MetricScalesConfig, SensorSourcePreference};
 use crate::i18n::{self, AppLanguage};
 use crate::pet_window::{PetWindowCommand, PetWindowHandle};
+use crate::sensor_helper::{
+    is_external_snapshot_active, stop_sensor_helper, SensorPromptKind, SensorRuntimeStatus,
+    SensorRuntimeTracker,
+};
 use pacespirit_core::{
     build_fallback_pack, decode_rgba8_png, load_pack_from_path, render_pet_canvas,
     scan_available_packs, select_pet_metrics, BindingProfile, BindingResolver, FillStyle,
     FrameScheduler, HysteresisChannel, LoadedPackV2, MoodTintLevel, PackSummary, PetRenderOptions,
     ResolvedVisual, RgbaImage, ScenePackOverride, SceneRuntime, TrayFrame,
 };
-use pacespirit_telemetry::{RawTelemetrySample, TelemetrySnapshot, STANDARD_METRIC_KEYS};
+use pacespirit_telemetry::{
+    probe_external_sensor_server, RawTelemetrySample, SensorBridgeConfig, TelemetrySnapshot,
+    STANDARD_METRIC_KEYS,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -284,6 +291,7 @@ pub struct AppSharedState {
     pub scene_runtime: Mutex<SceneRuntime>,
     pub last_scene_tick: Mutex<Instant>,
     pub active_composites: Mutex<Vec<String>>,
+    pub sensor_tracker: Mutex<SensorRuntimeTracker>,
     pub tray_px: u32,
     pub preferred_src: u32,
     pub needs_pad: bool,
@@ -397,6 +405,7 @@ impl AppSharedState {
             scene_runtime: Mutex::new(SceneRuntime::default()),
             last_scene_tick: Mutex::new(Instant::now()),
             active_composites: Mutex::new(Vec::new()),
+            sensor_tracker: Mutex::new(SensorRuntimeTracker::default()),
             tray_px,
             preferred_src,
             needs_pad,
@@ -665,6 +674,100 @@ impl AppSharedState {
 
     pub fn record_real_snapshot(&self, snap: TelemetrySnapshot) {
         *self.last_real_snapshot.lock().unwrap() = Some(snap);
+    }
+
+    pub fn current_bridge_config(&self) -> SensorBridgeConfig {
+        let cfg = self.config.lock().unwrap().sensor_source.clone();
+        self.sensor_tracker.lock().unwrap().build_bridge_config(&cfg)
+    }
+
+    pub fn current_sensor_status(&self) -> SensorRuntimeStatus {
+        let cfg = self.config.lock().unwrap().sensor_source.clone();
+        self.sensor_tracker.lock().unwrap().to_status(&cfg)
+    }
+
+    pub fn reprobe_sensor_sources(&self) -> SensorRuntimeStatus {
+        let ext_port = self.config.lock().unwrap().sensor_source.external_http_port;
+        let ext_name = probe_external_sensor_server(ext_port);
+        {
+            let mut t = self.sensor_tracker.lock().unwrap();
+            t.last_external_online = ext_name.is_some();
+            t.last_external_name = ext_name.clone();
+            if ext_name.is_some() {
+                t.session_had_external = true;
+                t.external_miss_streak = 0;
+                t.disconnected_dismissed_this_session = false;
+                if matches!(
+                    t.pending_prompt,
+                    Some(SensorPromptKind::StartupNoServer | SensorPromptKind::ExternalDisconnected)
+                ) {
+                    t.pending_prompt = None;
+                }
+            }
+        }
+        self.current_sensor_status()
+    }
+
+    pub fn handle_real_telemetry_tick(
+        &self,
+        app: &AppHandle,
+        shared_arc: &Arc<AppSharedState>,
+        snap: &TelemetrySnapshot,
+    ) {
+        let (check_disconnect, ext_port) = {
+            let cfg = self.config.lock().unwrap().sensor_source.clone();
+            let mut t = self.sensor_tracker.lock().unwrap();
+            t.update_from_snapshot(snap);
+            let mut should_check = false;
+            if !is_external_snapshot_active(snap)
+                && t.session_had_external
+                && !t.helper_enabled_this_session
+                && !t.disconnected_dismissed_this_session
+                && cfg.preference != SensorSourcePreference::Disabled
+                && cfg.preference != SensorSourcePreference::BuiltinPawnIo
+            {
+                t.external_miss_streak = t.external_miss_streak.saturating_add(1);
+                if t.external_miss_streak >= 15 && t.pending_prompt.is_none() {
+                    should_check = true;
+                }
+            }
+            (should_check, cfg.external_http_port)
+        };
+
+        if check_disconnect {
+            if let Some(ext_name) = probe_external_sensor_server(ext_port) {
+                let mut t = self.sensor_tracker.lock().unwrap();
+                t.last_external_online = true;
+                t.last_external_name = Some(ext_name);
+                t.external_miss_streak = 0;
+            } else {
+                {
+                    let mut t = self.sensor_tracker.lock().unwrap();
+                    t.last_external_online = false;
+                    t.last_external_name = None;
+                    t.pending_prompt = Some(SensorPromptKind::ExternalDisconnected);
+                }
+                let app_h = app.clone();
+                let sh = Arc::clone(shared_arc);
+                let _ = app.run_on_main_thread(move || {
+                    open_settings_window(&app_h, &sh);
+                });
+            }
+        }
+    }
+
+    pub fn shutdown_sensor_helper_if_any(&self) {
+        let port = self.config.lock().unwrap().sensor_source.helper_http_port;
+        let should_stop = {
+            let mut t = self.sensor_tracker.lock().unwrap();
+            let was = t.helper_enabled_this_session;
+            t.helper_enabled_this_session = false;
+            t.allow_both_this_session = false;
+            was
+        };
+        if should_stop || crate::sensor_helper::is_helper_healthy(port) {
+            stop_sensor_helper(port);
+        }
     }
 
     pub fn disable_simulation(&self, app: &AppHandle) {

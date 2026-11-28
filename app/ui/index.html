@@ -318,6 +318,79 @@
           </div>
         </div>
 
+        <!-- 风扇传感器采集 -->
+        <div class="card" id="sensor-source-card">
+          <div class="card-head">
+            <div class="sensor-head-title">
+              <h3 data-i18n="sensor.title">风扇传感器</h3>
+              <span id="sensor-pill-active" class="sensor-pill">--</span>
+            </div>
+            <div class="btn-group">
+              <span id="sensor-toast" class="toast"></span>
+              <button type="button" id="btn-reprobe-sensors" class="btn btn-xs"
+                data-i18n="sensor.reprobe">重新检测</button>
+            </div>
+          </div>
+
+          <div class="seg-group sensor-tab-bar">
+            <button type="button" class="seg-btn active" data-sensor-tab="mode" data-i18n="sensor.tabMode">采集方式</button>
+            <button type="button" class="seg-btn" data-sensor-tab="external" data-i18n="sensor.tabExternal">外部服务</button>
+            <button type="button" class="seg-btn" data-sensor-tab="builtin" data-i18n="sensor.tabBuiltin">内置 PawnIO</button>
+          </div>
+
+          <div class="setting-rows compact-rows sensor-tab-panel" id="sensor-tab-mode">
+            <div class="setting-row">
+              <span class="setting-name" data-i18n="sensor.modeLabel">采集方式</span>
+              <select id="sensor-pref-select" class="sensor-pref-select">
+                <option value="ask" data-i18n="sensor.prefAsk">自动</option>
+                <option value="external_server" data-i18n="sensor.prefExt">外部服务（LHM / HWiNFO64）</option>
+                <option value="builtin_pawn_io" data-i18n="sensor.prefBuiltin">内置 PawnIO</option>
+                <option value="disabled" data-i18n="sensor.prefDisabled">不提供风扇信息（关闭）</option>
+              </select>
+            </div>
+            <div class="setting-desc" id="sensor-pref-desc" style="padding-top: 6px;">--</div>
+          </div>
+
+          <div class="setting-rows compact-rows sensor-tab-panel hidden" id="sensor-tab-external">
+            <div class="setting-row setting-row-col">
+              <div id="sensor-ext-status" class="setting-desc" style="margin-bottom: 8px;">--</div>
+              <div class="sensor-ext-row">
+                <input type="text" id="sensor-ext-path" data-i18n-placeholder="sensor.extPathPh"
+                  placeholder="可选：LibreHardwareMonitor.exe / HWiNFO64.exe" />
+                <button type="button" id="btn-sensor-browse-ext" class="btn btn-xs"
+                  data-i18n="sensor.browse">浏览</button>
+                <button type="button" id="btn-sensor-launch-ext" class="btn btn-xs btn-primary"
+                  data-i18n="sensor.launchExt">启动</button>
+              </div>
+              <div class="sensor-ext-subrow">
+                <label class="inline-check">
+                  <input type="checkbox" id="chk-sensor-auto-launch-ext" />
+                  <span data-i18n="sensor.autoLaunchExt">启动 PaceSpirit 时自动启动外部服务（未运行时）</span>
+                </label>
+                <div class="scale-range-inputs sensor-port-inline">
+                  <span class="muted-tag" data-i18n="sensor.extPort">端口</span>
+                  <input type="number" id="sensor-ext-port" min="1024" max="65535" step="1" />
+                </div>
+              </div>
+              <div class="setting-desc" style="margin-top: 6px;" data-i18n="sensor.extHint">LHM 需开启 Remote Web Server，或直接运行 HWiNFO64</div>
+            </div>
+          </div>
+
+          <div class="setting-rows compact-rows sensor-tab-panel hidden" id="sensor-tab-builtin">
+            <div class="setting-row">
+              <div id="sensor-builtin-status" class="setting-desc">--</div>
+              <div class="btn-group">
+                <button type="button" id="btn-sensor-install-pawnio" class="btn btn-xs btn-primary"
+                  data-i18n="sensor.installPawnio">安装 PawnIO</button>
+                <button type="button" id="btn-sensor-start-helper" class="btn btn-xs btn-primary"
+                  data-i18n="sensor.startHelper">启动助手 (管理员)</button>
+                <button type="button" id="btn-sensor-stop-helper" class="btn btn-xs"
+                  data-i18n="sensor.stopHelper">停止助手</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- 硬件指标量程校准（全局 0%–100% 映射） -->
         <div class="card" id="metric-scales-card">
           <div class="card-head">
@@ -467,6 +540,28 @@
       <div id="tray-conflict-message" class="conflict-modal-body"></div>
       <div class="modal-foot">
         <button type="button" id="btn-ok-conflict-modal" class="btn btn-primary" data-i18n="tray.conflictOk">我知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 传感服务启动 / 断连 / 冲突引导弹窗 ==================== -->
+  <div id="sensor-prompt-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="sensor-prompt-title">
+    <div class="modal-dialog modal-dialog-md">
+      <div class="modal-head">
+        <h3 id="sensor-prompt-title">风扇采集引导</h3>
+        <button type="button" id="btn-close-sensor-prompt" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <div id="sensor-prompt-body" class="conflict-modal-body"></div>
+      <div id="sensor-prompt-error" class="sensor-prompt-error hidden"></div>
+      <div id="sensor-prompt-actions" class="sensor-prompt-actions"></div>
+      <div class="sensor-prompt-foot">
+        <label class="inline-check">
+          <input type="checkbox" id="sensor-prompt-remember" />
+          <span data-i18n="sensor.promptRemember">记住我的选择（可在「设置 → 风扇与高级传感器采集」随时修改）</span>
+        </label>
+        <button type="button" id="btn-dismiss-sensor-prompt" class="btn btn-xs"
+          data-i18n="sensor.promptLater">稍后再说</button>
       </div>
     </div>
   </div>

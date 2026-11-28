@@ -2103,6 +2103,11 @@
     const simActive = Boolean(data.simulation && data.simulation.enabled);
     document.getElementById("sim-warning-banner").classList.toggle("hidden", !simActive);
 
+    if (data.sensor_status) {
+      renderSensorSourceCard(data.sensor_status);
+      syncSensorPromptModal(data.sensor_status);
+    }
+
     // Dev diagnostics visibility strictly controlled by --dev flag
     const devMode = Boolean(data.dev_mode);
     document.getElementById("btn-tab-dev").classList.toggle("hidden", !devMode);
@@ -2721,6 +2726,337 @@
     syncScenarioButtons();
     pushSimulationQueued();
   };
+
+  // Sensor source management & startup/disconnect/conflict prompt modal
+  let lastRenderedPromptKind = null;
+  let sensorActionBusy = false;
+  let activeSensorTab = "mode";
+
+  function setActiveSensorTab(tab) {
+    activeSensorTab = tab || "mode";
+    document.querySelectorAll("[data-sensor-tab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-sensor-tab") === activeSensorTab);
+    });
+    const tMode = document.getElementById("sensor-tab-mode");
+    const tExt = document.getElementById("sensor-tab-external");
+    const tBuiltin = document.getElementById("sensor-tab-builtin");
+    if (tMode) tMode.classList.toggle("hidden", activeSensorTab !== "mode");
+    if (tExt) tExt.classList.toggle("hidden", activeSensorTab !== "external");
+    if (tBuiltin) tBuiltin.classList.toggle("hidden", activeSensorTab !== "builtin");
+  }
+
+  function setSensorPill(el, ok, warn, text) {
+    if (!el) return;
+    el.textContent = text;
+    el.className = "sensor-pill " + (ok ? "sensor-pill-ok" : warn ? "sensor-pill-warn" : "");
+  }
+
+  function renderSensorSourceCard(st) {
+    if (!st) return;
+    const cfg = st.config || {};
+    const pref = cfg.preference || "ask";
+
+    const activePill = document.getElementById("sensor-pill-active");
+    const isConnected = st.active_source && st.active_source !== "none";
+    const isWarn = !isConnected && pref === "builtin_pawn_io" && !st.pawnio_installed;
+    setSensorPill(
+      activePill,
+      isConnected,
+      isWarn,
+      isConnected
+        ? t("sensor.activeOk", { src: st.active_source_label || st.active_source })
+        : t("sensor.activeNone")
+    );
+
+    const prefSel = document.getElementById("sensor-pref-select");
+    if (prefSel && document.activeElement !== prefSel) {
+      prefSel.value = pref;
+    }
+    const prefDescEl = document.getElementById("sensor-pref-desc");
+    if (prefDescEl) {
+      const descMap = {
+        ask: "sensor.prefDescAsk",
+        external_server: "sensor.prefDescExt",
+        builtin_pawn_io: "sensor.prefDescBuiltin",
+        disabled: "sensor.prefDescDisabled"
+      };
+      prefDescEl.textContent = t(descMap[pref] || "sensor.prefDescAsk");
+    }
+
+    const extStatus = document.getElementById("sensor-ext-status");
+    if (extStatus) {
+      extStatus.textContent = st.external_server_online
+        ? t("sensor.extStatusOnline", { name: st.external_server_name || "Server" })
+        : t("sensor.extStatusOffline");
+    }
+
+    const portInput = document.getElementById("sensor-ext-port");
+    if (portInput && document.activeElement !== portInput) {
+      portInput.value = String(cfg.external_http_port || 8085);
+    }
+    const pathInput = document.getElementById("sensor-ext-path");
+    if (pathInput && document.activeElement !== pathInput) {
+      pathInput.value = cfg.external_app_path || "";
+    }
+    const autoLaunchChk = document.getElementById("chk-sensor-auto-launch-ext");
+    if (autoLaunchChk && document.activeElement !== autoLaunchChk) {
+      autoLaunchChk.checked = Boolean(cfg.auto_launch_external);
+    }
+
+    const builtinStatus = document.getElementById("sensor-builtin-status");
+    if (builtinStatus) {
+      if (!st.helper_exe_found) {
+        builtinStatus.textContent = t("sensor.builtinStatusNoExe");
+      } else if (!st.pawnio_installed) {
+        builtinStatus.textContent = t("sensor.builtinStatusNoDriver");
+      } else if (st.helper_running) {
+        builtinStatus.textContent = t("sensor.builtinStatusRunning");
+      } else {
+        builtinStatus.textContent = t("sensor.builtinStatusReady");
+      }
+    }
+
+    const btnInstall = document.getElementById("btn-sensor-install-pawnio");
+    const btnStart = document.getElementById("btn-sensor-start-helper");
+    const btnStop = document.getElementById("btn-sensor-stop-helper");
+    if (btnInstall) btnInstall.classList.toggle("hidden", Boolean(st.pawnio_installed));
+    if (btnStart) {
+      btnStart.disabled = !st.helper_exe_found || Boolean(st.helper_running);
+      btnStart.classList.toggle("hidden", Boolean(st.helper_running));
+    }
+    if (btnStop) btnStop.classList.toggle("hidden", !st.helper_running);
+
+    setActiveSensorTab(activeSensorTab);
+  }
+
+  function showSensorError(targetEl, err) {
+    if (!targetEl) return;
+    const raw = String(err || "");
+    const msg = raw.includes("EXTERNAL_APP_NOT_FOUND")
+      ? t("sensor.errExtNotFound")
+      : t("sensor.errActionFailed", { err: raw });
+    targetEl.textContent = msg;
+    targetEl.classList.remove("hidden");
+  }
+
+  async function runSensorCommand(cmd, args, toastId, okKey, errBox) {
+    sensorActionBusy = true;
+    const toast = toastId ? document.getElementById(toastId) : null;
+    if (toast) toast.textContent = t("sensor.working");
+    if (errBox) errBox.classList.add("hidden");
+    try {
+      const updated = await invoke(cmd, args || {});
+      if (updated && stateCache) {
+        stateCache.sensor_status = updated;
+        renderSensorSourceCard(updated);
+      }
+      if (toast && okKey) toast.textContent = t(okKey);
+      await refreshAll(false);
+      return updated;
+    } catch (err) {
+      await refreshAll(false);
+      if (errBox) showSensorError(errBox, err);
+      if (toast) {
+        const raw = String(err || "");
+        toast.textContent = raw.includes("EXTERNAL_APP_NOT_FOUND")
+          ? t("sensor.errExtNotFound")
+          : t("sensor.errActionFailed", { err: raw });
+      }
+      return null;
+    } finally {
+      sensorActionBusy = false;
+    }
+  }
+
+  function syncSensorPromptModal(st) {
+    const modal = document.getElementById("sensor-prompt-modal");
+    if (!modal || !st) return;
+    const kind = st.pending_prompt;
+    if (!kind) {
+      if (!sensorActionBusy) {
+        modal.classList.add("hidden");
+        lastRenderedPromptKind = null;
+      }
+      return;
+    }
+    if (sensorActionBusy || (!modal.classList.contains("hidden") && lastRenderedPromptKind === kind)) {
+      return;
+    }
+
+    lastRenderedPromptKind = kind;
+    const titleEl = document.getElementById("sensor-prompt-title");
+    const bodyEl = document.getElementById("sensor-prompt-body");
+    const errEl = document.getElementById("sensor-prompt-error");
+    const actionsEl = document.getElementById("sensor-prompt-actions");
+    const remEl = document.getElementById("sensor-prompt-remember");
+
+    if (errEl) errEl.classList.add("hidden");
+    if (remEl) remEl.checked = Boolean(st.config && st.config.remembered);
+
+    const extName = st.external_server_name || "LibreHardwareMonitor / HWiNFO64";
+    if (kind === "startup_conflict_both") {
+      titleEl.textContent = t("sensor.promptConflictTitle");
+      bodyEl.textContent = t("sensor.promptConflictBody", { ext: extName });
+    } else if (kind === "external_disconnected") {
+      titleEl.textContent = t("sensor.promptDisconnectTitle");
+      bodyEl.textContent = t("sensor.promptDisconnectBody");
+    } else {
+      titleEl.textContent = t("sensor.promptNoServerTitle");
+      bodyEl.textContent = t("sensor.promptNoServerBody");
+    }
+
+    const buildChoice = (titleText, descText, handler) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sensor-choice-btn";
+      const strong = document.createElement("strong");
+      strong.textContent = titleText;
+      const span = document.createElement("span");
+      span.textContent = descText;
+      btn.append(strong, span);
+      btn.onclick = async () => {
+        const allBtns = actionsEl.querySelectorAll("button");
+        allBtns.forEach((b) => { b.disabled = true; });
+        try {
+          await handler();
+        } finally {
+          allBtns.forEach((b) => { b.disabled = false; });
+        }
+      };
+      return btn;
+    };
+
+    const runResolve = async (action) => {
+      const remember = Boolean(remEl && remEl.checked);
+      const res = await runSensorCommand(
+        "resolve_sensor_prompt",
+        { action, remember },
+        "sensor-toast",
+        "sensor.saved",
+        errEl
+      );
+      if (res && !res.pending_prompt) {
+        modal.classList.add("hidden");
+        lastRenderedPromptKind = null;
+      }
+      return res;
+    };
+
+    actionsEl.innerHTML = "";
+    if (kind === "startup_conflict_both") {
+      actionsEl.append(
+        buildChoice(
+          t("sensor.actUseExternalTitle", { ext: extName }),
+          t("sensor.actUseExternalDesc"),
+          () => runResolve("use_external")
+        ),
+        buildChoice(
+          t("sensor.actRunBothTitle"),
+          t("sensor.actRunBothDesc"),
+          () => runResolve("run_both")
+        ),
+        buildChoice(
+          t("sensor.actOnlyBuiltinTitle"),
+          t("sensor.actOnlyBuiltinDesc"),
+          () => runResolve("use_builtin_pawnio")
+        )
+      );
+    } else {
+      const hasExtPath = Boolean(st.config && st.config.external_app_path);
+      actionsEl.append(
+        buildChoice(
+          hasExtPath ? t("sensor.actLaunchExtTitle") : t("sensor.actPickExtTitle"),
+          t("sensor.actLaunchExtDesc"),
+          async () => {
+            try {
+              if (!hasExtPath) {
+                const picked = await invoke("browse_external_sensor_app");
+                if (!picked) return;
+              }
+              await runResolve("launch_external");
+            } catch (err) {
+              showSensorError(errEl, err);
+            }
+          }
+        ),
+        buildChoice(
+          st.pawnio_installed ? t("sensor.actStartBuiltinTitle") : t("sensor.actBuiltinPawnioTitle"),
+          st.pawnio_installed ? t("sensor.actStartBuiltinDesc") : t("sensor.actBuiltinPawnioDesc"),
+          () => runResolve("use_builtin_pawnio")
+        ),
+        buildChoice(
+          t("sensor.actDisableFanTitle"),
+          t("sensor.actDisableFanDesc"),
+          () => runResolve("disable_fan")
+        )
+      );
+    }
+
+    modal.classList.remove("hidden");
+  }
+
+  async function saveSensorConfigDraft(mutator) {
+    if (!stateCache || !stateCache.sensor_status) return;
+    const cfg = JSON.parse(JSON.stringify(stateCache.sensor_status.config || {}));
+    mutator(cfg);
+    await runSensorCommand("update_sensor_source_config", { sensorSource: cfg }, "sensor-toast", "sensor.saved", null);
+  }
+
+  document.querySelectorAll("[data-sensor-tab]").forEach((btn) => {
+    btn.onclick = () => setActiveSensorTab(btn.getAttribute("data-sensor-tab"));
+  });
+  document.getElementById("sensor-pref-select").onchange = async (e) => {
+    const pref = e.target.value || "ask";
+    if (!stateCache || !stateCache.sensor_status) return;
+    const cfg = JSON.parse(JSON.stringify(stateCache.sensor_status.config || {}));
+    cfg.preference = pref;
+    cfg.remembered = pref !== "ask";
+    await runSensorCommand(
+      "update_sensor_source_config",
+      { sensorSource: cfg },
+      "sensor-toast",
+      "sensor.saved",
+      null
+    );
+  };
+  document.getElementById("chk-sensor-auto-launch-ext").onchange = (e) => {
+    const checked = e.target.checked;
+    void saveSensorConfigDraft((c) => { c.auto_launch_external = checked; });
+  };
+  document.getElementById("sensor-ext-port").onchange = (e) => {
+    const port = Math.max(1024, Math.min(65535, parseInt(e.target.value, 10) || 8085));
+    void saveSensorConfigDraft((c) => { c.external_http_port = port; });
+  };
+  document.getElementById("sensor-ext-path").onchange = (e) => {
+    const p = (e.target.value || "").trim();
+    void saveSensorConfigDraft((c) => { c.external_app_path = p || null; });
+  };
+  document.getElementById("btn-sensor-browse-ext").onclick = async () => {
+    await runSensorCommand("browse_external_sensor_app", {}, "sensor-toast", "sensor.saved", null);
+  };
+  document.getElementById("btn-sensor-launch-ext").onclick = async () => {
+    await runSensorCommand("launch_external_sensor_app", {}, "sensor-toast", "sensor.extLaunched", null);
+  };
+  document.getElementById("btn-reprobe-sensors").onclick = async () => {
+    await runSensorCommand("reprobe_sensor_sources", {}, "sensor-toast", "sensor.probed", null);
+  };
+  document.getElementById("btn-sensor-install-pawnio").onclick = async () => {
+    await runSensorCommand("install_pawnio_driver", {}, "sensor-toast", "sensor.pawnioInstalled", null);
+  };
+  document.getElementById("btn-sensor-start-helper").onclick = async () => {
+    await runSensorCommand("start_builtin_sensor_helper", {}, "sensor-toast", "sensor.helperStarted", null);
+  };
+  document.getElementById("btn-sensor-stop-helper").onclick = async () => {
+    await runSensorCommand("stop_builtin_sensor_helper", {}, "sensor-toast", "sensor.helperStoppedToast", null);
+  };
+  const dismissSensorPrompt = async () => {
+    const modal = document.getElementById("sensor-prompt-modal");
+    if (modal) modal.classList.add("hidden");
+    lastRenderedPromptKind = null;
+    await runSensorCommand("resolve_sensor_prompt", { action: "dismiss", remember: false }, null, null, null);
+  };
+  document.getElementById("btn-close-sensor-prompt").onclick = () => void dismissSensorPrompt();
+  document.getElementById("btn-dismiss-sensor-prompt").onclick = () => void dismissSensorPrompt();
 
   // Init
   applyLanguageUi(I18N.getLang(), false);

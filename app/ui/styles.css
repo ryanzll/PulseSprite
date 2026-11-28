@@ -1223,6 +1223,135 @@ input[type="range"] {
   max-width: 420px;
 }
 
+.modal-dialog-md {
+  max-width: 520px;
+}
+
+.sensor-head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sensor-pill {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+  color: var(--muted);
+}
+
+.sensor-pill-ok {
+  border-color: rgba(54, 215, 207, 0.55);
+  background: rgba(21, 77, 76, 0.35);
+  color: #b8fffb;
+}
+
+.sensor-pill-warn {
+  border-color: rgba(245, 166, 35, 0.55);
+  background: rgba(245, 166, 35, 0.14);
+  color: #ffd992;
+}
+
+.sensor-ext-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sensor-ext-row input[type="text"] {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.sensor-port-inline input[type="number"] {
+  width: 72px;
+}
+
+.sensor-ext-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.sensor-tab-bar {
+  margin-bottom: 10px;
+}
+
+.sensor-tab-panel {
+  padding-top: 2px;
+}
+
+.sensor-pref-select {
+  min-width: 240px;
+}
+
+.sensor-prompt-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sensor-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.sensor-choice-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(21, 77, 76, 0.22);
+}
+
+.sensor-choice-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.sensor-choice-btn strong {
+  font-size: 13px;
+}
+
+.sensor-choice-btn span {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.sensor-prompt-error {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(255, 92, 92, 0.14);
+  border: 1px solid rgba(255, 92, 92, 0.45);
+  color: #ffb8b8;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.sensor-prompt-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
 .conflict-modal-body {
   font-size: 13px;
   line-height: 1.6;

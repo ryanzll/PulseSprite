@@ -1,18 +1,23 @@
 mod config;
 mod i18n;
 mod pet_window;
+mod sensor_helper;
 mod tray;
 mod win_platform;
 
-use config::{load_app_config, FloatingPetConfig, MetricScalesConfig};
+use config::{
+    load_app_config, FloatingPetConfig, MetricScalesConfig, SensorSourceConfig,
+    SensorSourcePreference,
+};
 use i18n::AppLanguage;
 use pacespirit_core::{
     extract_zip_entries, load_pack_from_path, parse_manifest_json, preset_daily_balanced,
     BindingProfile, FillStyle, HysteresisChannel, MoodTintLevel, PackSummary, ResolvedVisual,
     RgbaImage, SceneDef, ScenePackOverride,
 };
-use pacespirit_telemetry::{TelemetryCollector, TelemetrySnapshot};
+use pacespirit_telemetry::{probe_external_sensor_server, TelemetryCollector, TelemetrySnapshot};
 use pet_window::{PetWindowCommand, PetWindowEvent, PetWindowHandle, PetWindowInit};
+use sensor_helper::{SensorPromptKind, SensorRuntimeStatus};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::env;
@@ -64,6 +69,7 @@ struct FullStateResponse {
     user_packs_dir: String,
     language: AppLanguage,
     metric_scales: MetricScalesConfig,
+    sensor_status: SensorRuntimeStatus,
     dev_mode: bool,
     app_version: String,
 }
@@ -127,6 +133,7 @@ async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullSt
         )
     };
     let active_composites = shared.active_composites.lock().unwrap().clone();
+    let sensor_status = shared.current_sensor_status();
 
     Ok(FullStateResponse {
         active_pack,
@@ -145,6 +152,7 @@ async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullSt
         user_packs_dir: user_packs_dir().to_string_lossy().to_string(),
         language,
         metric_scales,
+        sensor_status,
         dev_mode: shared.bench.dev_mode,
         app_version: env!("CARGO_PKG_VERSION").to_string(),
     })
@@ -454,6 +462,281 @@ async fn reset_metric_scales(
     Ok(shared.update_metric_scales(&app, MetricScalesConfig::default()))
 }
 
+#[tauri::command]
+async fn resolve_sensor_prompt(
+    shared: State<'_, Arc<AppSharedState>>,
+    action: String,
+    remember: bool,
+) -> Result<SensorRuntimeStatus, String> {
+    let sh = Arc::clone(&shared);
+    tauri::async_runtime::spawn_blocking(move || -> Result<SensorRuntimeStatus, String> {
+        let helper_port = sh.config.lock().unwrap().sensor_source.helper_http_port;
+        match action.as_str() {
+            "use_external" => {
+                sensor_helper::stop_sensor_helper(helper_port);
+                {
+                    let mut t = sh.sensor_tracker.lock().unwrap();
+                    t.helper_enabled_this_session = false;
+                    t.allow_both_this_session = false;
+                    t.pending_prompt = None;
+                    t.disconnected_dismissed_this_session = false;
+                }
+                if remember {
+                    let mut cfg = sh.config.lock().unwrap();
+                    cfg.sensor_source.preference = SensorSourcePreference::ExternalServer;
+                    cfg.sensor_source.remembered = true;
+                }
+                sh.save_config_if_normal();
+                Ok(sh.reprobe_sensor_sources())
+            }
+            "launch_external" => {
+                let configured = sh
+                    .config
+                    .lock()
+                    .unwrap()
+                    .sensor_source
+                    .external_app_path
+                    .clone();
+                let launched = sensor_helper::launch_external_server(configured.as_deref())?;
+                {
+                    let mut cfg = sh.config.lock().unwrap();
+                    if cfg.sensor_source.external_app_path.is_none() {
+                        cfg.sensor_source.external_app_path = Some(launched);
+                    }
+                    if remember {
+                        cfg.sensor_source.preference = SensorSourcePreference::ExternalServer;
+                        cfg.sensor_source.remembered = true;
+                    }
+                }
+                {
+                    let mut t = sh.sensor_tracker.lock().unwrap();
+                    t.helper_enabled_this_session = false;
+                    t.allow_both_this_session = false;
+                    t.pending_prompt = None;
+                    t.disconnected_dismissed_this_session = false;
+                }
+                sh.save_config_if_normal();
+                thread::sleep(Duration::from_millis(1200));
+                Ok(sh.reprobe_sensor_sources())
+            }
+            "use_builtin_pawnio" | "run_both" => {
+                let run_both = action == "run_both";
+                if !sensor_helper::is_pawnio_installed() {
+                    let ok = sensor_helper::install_pawnio()?;
+                    if !ok {
+                        return Err("PawnIO installation did not complete".to_string());
+                    }
+                }
+                sensor_helper::start_sensor_helper(helper_port)?;
+                {
+                    let mut t = sh.sensor_tracker.lock().unwrap();
+                    t.helper_enabled_this_session = true;
+                    t.allow_both_this_session = run_both;
+                    t.pending_prompt = None;
+                    t.disconnected_dismissed_this_session = false;
+                }
+                if remember {
+                    let mut cfg = sh.config.lock().unwrap();
+                    cfg.sensor_source.preference = SensorSourcePreference::BuiltinPawnIo;
+                    cfg.sensor_source.remembered = true;
+                }
+                sh.save_config_if_normal();
+                Ok(sh.current_sensor_status())
+            }
+            "disable_fan" => {
+                sensor_helper::stop_sensor_helper(helper_port);
+                {
+                    let mut t = sh.sensor_tracker.lock().unwrap();
+                    t.helper_enabled_this_session = false;
+                    t.allow_both_this_session = false;
+                    t.pending_prompt = None;
+                    t.disconnected_dismissed_this_session = true;
+                }
+                if remember {
+                    let mut cfg = sh.config.lock().unwrap();
+                    cfg.sensor_source.preference = SensorSourcePreference::Disabled;
+                    cfg.sensor_source.remembered = true;
+                }
+                sh.save_config_if_normal();
+                Ok(sh.current_sensor_status())
+            }
+            "dismiss" => {
+                {
+                    let mut t = sh.sensor_tracker.lock().unwrap();
+                    if t.pending_prompt == Some(SensorPromptKind::ExternalDisconnected) {
+                        t.disconnected_dismissed_this_session = true;
+                    }
+                    t.pending_prompt = None;
+                }
+                Ok(sh.current_sensor_status())
+            }
+            other => Err(format!("unknown sensor prompt action: {other}")),
+        }
+    })
+    .await
+    .map_err(|e| format!("task join error: {e}"))?
+}
+
+#[tauri::command]
+async fn update_sensor_source_config(
+    shared: State<'_, Arc<AppSharedState>>,
+    sensor_source: SensorSourceConfig,
+) -> Result<SensorRuntimeStatus, String> {
+    let sh = Arc::clone(&shared);
+    tauri::async_runtime::spawn_blocking(move || -> Result<SensorRuntimeStatus, String> {
+        let next = sensor_source.normalized();
+        let prev_port = sh.config.lock().unwrap().sensor_source.helper_http_port;
+
+        if next.preference == SensorSourcePreference::BuiltinPawnIo {
+            // Install & start before committing preference so UAC cancellation rolls back cleanly.
+            if !sensor_helper::is_pawnio_installed() {
+                let ok = sensor_helper::install_pawnio()?;
+                if !ok {
+                    return Err("PawnIO installation did not complete".to_string());
+                }
+            }
+            sensor_helper::start_sensor_helper(next.helper_http_port)?;
+            {
+                let mut cfg = sh.config.lock().unwrap();
+                cfg.sensor_source = next.clone();
+            }
+            {
+                let mut t = sh.sensor_tracker.lock().unwrap();
+                t.helper_enabled_this_session = true;
+                t.pending_prompt = None;
+            }
+            sh.save_config_if_normal();
+        } else {
+            sensor_helper::stop_sensor_helper(prev_port);
+            {
+                let mut t = sh.sensor_tracker.lock().unwrap();
+                t.helper_enabled_this_session = false;
+                t.allow_both_this_session = false;
+            }
+            {
+                let mut cfg = sh.config.lock().unwrap();
+                cfg.sensor_source = next;
+            }
+            sh.save_config_if_normal();
+        }
+
+        Ok(sh.reprobe_sensor_sources())
+    })
+    .await
+    .map_err(|e| format!("task join error: {e}"))?
+}
+
+#[tauri::command]
+async fn install_pawnio_driver(
+    shared: State<'_, Arc<AppSharedState>>,
+) -> Result<SensorRuntimeStatus, String> {
+    let sh = Arc::clone(&shared);
+    tauri::async_runtime::spawn_blocking(move || -> Result<SensorRuntimeStatus, String> {
+        let ok = sensor_helper::install_pawnio()?;
+        if !ok {
+            return Err("PawnIO installation did not complete".to_string());
+        }
+        Ok(sh.current_sensor_status())
+    })
+    .await
+    .map_err(|e| format!("task join error: {e}"))?
+}
+
+#[tauri::command]
+async fn start_builtin_sensor_helper(
+    shared: State<'_, Arc<AppSharedState>>,
+) -> Result<SensorRuntimeStatus, String> {
+    let sh = Arc::clone(&shared);
+    tauri::async_runtime::spawn_blocking(move || -> Result<SensorRuntimeStatus, String> {
+        let port = sh.config.lock().unwrap().sensor_source.helper_http_port;
+        if !sensor_helper::is_pawnio_installed() {
+            let ok = sensor_helper::install_pawnio()?;
+            if !ok {
+                return Err("PawnIO installation did not complete".to_string());
+            }
+        }
+        sensor_helper::start_sensor_helper(port)?;
+        {
+            let mut t = sh.sensor_tracker.lock().unwrap();
+            t.helper_enabled_this_session = true;
+            t.pending_prompt = None;
+        }
+        Ok(sh.current_sensor_status())
+    })
+    .await
+    .map_err(|e| format!("task join error: {e}"))?
+}
+
+#[tauri::command]
+async fn stop_builtin_sensor_helper(
+    shared: State<'_, Arc<AppSharedState>>,
+) -> Result<SensorRuntimeStatus, String> {
+    let port = shared.config.lock().unwrap().sensor_source.helper_http_port;
+    sensor_helper::stop_sensor_helper(port);
+    {
+        let mut t = shared.sensor_tracker.lock().unwrap();
+        t.helper_enabled_this_session = false;
+        t.allow_both_this_session = false;
+    }
+    Ok(shared.current_sensor_status())
+}
+
+#[tauri::command]
+async fn launch_external_sensor_app(
+    shared: State<'_, Arc<AppSharedState>>,
+) -> Result<SensorRuntimeStatus, String> {
+    let sh = Arc::clone(&shared);
+    tauri::async_runtime::spawn_blocking(move || -> Result<SensorRuntimeStatus, String> {
+        let configured = sh
+            .config
+            .lock()
+            .unwrap()
+            .sensor_source
+            .external_app_path
+            .clone();
+        let launched = sensor_helper::launch_external_server(configured.as_deref())?;
+        {
+            let mut cfg = sh.config.lock().unwrap();
+            if cfg.sensor_source.external_app_path.is_none() {
+                cfg.sensor_source.external_app_path = Some(launched);
+            }
+        }
+        sh.save_config_if_normal();
+        thread::sleep(Duration::from_millis(1000));
+        Ok(sh.reprobe_sensor_sources())
+    })
+    .await
+    .map_err(|e| format!("task join error: {e}"))?
+}
+
+#[tauri::command]
+async fn browse_external_sensor_app(
+    shared: State<'_, Arc<AppSharedState>>,
+) -> Result<Option<SensorRuntimeStatus>, String> {
+    let sh = Arc::clone(&shared);
+    tauri::async_runtime::spawn_blocking(move || -> Option<SensorRuntimeStatus> {
+        let picked = sensor_helper::pick_executable_file_dialog()?;
+        {
+            let mut cfg = sh.config.lock().unwrap();
+            cfg.sensor_source.external_app_path = Some(picked);
+        }
+        sh.save_config_if_normal();
+        Some(sh.current_sensor_status())
+    })
+    .await
+    .map_err(|e| format!("task join error: {e}"))
+}
+
+#[tauri::command]
+async fn reprobe_sensor_sources(
+    shared: State<'_, Arc<AppSharedState>>,
+) -> Result<SensorRuntimeStatus, String> {
+    let sh = Arc::clone(&shared);
+    tauri::async_runtime::spawn_blocking(move || sh.reprobe_sensor_sources())
+        .await
+        .map_err(|e| format!("task join error: {e}"))
+}
+
 fn parse_cli_config() -> BenchConfig {
     let mut cfg = BenchConfig {
         pack_dir: None,
@@ -555,6 +838,98 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
         thread::spawn(move || {
             let mut collector = TelemetryCollector::new();
             let started = Instant::now();
+
+            if !shared_tel.is_bench_mode() {
+                thread::sleep(Duration::from_millis(800));
+                let ss_cfg = shared_tel.config.lock().unwrap().sensor_source.clone();
+                let mut ext_name = probe_external_sensor_server(ss_cfg.external_http_port);
+
+                // If not already running and auto-launch is enabled with an explicit path, launch it first.
+                if ext_name.is_none()
+                    && ss_cfg.auto_launch_external
+                    && matches!(
+                        ss_cfg.preference,
+                        SensorSourcePreference::Ask | SensorSourcePreference::ExternalServer
+                    )
+                {
+                    if let Some(configured_path) = ss_cfg
+                        .external_app_path
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        if let Err(err) = sensor_helper::launch_external_server(Some(configured_path)) {
+                            eprintln!("[PaceSpirit] Auto-launch external server failed: {err}");
+                        } else {
+                            for _ in 0..8 {
+                                thread::sleep(Duration::from_millis(500));
+                                ext_name = probe_external_sensor_server(ss_cfg.external_http_port);
+                                if ext_name.is_some() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                let mut open_settings_for_prompt = false;
+                let mut auto_start_helper = false;
+
+                {
+                    let mut t = shared_tel.sensor_tracker.lock().unwrap();
+                    t.startup_checked = true;
+                    t.last_external_online = ext_name.is_some();
+                    t.last_external_name = ext_name.clone();
+                    if ext_name.is_some() {
+                        t.session_had_external = true;
+                    }
+
+                    match ss_cfg.preference {
+                        SensorSourcePreference::BuiltinPawnIo if ss_cfg.remembered => {
+                            if ext_name.is_some() {
+                                // External server is already running while BuiltinPawnIo was remembered -> ask whether to run both or switch.
+                                t.pending_prompt = Some(SensorPromptKind::StartupConflictBoth);
+                                open_settings_for_prompt = true;
+                            } else if sensor_helper::is_pawnio_installed()
+                                && sensor_helper::find_helper_exe().is_some()
+                            {
+                                t.helper_enabled_this_session = true;
+                                auto_start_helper = true;
+                            } else {
+                                t.pending_prompt = Some(SensorPromptKind::StartupNoServer);
+                                open_settings_for_prompt = true;
+                            }
+                        }
+                        SensorSourcePreference::Disabled if ss_cfg.remembered => {}
+                        SensorSourcePreference::ExternalServer if ss_cfg.remembered => {}
+                        _ => {
+                            if ext_name.is_none() {
+                                t.pending_prompt = Some(SensorPromptKind::StartupNoServer);
+                                open_settings_for_prompt = true;
+                            }
+                        }
+                    }
+                }
+
+                if auto_start_helper {
+                    if let Err(err) = sensor_helper::start_sensor_helper(ss_cfg.helper_http_port) {
+                        eprintln!("[PaceSpirit] Auto-start sensor helper failed: {err}");
+                        let mut t = shared_tel.sensor_tracker.lock().unwrap();
+                        t.helper_enabled_this_session = false;
+                        t.pending_prompt = Some(SensorPromptKind::StartupNoServer);
+                        open_settings_for_prompt = true;
+                    }
+                }
+
+                if open_settings_for_prompt {
+                    let app_h = app_tel.clone();
+                    let sh = Arc::clone(&shared_tel);
+                    let _ = app_tel.run_on_main_thread(move || {
+                        open_settings_window(&app_h, &sh);
+                    });
+                }
+            }
+
             loop {
                 thread::sleep(Duration::from_secs(1));
                 let sim_snap = {
@@ -568,7 +943,11 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
                 let snap = match sim_snap {
                     Some(s) => s,
                     None => {
+                        collector.set_bridge_config(shared_tel.current_bridge_config());
                         let real = collector.sample();
+                        if !shared_tel.is_bench_mode() {
+                            shared_tel.handle_real_telemetry_tick(&app_tel, &shared_tel, &real);
+                        }
                         shared_tel.record_real_snapshot(real.clone());
                         real
                     }
@@ -691,7 +1070,15 @@ pub fn run() {
             reset_scene_override,
             set_language,
             update_metric_scales,
-            reset_metric_scales
+            reset_metric_scales,
+            resolve_sensor_prompt,
+            update_sensor_source_config,
+            install_pawnio_driver,
+            start_builtin_sensor_helper,
+            stop_builtin_sensor_helper,
+            launch_external_sensor_app,
+            browse_external_sensor_app,
+            reprobe_sensor_sources
         ])
         .setup(move |app| {
             // Initialize shared state after Tauri configures Per-Monitor V2 DPI awareness so
@@ -776,6 +1163,7 @@ pub fn run() {
             }
         } else if let RunEvent::Exit = event {
             if let Some(shared) = app_handle.try_state::<Arc<AppSharedState>>() {
+                shared.shutdown_sensor_helper_if_any();
                 shared.send_pet_command(PetWindowCommand::Shutdown);
             }
         }

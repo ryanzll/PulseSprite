@@ -148,6 +148,72 @@ impl MetricScalesConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SensorSourcePreference {
+    #[default]
+    Ask,
+    ExternalServer,
+    BuiltinPawnIo,
+    Disabled,
+}
+
+fn default_external_http_port() -> u16 {
+    8085
+}
+
+fn default_helper_http_port() -> u16 {
+    28985
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SensorSourceConfig {
+    #[serde(default)]
+    pub preference: SensorSourcePreference,
+    #[serde(default)]
+    pub remembered: bool,
+    #[serde(default)]
+    pub external_app_path: Option<String>,
+    #[serde(default)]
+    pub auto_launch_external: bool,
+    #[serde(default = "default_external_http_port")]
+    pub external_http_port: u16,
+    #[serde(default = "default_helper_http_port")]
+    pub helper_http_port: u16,
+}
+
+impl Default for SensorSourceConfig {
+    fn default() -> Self {
+        Self {
+            preference: SensorSourcePreference::Ask,
+            remembered: false,
+            external_app_path: None,
+            auto_launch_external: false,
+            external_http_port: default_external_http_port(),
+            helper_http_port: default_helper_http_port(),
+        }
+    }
+}
+
+impl SensorSourceConfig {
+    pub fn normalized(mut self) -> Self {
+        if self.external_http_port < 1024 {
+            self.external_http_port = default_external_http_port();
+        }
+        if self.helper_http_port < 1024 {
+            self.helper_http_port = default_helper_http_port();
+        }
+        if self.helper_http_port == self.external_http_port {
+            self.helper_http_port = default_helper_http_port();
+        }
+        self.external_app_path = self
+            .external_app_path
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        self
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     #[serde(default)]
@@ -168,6 +234,8 @@ pub struct AppConfig {
     pub language: AppLanguage,
     #[serde(default)]
     pub metric_scales: MetricScalesConfig,
+    #[serde(default)]
+    pub sensor_source: SensorSourceConfig,
 }
 
 impl Default for AppConfig {
@@ -182,6 +250,7 @@ impl Default for AppConfig {
             scene_overrides: BTreeMap::new(),
             language: AppLanguage::ZhCn,
             metric_scales: MetricScalesConfig::default(),
+            sensor_source: SensorSourceConfig::default(),
         }
     }
 }
@@ -252,6 +321,7 @@ pub fn load_app_config() -> AppConfig {
     let mut cfg: AppConfig = serde_json::from_str(&raw).unwrap_or_default();
     cfg.pet = cfg.pet.normalized();
     cfg.metric_scales = cfg.metric_scales.normalized();
+    cfg.sensor_source = cfg.sensor_source.normalized();
     if cfg.migrate_legacy_metrics() {
         let _ = save_app_config(&cfg);
     }
@@ -358,5 +428,31 @@ mod tests {
         assert_eq!(migrated_layer.tint_metric, Some(Some("fan.cpu".to_string())));
         assert_eq!(migrated_layer.opacity_metric.as_deref(), Some("fan.cpu"));
         assert!(!cfg.migrate_legacy_metrics());
+    }
+
+    #[test]
+    fn sensor_source_config_normalizes_and_round_trips() {
+        let cfg = SensorSourceConfig {
+            preference: SensorSourcePreference::BuiltinPawnIo,
+            remembered: true,
+            external_app_path: Some("  C:\\Tools\\LibreHardwareMonitor.exe  ".to_string()),
+            auto_launch_external: true,
+            external_http_port: 80,
+            helper_http_port: 8085,
+        }
+        .normalized();
+        assert!(cfg.auto_launch_external);
+        assert_eq!(cfg.external_http_port, 8085);
+        assert_eq!(cfg.helper_http_port, 28985);
+        assert_eq!(
+            cfg.external_app_path.as_deref(),
+            Some("C:\\Tools\\LibreHardwareMonitor.exe")
+        );
+
+        let mut app = AppConfig::default();
+        app.sensor_source = cfg;
+        let json = serde_json::to_string(&app).unwrap();
+        let back: AppConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.sensor_source, app.sensor_source);
     }
 }
