@@ -1,4 +1,4 @@
-# PaceSpirit（芯灵）Release 导出与常驻内存底噪实测报告
+# PulseSpriteRelease 导出与常驻内存底噪实测报告
 
 > **实测日期**：`2026-11-21`  
 > **测试环境**：Windows 11 x86_64 | GPU: `Intel(R) Graphics` (Driver `32.0.101.8860`) | Godot `v4.7.2.stable.official.ed1daf0bf`  
@@ -9,10 +9,10 @@
 ## 一、 构建配置与测试前提
 
 1. **导出包产物与体积**：
-   - 目标产物：`dist/release/PaceSpirit.exe`
+   - 目标产物：`dist/release/PulseSprite.exe`
    - 文件大小：**`109,340,296` bytes（`104.28 MiB`）**
    - 导出模板：Godot `4.7.2.stable` 官方标准 Windows Release 模板（`windows_release_x86_64.exe`，未裁剪引擎模块），`binary_format/embed_pck=true`，`x86_64`，未签名（`NotSigned`）。
-   - 外部角色包：`dist/release/packs/spirit_default/` 置于 `.exe` 同级外部目录；所有场景经 `--bench-info-out` 确认 `pack_id = "spirit_default"`、`is_fallback = false`（未回退内置兜底图标）。
+   - 外部角色包：`dist/release/packs/sprite_default/` 置于 `.exe` 同级外部目录；所有场景经 `--bench-info-out` 确认 `pack_id = "sprite_default"`、`is_fallback = false`（未回退内置兜底图标）。
 2. **已启用的引擎轻量化设置**（[archive/poc_godot_v1/project.godot](../../archive/poc_godot_v1/project.godot)）：
    - `renderer/rendering_method = "gl_compatibility"`
    - `application/run/low_processor_mode = true`
@@ -20,7 +20,7 @@
    - `physics/2d/physics_engine = "Dummy"` / `physics/3d/physics_engine = "Dummy"`
 3. **测试方法**：
    - 使用 [run_release_benchmark.ps1](../../tools/run_release_benchmark.ps1) 启动独立 Release 进程，轮询等待 `--bench-info-out` 确认初始化与最小化就绪（`window_mode = 1`）后再静置 2 秒，随后快照进程加载的 DLL 并调用 [measure_process.ps1](../../tools/measure_process.ps1) 以 `2` 秒间隔采样。
-   - **前置工程阻塞记录**：Godot 官方 `windows_release_x86_64.exe` 模板无 Authenticode 数字签名，重新导出后的未签名 `PaceSpirit.exe` 在启用 **Windows Smart App Control** 的宿主机上会触发 `An Application Control policy has blocked this file`；本次实测在用户关闭 Smart App Control 放行后完成。
+   - **前置工程阻塞记录**：Godot 官方 `windows_release_x86_64.exe` 模板无 Authenticode 数字签名，重新导出后的未签名 `PulseSprite.exe` 在启用 **Windows Smart App Control** 的宿主机上会触发 `An Application Control policy has blocked this file`；本次实测在用户关闭 Smart App Control 放行后完成。
 
 ---
 

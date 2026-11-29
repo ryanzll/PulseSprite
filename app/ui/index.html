@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PaceSpirit - 设置</title>
+  <title>PulseSprite - 设置</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 
@@ -12,11 +12,11 @@
   <!-- 顶部一级导航 -->
   <header class="topbar">
     <div class="brand-area">
-      <h1>PaceSpirit</h1>
+      <h1>PulseSprite</h1>
     </div>
     <nav class="top-tabs" role="tablist" data-i18n-aria="nav.mainAria" aria-label="主导航">
-      <button type="button" class="top-tab active" id="btn-tab-spirit" data-tab="spirit" role="tab" aria-selected="true"
-        data-i18n="nav.spirit">角色</button>
+      <button type="button" class="top-tab active" id="btn-tab-sprite" data-tab="sprite" role="tab" aria-selected="true"
+        data-i18n="nav.sprite">角色</button>
       <button type="button" class="top-tab" id="btn-tab-general" data-tab="general" role="tab" aria-selected="false"
         data-i18n="nav.settings">设置</button>
       <button type="button" class="top-tab hidden" id="btn-tab-dev" data-tab="dev" role="tab" aria-selected="false"
@@ -32,7 +32,7 @@
 
   <main class="main-shell">
     <!-- ==================== 一级页面 1：角色 ==================== -->
-    <section id="view-spirit" class="tab-view active">
+    <section id="view-sprite" class="tab-view active">
       <!-- 顶部通栏：当前角色选择器 -->
       <div class="char-bar">
         <div class="char-bar-left">
@@ -49,7 +49,7 @@
       </div>
 
       <!-- 下方正交工作区：左侧二级竖排 Tab + 右侧预览与设置 -->
-      <div class="spirit-workspace">
+      <div class="sprite-workspace">
         <nav class="surface-rail" role="tablist" data-i18n-aria="nav.surfaceAria" aria-label="显示载体">
           <button type="button" class="rail-tab active" id="btn-surface-tray" data-surface="tray" role="tab"
             aria-selected="true" data-i18n="surface.tray">托盘</button>
@@ -311,7 +311,7 @@
             <div class="setting-row">
               <div>
                 <div class="setting-name" data-i18n="general.about">关于</div>
-                <div class="setting-desc">PaceSpirit</div>
+                <div class="setting-desc">PulseSprite</div>
               </div>
               <code id="app-version-label">v0.2.0</code>
             </div>
@@ -365,7 +365,7 @@
               <div class="sensor-ext-subrow">
                 <label class="inline-check">
                   <input type="checkbox" id="chk-sensor-auto-launch-ext" />
-                  <span data-i18n="sensor.autoLaunchExt">启动 PaceSpirit 时自动启动外部服务（未运行时）</span>
+                  <span data-i18n="sensor.autoLaunchExt">启动 PulseSprite 时自动启动外部服务（未运行时）</span>
                 </label>
                 <div class="scale-range-inputs sensor-port-inline">
                   <span class="muted-tag" data-i18n="sensor.extPort">端口</span>

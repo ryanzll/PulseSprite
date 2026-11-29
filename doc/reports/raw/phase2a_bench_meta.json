@@ -4,7 +4,7 @@
         "DurationSeconds":  120,
         "ExeBytes":  3770368,
         "ExeMiB":  3.6,
-        "CsvPath":  "F:\\work\\PersonalProject\\PaceSpirit\\doc\\reports\\p3_T1_tauri_tray_2fps_120s_20261121_171703.csv",
+        "CsvPath":  "F:\\work\\PersonalProject\\PulseSprite\\doc\\reports\\p3_T1_tauri_tray_2fps_120s_20261121_171703.csv",
         "StartModuleCount":  43,
         "StartGraphicsDlls":  [
 
@@ -14,9 +14,9 @@
 
                             ],
         "BenchInfo":  {
-                          "pack_id":  "spirit_default",
-                          "pack_name":  "PaceSpirit Default (芯灵·默认)",
-                          "pack_path":  "F:\\work\\PersonalProject\\PaceSpirit\\packs\\spirit_default",
+                          "pack_id":  "sprite_default",
+                          "pack_name":  "PulseSprite Default",
+                          "pack_path":  "F:\\work\\PersonalProject\\PulseSprite\\packs\\sprite_default",
                           "is_fallback":  false,
                           "fps":  2.0,
                           "paused":  false,
@@ -34,7 +34,7 @@
         "DurationSeconds":  60,
         "ExeBytes":  3770368,
         "ExeMiB":  3.6,
-        "CsvPath":  "F:\\work\\PersonalProject\\PaceSpirit\\doc\\reports\\p3_T2_tauri_webview_reclaim_20261121_171909.csv",
+        "CsvPath":  "F:\\work\\PersonalProject\\PulseSprite\\doc\\reports\\p3_T2_tauri_webview_reclaim_20261121_171909.csv",
         "StartModuleCount":  43,
         "StartGraphicsDlls":  [
 
@@ -44,9 +44,9 @@
                                 "EmbeddedBrowserWebView.dll"
                             ],
         "BenchInfo":  {
-                          "pack_id":  "spirit_default",
-                          "pack_name":  "PaceSpirit Default (芯灵·默认)",
-                          "pack_path":  "F:\\work\\PersonalProject\\PaceSpirit\\packs\\spirit_default",
+                          "pack_id":  "sprite_default",
+                          "pack_name":  "PulseSprite Default",
+                          "pack_path":  "F:\\work\\PersonalProject\\PulseSprite\\packs\\sprite_default",
                           "is_fallback":  false,
                           "fps":  2.0,
                           "paused":  false,

@@ -1,15 +1,15 @@
 [package]
-name = "pacespirit"
+name = "pulsesprite"
 version = "0.2.0"
 edition = "2021"
-description = "PaceSpirit (芯灵) lightweight native tray client with v2 free binding engine"
+description = "PulseSprite lightweight native tray client with v2 free binding engine"
 
 [[bin]]
-name = "PaceSpirit"
+name = "PulseSprite"
 path = "src/main.rs"
 
 [lib]
-name = "pacespirit_lib"
+name = "pulsesprite_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -20,8 +20,8 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "7"
-pacespirit-telemetry = { path = "../../crates/pacespirit-telemetry" }
-pacespirit-core = { path = "../../crates/pacespirit-core" }
+pulsesprite-telemetry = { path = "../../crates/pulsesprite-telemetry" }
+pulsesprite-core = { path = "../../crates/pulsesprite-core" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [

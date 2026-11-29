@@ -1,8 +1,8 @@
 {
   "schema_version": 2,
-  "id": "spirit_aqua_star",
-  "name": "PaceSpirit Aqua Star (星核水境)",
-  "author": "PaceSpirit Official",
+  "id": "sprite_aqua_star",
+  "name": "PulseSprite Aqua Star (星核水境)",
+  "author": "PulseSprite Official",
   "capabilities": {
     "has_tray": true,
     "has_pet": true

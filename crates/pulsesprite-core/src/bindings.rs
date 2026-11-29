@@ -1,5 +1,5 @@
 use crate::scene::{TintCurveMode, TintStopDef};
-use pacespirit_telemetry::{MetricReading, TelemetrySnapshot};
+use pulsesprite_telemetry::{MetricReading, TelemetrySnapshot};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

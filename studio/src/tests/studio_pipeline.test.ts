@@ -208,7 +208,7 @@ function buildMinimalApng2Frames(): Uint8Array {
   return out;
 }
 
-describe("PaceSpirit Studio core pipeline", () => {
+describe("PulseSprite Studio core pipeline", () => {
   it("provides 3 Lv0 templates and 8 P7 safe-zone builtin props", () => {
     const tpls = getLv0StarterTemplates();
     assert.equal(tpls.length, 3);
@@ -587,17 +587,17 @@ describe("PaceSpirit Studio core pipeline", () => {
     assert.deepEqual(getPixel(neon, 0, 0), [16, 20, 32, 255]);
     assert.ok(getPixel(neon, 1, 0)[0] > 80);
 
-    // Export wide 160x64 three-spirits pack with scene assets
-    const wide = tpls.find((t) => t.id === "three_spirits")!;
+    // Export wide 160x64 three-sprites pack with scene assets
+    const wide = tpls.find((t) => t.id === "three_sprites")!;
     const built = buildPackV2Zip(
-      { id: "three_spirits_e2e", name: "Three Spirits", author: "Tester", macosTemplate: false },
+      { id: "three_sprites_e2e", name: "Three Sprites", author: "Tester", macosTemplate: false },
       bakeFallbackTrayFromScene(wide),
       getPresetById("daily_balanced"),
       { def: wide.def, layerFrames: wide.layerFrames }
     );
-    assert.ok(built.files.has("three_spirits_e2e/manifest.json"));
-    assert.ok(built.files.has("three_spirits_e2e/scene/layers/spirit_cpu/frame_01.png"));
-    assert.ok(built.files.has("three_spirits_e2e/scene/layers/spirit_gpu/frame_01.png"));
+    assert.ok(built.files.has("three_sprites_e2e/manifest.json"));
+    assert.ok(built.files.has("three_sprites_e2e/scene/layers/sprite_cpu/frame_01.png"));
+    assert.ok(built.files.has("three_sprites_e2e/scene/layers/sprite_gpu/frame_01.png"));
     const manifest = JSON.parse(built.manifestJson) as { capabilities: { has_pet: boolean }; scene?: { width: number; height: number } };
     assert.equal(manifest.capabilities.has_pet, true);
     assert.equal(manifest.scene?.width, 160);
@@ -1138,7 +1138,7 @@ describe("PaceSpirit Studio core pipeline", () => {
       assert.equal(presetName("daily_balanced"), "Daily Balanced");
       assert.equal(tintPaletteLabel("thermal"), "Thermal Red (Normal → Orange → Red)");
       assert.ok(sceneTemplateName("star_aqua_tank").includes("Star Aqua Tank"));
-      assert.ok(builtinAssetName("hero_star_spin").includes("Spinning Star Spirit"));
+      assert.ok(builtinAssetName("hero_star_spin").includes("Spinning Star Sprite"));
       assert.equal(
         localizeResolverDesc("gpu.usage(降级->cpu.usage) 75% | 水位 fan.cpu 2150rpm"),
         "gpu.usage(fallback->cpu.usage) 75% | Fill fan.cpu 2150rpm"

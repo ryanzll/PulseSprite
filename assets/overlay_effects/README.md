@@ -1,4 +1,4 @@
-# PaceSpirit 纯透明角色叠加特效动画库（8 类 × 5 级）
+# PulseSprite 纯透明角色叠加特效动画库（8 类 × 5 级）
 
 本目录由 [generate_overlay_effects.mjs](../../tools/generators/generate_overlay_effects.mjs) 生成，**所有动画帧均不含任何主角本体**，全部为 **`64×64` 透明底 RGBA PNG**（`32×32` 像素主图 2× 最近邻放大），按标准居中主角外轮廓预留了**中央面部安全区**，可直接作为独立图层叠在任意主角（水滴、猫耳、能量球或你自己的自定义图片）上方，也可在 Studio 舞台中自由拖拽坐标或微调缩放。
 
@@ -24,7 +24,7 @@
 
 ---
 
-## 2. PaceSpirit Studio 专用雪碧图（`spritesheets/`，共 48 张）
+## 2. PulseSprite Studio 专用雪碧图（`spritesheets/`，共 48 张）
 
 1. **分档组合雪碧图（`4×5`，`256×320`，共 8 张）**：`<family>_all_5levels_4x5.png`
    - 第 1 行 ～ 第 5 行依次对应 `Lv1` ～ `Lv5`（每行 4 帧）。

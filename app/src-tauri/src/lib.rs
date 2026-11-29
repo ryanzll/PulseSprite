@@ -10,12 +10,12 @@ use config::{
     SensorSourcePreference,
 };
 use i18n::AppLanguage;
-use pacespirit_core::{
+use pulsesprite_core::{
     extract_zip_entries, load_pack_from_path, parse_manifest_json, preset_daily_balanced,
     BindingProfile, FillStyle, HysteresisChannel, MoodTintLevel, PackSummary, ResolvedVisual,
     RgbaImage, SceneDef, ScenePackOverride,
 };
-use pacespirit_telemetry::{probe_external_sensor_server, TelemetryCollector, TelemetrySnapshot};
+use pulsesprite_telemetry::{probe_external_sensor_server, TelemetryCollector, TelemetrySnapshot};
 use pet_window::{PetWindowCommand, PetWindowEvent, PetWindowHandle, PetWindowInit};
 use sensor_helper::{SensorPromptKind, SensorRuntimeStatus};
 use serde::Serialize;
@@ -859,7 +859,7 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
                         .filter(|s| !s.is_empty())
                     {
                         if let Err(err) = sensor_helper::launch_external_server(Some(configured_path)) {
-                            eprintln!("[PaceSpirit] Auto-launch external server failed: {err}");
+                            eprintln!("[PulseSprite] Auto-launch external server failed: {err}");
                         } else {
                             for _ in 0..8 {
                                 thread::sleep(Duration::from_millis(500));
@@ -913,7 +913,7 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
 
                 if auto_start_helper {
                     if let Err(err) = sensor_helper::start_sensor_helper(ss_cfg.helper_http_port) {
-                        eprintln!("[PaceSpirit] Auto-start sensor helper failed: {err}");
+                        eprintln!("[PulseSprite] Auto-start sensor helper failed: {err}");
                         let mut t = shared_tel.sensor_tracker.lock().unwrap();
                         t.helper_enabled_this_session = false;
                         t.pending_prompt = Some(SensorPromptKind::StartupNoServer);
@@ -1003,8 +1003,8 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
                     sh.apply_telemetry_snapshot(&app_h, fallback_snap, 100);
                 }
                 let mut profile = sh.resolver.lock().unwrap().profile().clone();
-                profile.tray_mode = pacespirit_core::TrayMode::AutoParallel;
-                profile.tray_bindings.fill_gauge.style = pacespirit_core::FillStyle::Body;
+                profile.tray_mode = pulsesprite_core::TrayMode::AutoParallel;
+                profile.tray_bindings.fill_gauge.style = pulsesprite_core::FillStyle::Body;
                 profile.tray_bindings.fill_gauge.metric = "fan.cpu".to_string();
                 profile.tray_bindings.fill_gauge.fallback = Some("mem.usage".to_string());
                 profile.tray_bindings.fill_gauge.range = [800.0, 3500.0];
@@ -1024,7 +1024,7 @@ pub fn run() {
         match win_platform::SingleInstanceGuard::acquire() {
             Some(guard) => Some(guard),
             None => {
-                eprintln!("[PaceSpirit] Another instance is already running; exiting cleanly.");
+                eprintln!("[PulseSprite] Another instance is already running; exiting cleanly.");
                 return;
             }
         }
@@ -1154,7 +1154,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building PaceSpirit Tauri application");
+        .expect("error while building PulseSprite Tauri application");
 
     app.run(|app_handle, event| {
         if let RunEvent::ExitRequested { api, code, .. } = event {

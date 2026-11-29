@@ -2260,41 +2260,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
-name = "pacespirit"
-version = "0.2.0"
-dependencies = [
- "dirs",
- "pacespirit-core",
- "pacespirit-telemetry",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "windows 0.58.0",
-]
-
-[[package]]
-name = "pacespirit-core"
-version = "0.2.0"
-dependencies = [
- "crc32fast",
- "flate2",
- "pacespirit-telemetry",
- "png 0.17.16",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "pacespirit-telemetry"
-version = "0.2.0"
-dependencies = [
- "serde",
- "serde_json",
- "windows 0.58.0",
-]
-
-[[package]]
 name = "pango"
 version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2601,6 +2566,41 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "pulsesprite"
+version = "0.2.0"
+dependencies = [
+ "dirs",
+ "pulsesprite-core",
+ "pulsesprite-telemetry",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "windows 0.58.0",
+]
+
+[[package]]
+name = "pulsesprite-core"
+version = "0.2.0"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "png 0.17.16",
+ "pulsesprite-telemetry",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pulsesprite-telemetry"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows 0.58.0",
 ]
 
 [[package]]

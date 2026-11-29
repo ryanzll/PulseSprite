@@ -1,7 +1,7 @@
-# PaceSpirit（芯灵）版本 2 工程规划与架构方案
+# PulseSprite版本 2 工程规划与架构方案
 
 > **文档状态**：v2 正式基线规划（`2026-11-21` 定稿）  
-> **产品名称**：中文统一 **芯灵**，英文统一 **PaceSpirit**（禁止带空格或变体）  
+> **产品名称**：统一使用英文 **PulseSprite**（暂不使用中文名；禁止带空格或变体）  
 > **目标平台**：Windows 10/11、macOS（不做 Linux）  
 > **前置基线文档**：[design.md](./design.md)、[implementation_plan.md](./implementation_plan.md)、[phase1_summary.md](./phase1_summary.md)、[release_memory_benchmark.md](./reports/release_memory_benchmark.md)  
 > **当前工程进度与实测交付**：[phase2_progress.md](./phase2_progress.md)、[phase2a_gate_report.md](./reports/phase2a_gate_report.md)  
@@ -31,7 +31,7 @@
 | **`R4_rel_dummy_2fps` (Dummy 诊断下界)** | `0.06% / 0.13%` | `118.14 MB` | `70.69 MB` | `23 → 23 (0)` | **无图形驱动、无法绘界面**下，引擎本身仍占 `118 MB` WS |
 | **`R5_rel_opengl3_noloop_2fps`** | `0.09% / 0.17%` | `217.54 MB` *(t≥10s)* | `438.45 MB` *(t≥10s)* | `27 → 27 (0)` | 关闭渲染循环不释放已占用的驱动内存 |
 
-- **`[已验证]` 内存归因结论**：`PaceSpirit.exe` 体积 `104.28 MiB`（压缩约 `36.14 MiB`）。一旦开启图形渲染窗口，Windows 会加载 10–11 个 Intel OpenGL/D3D11/Shader 编译 DLL，固定增加 **`+93~99 MB Working Set`**；加上 Godot 运行时自身的 `118 MB`，单纯“在 Godot 里裁剪 3D/物理模块”虽可把压缩包压至 `~6–12 MiB`、`dummy` 底噪降至 `~40–65 MB` `[推导/未实编]`，但**只要常驻进程保留游戏引擎窗口上下文，带图形渲染时的 Working Set 物理下界仍在 `~130–160 MB` `[估算]`**。
+- **`[已验证]` 内存归因结论**：`PulseSprite.exe` 体积 `104.28 MiB`（压缩约 `36.14 MiB`）。一旦开启图形渲染窗口，Windows 会加载 10–11 个 Intel OpenGL/D3D11/Shader 编译 DLL，固定增加 **`+93~99 MB Working Set`**；加上 Godot 运行时自身的 `118 MB`，单纯“在 Godot 里裁剪 3D/物理模块”虽可把压缩包压至 `~6–12 MiB`、`dummy` 底噪降至 `~40–65 MB` `[推导/未实编]`，但**只要常驻进程保留游戏引擎窗口上下文，带图形渲染时的 Working Set 物理下界仍在 `~130–160 MB` `[估算]`**。
 - **`[已验证]` 平台工程限制**：
   1. Godot 4.7.2 底层禁止隐藏主根窗口（`get_window().visible = false` 直接报错 `Can't change visibility of main window. at: set_visible (scene/main/window.cpp:1017)`），只能退而使用 `WINDOW_FLAG_NO_FOCUS + MODE_MINIMIZED`（任务栏实际隐藏效果 `[未验证]`）。
   2. 官方未签名导出模板在开启 **Windows Smart App Control** 的环境下会被拦截（`An Application Control policy has blocked this file`）。
@@ -42,10 +42,10 @@
 
 为同时兼顾 **“24 小时常驻极低资源占用”** 与 **“零门槛、强表现力的自定义动画创作体验”**，v2 将产品拆分为 **两个独立分发的软件 + 一套版本化共享协议**：
 
-1. **PaceSpirit 本体（常驻监控客户端）**：
+1. **PulseSprite 本体（常驻监控客户端）**：
    - 默认只以极轻量原生常驻托盘形态运行（无重型游戏引擎与常驻 GPU 驱动栈），负责真实硬件采集、自由绑定状态机、原生托盘动画与右键菜单。
    - 当用户主动开启“桌面悬浮角色”或“设置面板”时，按需创建/销毁窗口界面；关闭窗口即释放界面内存。
-2. **PaceSpirit Studio（独立自定义动画与皮肤创作工具）**：
+2. **PulseSprite Studio（独立自定义动画与皮肤创作工具）**：
    - 与常驻客户端完全解耦，**首选以独立免安装 Web 应用（TypeScript + HTML5 Canvas）形式提供**（后期可按需封装离线桌面版）。
    - 负责素材导入（静态图/GIF/APNG/雪碧图/多帧序列）、**单图复活**预处理与动效预览、托盘 **整像素离线烘焙**、自由绑定规则可视化连线、深浅色任务栏 `1:1` 实景预览，最终导出标准角色包（文件夹 / `.zip`）。
    - 安装包彻底不含 Studio 与大型引擎运行时，不拖累常驻用户体积与内存。
@@ -55,14 +55,14 @@
 
 ```mermaid
 flowchart LR
-    subgraph Studio["PaceSpirit Studio (独立 Web 创作工具)"]
+    subgraph Studio["PulseSprite Studio (独立 Web 创作工具)"]
         S1["4档素材输入: 0图 / 1图 / GIF / 多帧"] --> S2["单图复活 & 动效编排"]
         S2 --> S3["托盘整像素烘焙 (16/24/32px)"]
         S3 --> S4["自由连线规则编辑器"]
         S4 --> Pack["导出标准角色包 (Pack v2)"]
     end
 
-    subgraph Core["PaceSpirit 本体 (轻量常驻客户端)"]
+    subgraph Core["PulseSprite 本体 (轻量常驻客户端)"]
         HW["硬件采集核心 (TelemetrySchema v2)"] --> Binder["自由绑定引擎 & 滞回状态机"]
         Pack --> Loader["热加载 & 懒缓存预合成池"]
         Loader --> Tray["常驻原生托盘 (0 GPU 驱动常驻)"]
@@ -137,9 +137,9 @@ flowchart LR
 ```json
 {
   "schema_version": 2,
-  "id": "spirit_default_v2",
-  "name": "芯灵默认水滴 (v2)",
-  "author": "PaceSpirit Team",
+  "id": "sprite_default_v2",
+  "name": "PulseSprite 默认水滴 (v2)",
+  "author": "PulseSprite Team",
   "capabilities": {
     "has_tray": true,
     "has_pet": true,
@@ -248,7 +248,7 @@ flowchart LR
 | **9. Electron** | `~80–150 MB` | `~80–120 MB` | 中 | 需 Native Addon | 极强 | 极高 | 常驻过重，直接淘汰 |
 
 ### 6.2 推荐收敛路线与“实测拍板门禁”
-- **首选架构**：**`Tauri v2`（Rust 常驻托盘与硬件采集 + 按需 OS WebView 悬浮窗/设置）+ 独立 Web 版 `PaceSpirit Studio`**。
+- **首选架构**：**`Tauri v2`（Rust 常驻托盘与硬件采集 + 按需 OS WebView 悬浮窗/设置）+ 独立 Web 版 `PulseSprite Studio`**。
   - **关键优势**：默认不开启任何窗口（不启动 WebView2/WKWebView）时只是纯 Rust 进程；桌面悬浮窗与独立 Web Studio **共用同一套 TypeScript + Canvas 动画与单图复活代码**。
 - **准入实测门（Phase 2A-2 必须先验过再全面铺开）**：
   1. 空托盘 + `2.0 fps` 动画常驻 `Working Set < 25 MB`、`CPU < 0.2%`、`GDI Diff == 0`；
@@ -268,20 +268,20 @@ flowchart LR
 | **Phase 2A** | **`[已完成 ✅]`** | 底层止险与技术栈拍板 | Rust 采集库 + Tauri/Rust 托盘内存 PoC | 无提权采集边界明确；常驻 `WS < 25 MB`、GDI 零泄漏 |
 | **Phase 2B** | **`[已完成 ✅]`** | 自由绑定引擎与角色包 v2 运行时 | `Pack v2` 解析 + `Metric→Slot` 绑定 + 真实采集上托盘 | 任一指标可绑定任意槽位，`fallback` 与滞回防抖实测通过 |
 | **Phase 2C** | **`[Windows 原生已实现 ✅ / macOS 预留壳]`** | 超轻量角落悬浮角色 + 同屏多状态 | 共享纯 Rust RGBA 渲染 + Win32 原生分层窗壳（零 WebView2） | `WS < 25 MB`、GDI 零泄漏；姿态+道具+4 项实时读数同屏清晰可读 |
-| **Phase 2D** | **`[已完成 ✅]`** | 独立 PaceSpirit Studio MVP | Web 版创作工具 + 单图复活 + 整像素烘焙 + 1:1 预览 | 拖入 1 张图 1 分钟导出角色包，本体直接热加载清晰播放 |
+| **Phase 2D** | **`[已完成 ✅]`** | 独立 PulseSprite Studio MVP | Web 版创作工具 + 单图复活 + 整像素烘焙 + 1:1 预览 | 拖入 1 张图 1 分钟导出角色包，本体直接热加载清晰播放 |
 | **Phase 2E** | **`[Windows 闭环 ✅ / macOS 暂缓]`** | 平台适配、签名分发与合规收尾 | Windows 便携双包 + 签名流水线 + 品牌初查；macOS 暂缓 | Windows 全链路验收集成通过；生产签名与 macOS 待续 |
 
 ---
 
 ### 7.1 Phase 2A：底层止险与技术栈拍板（当前立即衔接）
-- **Step 2A-1：Windows 真实硬件采集核心库 PoC（Rust：`crates/pacespirit-telemetry`）**
+- **Step 2A-1：Windows 真实硬件采集核心库 PoC（Rust：`crates/pulsesprite-telemetry`）**
   - 输出与现有 [telemetry_schema.gd](../archive/poc_godot_v1/scripts/core/telemetry_schema.gd) 对齐的 `TelemetrySchema v2` JSON（补充 `gpu.usage`、`net.speed`、`battery` 及标准化 `metrics` 字典）。
   - **重点实测（无管理员提权）**：
     1. CPU 总占用、内存（已用/总量/占比）、磁盘吞吐/占比、网络速率、电池电量、Windows GPU Engine 占用；
     2. 本机实测无提权下 **CPU/GPU 温度与风扇转速** 到底能读到多少（WMI/ACPI ThermalZone、NVML/ADL/Intel IGCL 等），不可读项严格通过 `capabilities` 标记 `available: false` 并触发 `fallback`；
     3. 评估“可选独立轻量采集助手（如仅用户需要主板温度/风扇时再启用的 LibreHardwareMonitor 桥）”的边界，不强制主程序请求 UAC 提权。
 - **Step 2A-2：轻量原生托盘常驻与内存对撞 PoC（`src-tauri` / Rust `tray-icon`）**
-  - 加载现有外部 [packs/spirit_default](../packs/spirit_default)（2.0 fps 动态更新托盘图标 + 右键菜单 + Tooltip），**复用 [measure_process.ps1](../tools/measure_process.ps1)** 实测 120 秒。
+  - 加载现有外部 [packs/sprite_default](../packs/sprite_default)（2.0 fps 动态更新托盘图标 + 右键菜单 + Tooltip），**复用 [measure_process.ps1](../tools/measure_process.ps1)** 实测 120 秒。
   - 重点验证 3 件事：
     1. 不建 WebView 窗口时的常驻 `Working Set` / `Private Memory` / `CPU %` / `GDI Objects`（与 Godot Release 的 `211.5 MB / 149.2 MB` 直接对比）；
     2. 拉起透明窗口再关闭后，WebView2 内存与进程是否彻底回收；
@@ -295,14 +295,14 @@ flowchart LR
 - **Step 2C-1（窗口与生命周期）**：实现托盘菜单主动开启/关闭的透明、无边框、始终置顶、鼠标穿透窗口；Hover 热区切换可交互毛玻璃 HUD；实测关窗后的完整内存回收。
 - **Step 2C-2（A+B 悬浮窗渲染器）**：实现与 Studio 同源的 TypeScript + Canvas 渲染器（支持帧序列兜底 + 4 层正交微动效 + 微缩几何挂件 + 异常视觉升级），支持共用同一份 `Binding Profile`。
 
-### 7.4 Phase 2D：独立创作工具 PaceSpirit Studio MVP（Web）
+### 7.4 Phase 2D：独立创作工具 PulseSprite Studio MVP（Web）
 - **Step 2D-1（基础工作台与预览）**：搭建独立 Web 工程（`studio/`），集成官方内置公共道具库、多格式导入拆帧（PNG 序列 / SpriteSheet / GIF / APNG）、深浅色任务栏 `1:1`（16/20/24/32px）与悬浮窗双预览、内置硬件模拟滑块。
 - **Step 2D-2（单图复活 + 自由绑定导出闭环）**：落地第 5.3 节 4 步“单图复活”本地管线与托盘整像素离线烘焙器；新增“指标 ↔ 槽位”可视化连线面板；导出 `.zip` / 文件夹角色包并在本体中实测“拖图→导出→热加载”全流程。
 
 ### 7.5 Phase 2E：macOS 适配、代码签名与发布收尾
 - **macOS 原生适配**：`NSStatusItem` + `isTemplate` 单色剪影自动适配深浅菜单栏；Apple Silicon 下通过 `IOKit` / `SMC` 特征检测真实采集，缺失字段优雅降级。
 - **双端代码签名与系统合规**：解决 Windows Authenticode 签名（确保在开启 Smart App Control 的 Windows 11 上可直接安装运行）与 macOS 公证（Notarization）。
-- **品牌合规核查**：落实 [implementation_plan.md](./implementation_plan.md#L322-L331) 第 11 节（`PaceSpirit` / `芯灵` 中美商标、域名、GitHub 与商店重名检查）。
+- **品牌合规核查**：落实 [implementation_plan.md](./implementation_plan.md#L322-L331) 第 11 节（`PulseSprite` 中美商标、域名、GitHub 与商店重名检查）。
 
 ---
 
@@ -312,7 +312,7 @@ flowchart LR
 - 不支持 Linux 桌面；
 - 不做 Live2D / Spine 级自由网格变形与复杂骨骼物理绑骨编辑器；
 - 不强制依赖付费或云端 AI 生图服务（“单图复活”核心管线必须 100% 本地离线可用）；
-- 不把 PaceSpirit Studio 打进常驻托盘客户端安装包；
+- 不把 PulseSprite Studio 打进常驻托盘客户端安装包；
 - 托盘层严格守住单帧 `1 主 + 1 次` 上限，绝不堆粒子、多颗汗滴或同时 2 个以上道具。
 
 ### 8.2 核心风险与应对矩阵
@@ -323,7 +323,7 @@ flowchart LR
 | **WebView2 关闭窗口后未彻底释放内存** | 悬浮窗用完关闭，常驻内存仍留在 `80+ MB` | 2A-2 PoC 实测验证；若会驻留，则将托盘常驻与悬浮窗拆为两个原生子进程，关悬浮窗直接退出子进程 |
 | **复杂照片走“单图复活”后在 `16px` 托盘不可读** | 写实照片缩成 16px 变成色块 | Studio 强制提供 `1:1` 任务栏实景对比预览，支持一键切“圆形/圆角徽章裁切 + 1px 外描边”，并在导出前提示清晰度 |
 | **Windows Smart App Control 拦截未签名安装包** | 用户下载后无法运行 | 2E 分发阶段必须纳入 Authenticode 代码签名流程（测试阶段记录放行说明） |
-| **现有 Godot 第一阶段工程资产复用** | 避免前期 PoC 白费 | `packs/spirit_default`、`packs/spirit_alt`、`TelemetrySchema` 字段契约、P7 视觉尺寸规范、P8 滞回与双时钟规则**100% 沿用至 v2** |
+| **现有 Godot 第一阶段工程资产复用** | 避免前期 PoC 白费 | `packs/sprite_default`、`packs/sprite_alt`、`TelemetrySchema` 字段契约、P7 视觉尺寸规范、P8 滞回与双时钟规则**100% 沿用至 v2** |
 
 ---
 
@@ -331,7 +331,7 @@ flowchart LR
 
 为响应用户“像游戏地图编辑器一样自由叠加透明动画帧（角色、出汗、火焰、道具或多只并排小灵），同时客户端保持简洁、仅可修改颜色与状态基础绑定”的需求，在既有 v2 方案基础上已完成跨 Rust 运行时与 Web Studio 的统一 `scene` 协议扩展：
 
-1. **统一场景协议（[scene.rs](../crates/pacespirit-core/src/scene.rs) ↔ [sceneTypes.ts](../studio/src/core/sceneTypes.ts)）**：
+1. **统一场景协议（[scene.rs](../crates/pulsesprite-core/src/scene.rs) ↔ [sceneTypes.ts](../studio/src/core/sceneTypes.ts)）**：
    - `Pack Manifest v2` 新增可选 `scene: SceneDef` 字段（`width × height`、`layers[]`、`composite_rules[]`），图层帧存放在 `scene/layers/<layer_id>/*.png`；完全向后兼容既有无 `scene` 角色包；
    - 每个图层独立支持坐标 `(x, y)`、`scale`、`z_index`、`opacity`、无绑定纯背景/前景静态与循环播放、硬件驱动（`loop` / `speed` / `level_frame` / 按阈值切换多套循环动画的 `stage_anim` + `stages[].fps`）、条件显隐（`visible_gte` / `visible_lte` / `only_when_composite`）、保深色外描边调色板着色（`TintPalette`：`none` / `thermal` / `cool_blue` / `neon_purple` / `alert_red` / `eco_green`）及随指标渐变的动态透明度（`opacity_metric`）；
    - 全局 `composite_rules[]` 支持 `all` / `any` 多条件组合逻辑，自动按指标动态显隐图层、覆盖全局色彩或触发告警光晕。
@@ -339,4 +339,4 @@ flowchart LR
    - 悬浮小灵独立 ~`8 fps` 驱动 `SceneRuntime` 并按任意矩形画布尺寸通过 `UpdateLayeredWindow` 渲染；系统托盘保持 P7 规范与 `<= 4.0 fps` 硬上限互不干扰；
    - 客户端设置面板严守**“仅基本状态/颜色绑定设置，不做动画/帧/坐标编辑”**：经典皮肤提供“颜色变化跟随”开关，多图层场景提供按包保存的 `ScenePackOverride`（图层开关、绑定指标、显示阈值、染色指标/色板及综合规则开关，IPC 命令 `save_scene_override` / `reset_scene_override`）。
 3. **Web Studio 场景编辑器（[sceneEditor.ts](../studio/src/sceneEditor.ts)、[sceneCompositor.ts](../studio/src/core/sceneCompositor.ts)）**：
-   - 默认进入精简双栏「场景创作」工作台并打开新建入口弹窗：支持以任意宽高空白透明画布重头搭建，或从 `natural_expression`（`64×64`）、`three_spirits`（`160×64`）、`desk_dashboard`（`96×64`）起步；右侧固定顺序整合图层名、驱动/试玩、原位动画帧区（分档支持独立 `FPS`、单行摘要手风琴与一键复制且新档默认留空）、按需展开的颜色/透明度效果；点击“+ 添加图层”弹窗区隔自定义上传（支持 PNG 序列 / **Godot 式雪碧图网格 FPS 切帧** / GIF·APNG / 单图去背，默认不绑状态且按画布宽高自适应保留清晰度）与内置透明像素动态素材；导出标准 `.zip` 可直接热加载至 `PaceSpirit.exe`（跨语言 `160×64` 宽画布 E2E 与 `29/29` Rust、`8/8` Studio 单测均已实测通过）。
+   - 默认进入精简双栏「场景创作」工作台并打开新建入口弹窗：支持以任意宽高空白透明画布重头搭建，或从 `natural_expression`（`64×64`）、`three_sprites`（`160×64`）、`desk_dashboard`（`96×64`）起步；右侧固定顺序整合图层名、驱动/试玩、原位动画帧区（分档支持独立 `FPS`、单行摘要手风琴与一键复制且新档默认留空）、按需展开的颜色/透明度效果；点击“+ 添加图层”弹窗区隔自定义上传（支持 PNG 序列 / **Godot 式雪碧图网格 FPS 切帧** / GIF·APNG / 单图去背，默认不绑状态且按画布宽高自适应保留清晰度）与内置透明像素动态素材；导出标准 `.zip` 可直接热加载至 `PulseSprite.exe`（跨语言 `160×64` 宽画布 E2E 与 `29/29` Rust、`8/8` Studio 单测均已实测通过）。

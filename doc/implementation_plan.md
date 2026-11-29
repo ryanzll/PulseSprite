@@ -1,4 +1,4 @@
-# PaceSpirit（芯灵）第一阶段工程规划与技术评审
+# PulseSprite第一阶段工程规划与技术评审
 
 > **目标环境**：Windows 10/11 + Godot `v4.7.2`（本地路径：`e:\tools\Godot_v4.7.2\`）  
 > **状态标注约定**：文中明确区分 **[已验证]**（基于 Godot 4.x 引擎特性与调研）、**[未验证]**（需在本地 Godot 4.7.2 实测确认）、**[建议/假设]**（基于工程经验的替代方案）。
@@ -16,14 +16,14 @@
 | **3** | 仅准备 **16px / 32px** 两档，认为 125%/150% 允许“轻微模糊”（A2/P2） | **[已验证]** Windows 笔记本最常见缩放是 125%（托盘 20px）和 150%（托盘 24px）。像素画做非整数倍缩放（16→20 或 32→20）容易出现线条粗细不均、1px 细节丢失，往往不只是“轻微模糊”。 | P2 增加 A/B 对比实测：① 32px 缩小到 20/24px；② 16px 居中留白到 20/24px（1:1 像素无畸变）；③ 评估是否需要引入 **24px 中间档**。 |
 | **4** | 槽位模板为 `4状态×4帧×2尺寸`（32张图），同时要求“1主+1次”并行表达（B3/C1） | **[建议/假设]** 若把主状态与次道具直接画死在同一张帧图里，`4主 × 3道具 × 4帧 × 2尺寸 = 96 张图`，会引发组合爆炸，用户自制成本过高。 | 采用 **图层预合成模型**：主状态帧（`base`）与次状态几何道具（`props`）分开存放，**在加载角色包时于内存中用 `Image.blend_rect()` 一次性预合成并缓存为 `ImageTexture`**。既保留运行时零开销（A6），又把单角色素材量控制在 ~24–36 张，且天然保证轮播时底图连续性。 |
 | **5** | 关注 `StatusIndicator` 设置 `menu` 后 `pressed` 失效，计划“左键暂停动画 / 右键弹菜单”（A4） | **[已验证]** Godot 4.x 在 Windows 下为 `StatusIndicator` 绑定 `menu` 后，原生菜单弹出路径可能抑制 `pressed` 信号（4.7.2 具体行为 **[未验证]**）。且 Windows 用户习惯左键打开主窗/交互、右键弹菜单，左键直接暂停动画略反直觉。 | 第一阶段所有操作收口到右键菜单，P1/A4 同步探测 `StatusIndicator` 在 4.7.2 下 `menu` 与 `pressed` 的真实行为，以及“不设 `menu` 改为 `pressed` 手动弹出 `PopupMenu`”的焦点表现，再决定是否评估 Native Tray。 |
-| **6** | 第 4 行写 `中文：待定`，第 127 行写 `统一使用：中文“芯灵”` | 文档内部命名状态不一致。 | 统一采用中文 **“芯灵”**、英文 **“PaceSpirit”**（UI/tooltip/菜单统一显示 `PaceSpirit`，不带空格、不使用其他变体）。 |
+| **6** | 第 4 行写 `中文：待定`，第 127 行写 `统一使用：中文“芯灵”` | 文档内部命名状态不一致。 | 统一采用英文 **“PulseSprite”**，暂不使用中文名（UI/tooltip/菜单统一显示 `PulseSprite`，不带空格、不使用其他变体）。 |
 
 ---
 
 ## 1. 第一阶段项目目录结构
 
 ```text
-PaceSpirit/
+PulseSprite/
 ├── doc/
 │   ├── design.md                      # 原始需求与约束
 │   ├── implementation_plan.md         # 第一阶段工程规划与技术评审（本文档）
@@ -35,8 +35,8 @@ PaceSpirit/
 │   ├── generate_placeholder_pack.py   # 自动生成像素测试角色包（16/24/32px PNG + 道具层）
 │   └── measure_process.ps1            # Windows 资源采样脚本（CPU/内存/句柄/GPU，输出 CSV）
 ├── packs/                             # 外部角色资产包目录（用于 P4 热加载验证，不打进 pck）
-│   ├── spirit_default/                # 示例角色包 A（默认剪影 IP）
-│   └── spirit_alt/                    # 示例角色包 B（用于热切换验证）
+│   ├── sprite_default/                # 示例角色包 A（默认剪影 IP）
+│   └── sprite_alt/                    # 示例角色包 B（用于热切换验证）
 └── app/                               # Godot 4.7.2 工程根目录
     ├── project.godot                  # 配置 gl_compatibility、低功耗、窗口参数
     ├── scenes/
@@ -66,10 +66,10 @@ PaceSpirit/
 
 ### 2.1 文件夹结构
 
-每个角色一个独立文件夹，置于外部目录（开发期 `PaceSpirit/packs/<pack_id>/`，运行期支持 `user://packs/<pack_id>/`）：
+每个角色一个独立文件夹，置于外部目录（开发期 `PulseSprite/packs/<pack_id>/`，运行期支持 `user://packs/<pack_id>/`）：
 
 ```text
-spirit_default/
+sprite_default/
 ├── manifest.json
 ├── 16/
 │   ├── base/                  # 主状态（表情/姿态/抖动），透明背景 16x16 PNG
@@ -99,9 +99,9 @@ spirit_default/
 ```json
 {
   "schema_version": 1,
-  "id": "spirit_default",
-  "name": "PaceSpirit Default",
-  "author": "PaceSpirit Team",
+  "id": "sprite_default",
+  "name": "PulseSprite Default",
+  "author": "PulseSprite Team",
   "sizes": [16, 24, 32],
   "states": {
     "idle": { "frames": ["idle_01.png", "idle_02.png"], "default_fps": 1.0 },
@@ -186,7 +186,7 @@ Main (Node) [app_main.gd]
   3. `设置（测试面板）`
   4. `退出`
 - Tooltip 实时刷新（限制在状态或数值变化时更新）：
-  `PaceSpirit | CPU 24% | MEM 50% | TEMP 52°C`
+  `PulseSprite | CPU 24% | MEM 50% | TEMP 52°C`
 
 ---
 
@@ -323,9 +323,9 @@ Main (Node) [app_main.gd]
 
 | 检查项 | 检查目标 | 状态 |
 |---|---|---|
-| **中国商标** | “芯灵” / “PaceSpirit” 第 9 类与第 42 类 | [ ] 待查 |
-| **美国商标 (USPTO)** | “PaceSpirit” Class 9 / Class 42 | [ ] 待查 |
-| **域名可用性** | `pacespirit.com` / `pacespirit.app` / `pacespirit.io` | [ ] 待查 |
-| **代码与开源平台** | GitHub Org/Repo `PaceSpirit` / `pacespirit` 重名检查 | [ ] 待查 |
+| **中国商标** | “PulseSprite” 第 9 类与第 42 类 | [ ] 待查 |
+| **美国商标 (USPTO)** | “PulseSprite” Class 9 / Class 42 | [ ] 待查 |
+| **域名可用性** | `pulsesprite.com` / `pulsesprite.app` / `pulsesprite.io` | [ ] 待查 |
+| **代码与开源平台** | GitHub Org/Repo `PulseSprite` / `pulsesprite` 重名检查 | [ ] 待查 |
 | **应用商店与分发** | Microsoft Store / Mac App Store 重名检查 | [ ] 待查 |
 | **社交账号** | X / Bilibili / 小红书 / Discord 占位检查 | [ ] 待查 |

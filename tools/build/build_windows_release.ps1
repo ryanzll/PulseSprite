@@ -15,7 +15,7 @@ $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Push-Location $RepoRoot
 
 $tempCertThumbprint = $null
-$stageRoot = Join-Path $env:TEMP ("pacespirit_release_stage_" + $PID)
+$stageRoot = Join-Path $env:TEMP ("pulsesprite_release_stage_" + $PID)
 
 try {
     $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
@@ -36,16 +36,16 @@ try {
     & cargo build --release --workspace --offline
     if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed with exit code $LASTEXITCODE" }
 
-    $helperProj = Join-Path $RepoRoot "tools\sensor-helper\PaceSpiritSensorHelper.csproj"
+    $helperProj = Join-Path $RepoRoot "tools\sensor-helper\PulseSpriteSensorHelper.csproj"
     if (Test-Path $helperProj) {
         & dotnet publish $helperProj -c Release -r win-x64
-        if ($LASTEXITCODE -ne 0) { throw "dotnet publish PaceSpiritSensorHelper failed with exit code $LASTEXITCODE" }
+        if ($LASTEXITCODE -ne 0) { throw "dotnet publish PulseSpriteSensorHelper failed with exit code $LASTEXITCODE" }
     }
 
     & npm --prefix studio run build
     if ($LASTEXITCODE -ne 0) { throw "npm run build failed with exit code $LASTEXITCODE" }
 
-    $exePath = Join-Path $RepoRoot "target\release\PaceSpirit.exe"
+    $exePath = Join-Path $RepoRoot "target\release\PulseSprite.exe"
     if (-not (Test-Path $exePath)) { throw "Missing release binary: $exePath" }
 
     $sigMode = "unsigned"
@@ -58,8 +58,8 @@ try {
         }
 
         if ($SignPfxPath) {
-            Write-Host "[4/5] Signing PaceSpirit.exe with PFX certificate..."
-            $signArgs = @("sign", "/f", $SignPfxPath, "/fd", "SHA256", "/d", "PaceSpirit")
+            Write-Host "[4/5] Signing PulseSprite.exe with PFX certificate..."
+            $signArgs = @("sign", "/f", $SignPfxPath, "/fd", "SHA256", "/d", "PulseSprite")
             if ($SignPfxPassword) { $signArgs += @("/p", $SignPfxPassword) }
             if ($TimestampUrl) { $signArgs += @("/tr", $TimestampUrl, "/td", "SHA256") }
             $signArgs += $exePath
@@ -69,8 +69,8 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "signtool verify failed" }
             $sigMode = "pfx_production"
         } elseif ($SignCertThumbprint) {
-            Write-Host "[4/5] Signing PaceSpirit.exe with store certificate $SignCertThumbprint..."
-            $signArgs = @("sign", "/sha1", $SignCertThumbprint, "/fd", "SHA256", "/d", "PaceSpirit")
+            Write-Host "[4/5] Signing PulseSprite.exe with store certificate $SignCertThumbprint..."
+            $signArgs = @("sign", "/sha1", $SignCertThumbprint, "/fd", "SHA256", "/d", "PulseSprite")
             if ($TimestampUrl) { $signArgs += @("/tr", $TimestampUrl, "/td", "SHA256") }
             $signArgs += $exePath
             & $signtool @signArgs
@@ -80,9 +80,9 @@ try {
             $sigMode = "store_production"
         } elseif ($SelfSignedTest) {
             Write-Warning "Using temporary local self-signed test cert (-SelfSignedTest). NOT trusted by Smart App Control for public release."
-            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=PaceSpirit Local Test" -CertStoreLocation "Cert:\CurrentUser\My"
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=PulseSprite Local Test" -CertStoreLocation "Cert:\CurrentUser\My"
             $tempCertThumbprint = $cert.Thumbprint
-            & $signtool sign /sha1 $tempCertThumbprint /fd SHA256 /d "PaceSpirit Dev Test" $exePath
+            & $signtool sign /sha1 $tempCertThumbprint /fd SHA256 /d "PulseSprite Dev Test" $exePath
             if ($LASTEXITCODE -ne 0) { throw "signtool self-signed test failed" }
             $sigMode = "self_signed_test"
         }
@@ -101,35 +101,35 @@ try {
     New-Item -ItemType Directory -Force -Path $studioStage | Out-Null
 
     # 1. Portable Client Package (strictly excludes Studio)
-    Copy-Item $exePath (Join-Path $clientStage "PaceSpirit.exe")
-    $helperExePath = Join-Path $RepoRoot "tools\sensor-helper\bin\Release\net10.0-windows\win-x64\publish\PaceSpiritSensorHelper.exe"
+    Copy-Item $exePath (Join-Path $clientStage "PulseSprite.exe")
+    $helperExePath = Join-Path $RepoRoot "tools\sensor-helper\bin\Release\net10.0-windows\win-x64\publish\PulseSpriteSensorHelper.exe"
     if (Test-Path $helperExePath) {
-        Copy-Item $helperExePath (Join-Path $clientStage "PaceSpiritSensorHelper.exe")
+        Copy-Item $helperExePath (Join-Path $clientStage "PulseSpriteSensorHelper.exe")
     }
-    Copy-Item (Join-Path $RepoRoot "assets\packs\spirit_aqua_star") (Join-Path $clientStage "packs\spirit_aqua_star") -Recurse
+    Copy-Item (Join-Path $RepoRoot "assets\packs\sprite_aqua_star") (Join-Path $clientStage "packs\sprite_aqua_star") -Recurse
 
     $readmeClientRaw = @"
-PaceSpirit v$Version - Windows Portable Client
+PulseSprite v$Version - Windows Portable Client
 ===========================================
 
-1. Double-click PaceSpirit.exe to run in the Windows system tray (portable, no installer required).
+1. Double-click PulseSprite.exe to run in the Windows system tray (portable, no installer required).
 2. Right-click the tray icon to:
    - Open Settings (Simple Mode by default: live preview, 1-click presets, quick controls, .zip skin import; switch to Advanced Mode for custom rules & simulator)
    - Switch preset / toggle autostart (HKCU Run) / pause or resume / rescan packs / exit
 3. Fan & CPU Temperature Monitoring:
    - Automatically detects running LibreHardwareMonitor (HTTP Web Server port 8085 / WMI) or HWiNFO64 (Shared Memory).
-   - Optionally enable the built-in PaceSpiritSensorHelper.exe (co-located in this folder, uses LibreHardwareMonitorLib + PawnIO, elevated only when chosen by the user).
+   - Optionally enable the built-in PulseSpriteSensorHelper.exe (co-located in this folder, uses LibreHardwareMonitorLib + PawnIO, elevated only when chosen by the user).
 4. Custom Skin Packs (.zip):
    - Import directly in Settings -> "Import Skin Pack (.zip)" or drop packs into:
-     %LOCALAPPDATA%\PaceSpirit\packs
-5. PaceSpirit Studio is distributed separately in PaceSpirit-Studio-v$Version-web.zip.
+     %LOCALAPPDATA%\PulseSprite\packs
+5. PulseSprite Studio is distributed separately in PulseSprite-Studio-v$Version-web.zip.
 
 Third-Party Notices:
-- Built-in optional PaceSpiritSensorHelper uses LibreHardwareMonitorLib (MPL-2.0) and PawnIO (GPLv2 driver binary by namazso, signed).
+- Built-in optional PulseSpriteSensorHelper uses LibreHardwareMonitorLib (MPL-2.0) and PawnIO (GPLv2 driver binary by namazso, signed).
 "@
     Set-Content -Path (Join-Path $clientStage "README_WINDOWS.txt") -Value $readmeClientRaw -Encoding UTF8
 
-    $clientZip = Join-Path $distDir "PaceSpirit-v$Version-win64-portable.zip"
+    $clientZip = Join-Path $distDir "PulseSprite-v$Version-win64-portable.zip"
     if (Test-Path $clientZip) { Remove-Item $clientZip -Force }
     [System.IO.Compression.ZipFile]::CreateFromDirectory($clientStage, $clientZip)
 
@@ -174,7 +174,7 @@ if (-not $listener) {
 }
 
 $url = "http://127.0.0.1:$Port/"
-Write-Host "PaceSpirit Studio local server running at $url (Press Ctrl+C to stop)"
+Write-Host "PulseSprite Studio local server running at $url (Press Ctrl+C to stop)"
 if (-not $NoBrowser) {
     Start-Process $url
 }
@@ -208,19 +208,19 @@ try {
     Set-Content -Path (Join-Path $studioStage "start_studio.ps1") -Value $startStudioPs1 -Encoding UTF8
 
     $openBat = "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0start_studio.ps1`"`r`n"
-    [System.IO.File]::WriteAllText((Join-Path $studioStage "Open_PaceSpirit_Studio.bat"), $openBat, [System.Text.Encoding]::ASCII)
+    [System.IO.File]::WriteAllText((Join-Path $studioStage "Open_PulseSprite_Studio.bat"), $openBat, [System.Text.Encoding]::ASCII)
 
     $readmeStudio = @"
-PaceSpirit Studio v$Version - Offline Web Package
+PulseSprite Studio v$Version - Offline Web Package
 =================================================
 
-1. Double-click Open_PaceSpirit_Studio.bat (or run: powershell -ExecutionPolicy Bypass -File .\start_studio.ps1) to start a local static server and open your browser.
+1. Double-click Open_PulseSprite_Studio.bat (or run: powershell -ExecutionPolicy Bypass -File .\start_studio.ps1) to start a local static server and open your browser.
 2. Drop an image / GIF / APNG / SpriteSheet to bake 16/24/32px tray frames, compare on dark/light taskbars, configure bindings, and export a .zip skin pack.
-3. In PaceSpirit client Settings -> "+ Import Skin Pack (.zip)", pick the exported .zip to hot-load immediately.
+3. In PulseSprite client Settings -> "+ Import Skin Pack (.zip)", pick the exported .zip to hot-load immediately.
 "@
     Set-Content -Path (Join-Path $studioStage "README_STUDIO.txt") -Value $readmeStudio -Encoding UTF8
 
-    $studioZip = Join-Path $distDir "PaceSpirit-Studio-v$Version-web.zip"
+    $studioZip = Join-Path $distDir "PulseSprite-Studio-v$Version-web.zip"
     if (Test-Path $studioZip) { Remove-Item $studioZip -Force }
     [System.IO.Compression.ZipFile]::CreateFromDirectory($studioStage, $studioZip)
 
@@ -230,9 +230,9 @@ PaceSpirit Studio v$Version - Offline Web Package
     $hStudio = (Get-FileHash $studioZip -Algorithm SHA256).Hash
 
     $sums = @(
-        "$hClient  PaceSpirit-v$Version-win64-portable.zip",
-        "$hStudio  PaceSpirit-Studio-v$Version-web.zip",
-        "$hExe  target/release/PaceSpirit.exe"
+        "$hClient  PulseSprite-v$Version-win64-portable.zip",
+        "$hStudio  PulseSprite-Studio-v$Version-web.zip",
+        "$hExe  target/release/PulseSprite.exe"
     )
     Set-Content -Path (Join-Path $distDir "SHA256SUMS.txt") -Value ($sums -join "`r`n") -Encoding UTF8
 

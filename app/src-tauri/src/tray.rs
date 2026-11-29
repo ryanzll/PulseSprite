@@ -5,13 +5,13 @@ use crate::sensor_helper::{
     is_external_snapshot_active, stop_sensor_helper, SensorPromptKind, SensorRuntimeStatus,
     SensorRuntimeTracker,
 };
-use pacespirit_core::{
+use pulsesprite_core::{
     build_fallback_pack, decode_rgba8_png, load_pack_from_path, render_pet_canvas,
     scan_available_packs, select_pet_metrics, BindingProfile, BindingResolver, FillStyle,
     FrameScheduler, HysteresisChannel, LoadedPackV2, MoodTintLevel, PackSummary, PetRenderOptions,
     ResolvedVisual, RgbaImage, ScenePackOverride, SceneRuntime, TrayFrame,
 };
-use pacespirit_telemetry::{
+use pulsesprite_telemetry::{
     probe_external_sensor_server, RawTelemetrySample, SensorBridgeConfig, TelemetrySnapshot,
     STANDARD_METRIC_KEYS,
 };
@@ -234,7 +234,7 @@ fn fallback_rgba_image() -> RgbaImage {
 
 pub fn user_packs_dir() -> PathBuf {
     dirs::data_local_dir()
-        .map(|d| d.join("PaceSpirit").join("packs"))
+        .map(|d| d.join("PulseSprite").join("packs"))
         .unwrap_or_else(|| PathBuf::from("packs"))
 }
 
@@ -310,7 +310,7 @@ impl AppSharedState {
             load_pack_from_path(explicit_dir, tray_px, preferred_src, needs_pad, fb.clone())
                 .unwrap_or_else(|e| {
                     eprintln!(
-                        "[PaceSpirit] Failed to load --pack-dir {}: {e}",
+                        "[PulseSprite] Failed to load --pack-dir {}: {e}",
                         explicit_dir.display()
                     );
                     build_fallback_pack(tray_px, fb.clone())
@@ -461,12 +461,12 @@ impl AppSharedState {
         let norm_color = if fill_style == FillStyle::None {
             String::new()
         } else {
-            pacespirit_core::normalize_hex_color(fill_color)
+            pulsesprite_core::normalize_hex_color(fill_color)
         };
         let (custom_hex, custom_pct) =
             if let Some(hex) = tint_color.filter(|_| tint_strength_pct > 0) {
                 (
-                    pacespirit_core::normalize_hex_color(hex),
+                    pulsesprite_core::normalize_hex_color(hex),
                     tint_strength_pct.min(100),
                 )
             } else {
@@ -1277,7 +1277,7 @@ pub fn open_settings_window(app: &AppHandle, shared: &Arc<AppSharedState>) {
     .build();
 
     if let Err(err) = build_res {
-        eprintln!("[PaceSpirit] Failed to build settings window: {err}");
+        eprintln!("[PulseSprite] Failed to build settings window: {err}");
     } else {
         shared.write_bench_info(app, Some(true));
     }

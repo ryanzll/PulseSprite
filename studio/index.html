@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PaceSpirit Studio · 芯灵角色创作台</title>
+  <title>PulseSprite Studio · PulseSprite角色创作台</title>
   <link rel="stylesheet" href="./src/styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand-group">
-      <h1>PaceSpirit Studio</h1>
-      <span class="brand-sub" data-i18n="hdr.brandSub">芯灵场景创作台</span>
+      <h1>PulseSprite Studio</h1>
+      <span class="brand-sub" data-i18n="hdr.brandSub">PulseSprite场景创作台</span>
       <div class="workspace-switch" role="tablist" data-i18n-aria="hdr.wsAria" aria-label="创作模式">
         <button id="btn-ws-scene" class="btn btn-xs active" type="button" data-i18n="hdr.wsScene">场景创作</button>
         <button id="btn-ws-tray" class="btn btn-xs" type="button" data-i18n="hdr.wsTray">托盘图标 (高级)</button>
       </div>
       <div class="header-badges">
-        <span id="hdr-pack-id" class="pill pill-accent">custom_spirit_v2</span>
+        <span id="hdr-pack-id" class="pill pill-accent">custom_sprite_v2</span>
         <span id="hdr-frame-count" class="pill">64×64 · 空白画布</span>
         <span id="hdr-level-badge" class="pill">场景创作</span>
       </div>
@@ -649,15 +649,15 @@
         <div class="subcard-title" data-i18n="tray.metaTitle">Pack 元信息</div>
         <div class="form-grid-2">
           <label><span data-i18n="tray.metaId">Pack ID</span>
-            <input type="text" id="meta-id" value="custom_spirit_v2" />
+            <input type="text" id="meta-id" value="custom_sprite_v2" />
           </label>
           <label><span data-i18n="tray.metaName">显示名称</span>
-            <input type="text" id="meta-name" value="芯灵水滴 (Studio 创作)" />
+            <input type="text" id="meta-name" value="PulseSprite水滴 (Studio 创作)" />
           </label>
         </div>
         <div class="form-grid-2">
           <label><span data-i18n="tray.metaAuthor">作者</span>
-            <input type="text" id="meta-author" value="PaceSpirit Studio User" />
+            <input type="text" id="meta-author" value="PulseSprite Studio User" />
           </label>
           <label class="inline-check align-bottom">
             <input type="checkbox" id="meta-macos-template" />
@@ -757,7 +757,7 @@
       </div>
 
       <div class="subcard export-card">
-        <div class="subcard-title" data-i18n="tray.exportTitle">导出标准角色包 (兼容 PaceSpirit.exe 热加载)</div>
+        <div class="subcard-title" data-i18n="tray.exportTitle">导出标准角色包 (兼容 PulseSprite.exe 热加载)</div>
         <div id="export-stats" class="export-stats">--</div>
         <div class="form-grid-2">
           <button id="btn-export-zip" class="btn btn-primary" type="button" data-i18n="tray.exportZipBtn">导出 .zip 角色包</button>
@@ -849,9 +849,9 @@
       </div>
       <div class="sc-modal-body">
         <div class="form-grid-3">
-          <label><span data-i18n="tray.metaId">Pack ID</span> <input type="text" id="sc-meta-id" value="custom_spirit_v2" /></label>
-          <label><span data-i18n="tray.metaName">显示名称</span> <input type="text" id="sc-meta-name" value="芯灵场景包" /></label>
-          <label><span data-i18n="tray.metaAuthor">作者</span> <input type="text" id="sc-meta-author" value="PaceSpirit Studio" /></label>
+          <label><span data-i18n="tray.metaId">Pack ID</span> <input type="text" id="sc-meta-id" value="custom_sprite_v2" /></label>
+          <label><span data-i18n="tray.metaName">显示名称</span> <input type="text" id="sc-meta-name" value="PulseSprite场景包" /></label>
+          <label><span data-i18n="tray.metaAuthor">作者</span> <input type="text" id="sc-meta-author" value="PulseSprite Studio" /></label>
         </div>
         <div id="sc-export-empty-warn" class="warn-banner hidden" data-i18n="modal.exportEmptyWarn">当前场景还没有任何透明图层，请至少添加 1 个图层后再导出。</div>
         <div id="sc-export-stats" class="export-stats">--</div>

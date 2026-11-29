@@ -1111,7 +1111,7 @@ fn parse_helper_http_json(json_bytes: &[u8]) -> Result<ExternalSensors, String> 
             if let Some(rpm) = item.get("rpm").and_then(|v| v.as_u64()) {
                 if rpm <= 20_000 {
                     out.fans
-                        .push((parent, label, rpm as u32, "PaceSpiritSensorHelper (PawnIO)"));
+                        .push((parent, label, rpm as u32, "PulseSpriteSensorHelper (PawnIO)"));
                 }
             }
         }
@@ -1131,7 +1131,7 @@ fn parse_helper_http_json(json_bytes: &[u8]) -> Result<ExternalSensors, String> 
             if let Some(val) = item.get("value_c").and_then(|v| v.as_f64()) {
                 if val.is_finite() && (5.0..=125.0).contains(&val) {
                     out.temps
-                        .push((parent, label, val, "PaceSpiritSensorHelper (PawnIO)"));
+                        .push((parent, label, val, "PulseSpriteSensorHelper (PawnIO)"));
                 }
             }
         }
@@ -1499,7 +1499,7 @@ impl WindowsTelemetryCollector {
                     diagnostics.push(SensorDiagnostic {
                         sensor: "fan.cpu".to_string(),
                         backend: format!(
-                            "PaceSpiritSensorHelper (http://127.0.0.1:{port}/sensors.json)"
+                            "PulseSpriteSensorHelper (http://127.0.0.1:{port}/sensors.json)"
                         ),
                         available: !s.fans.is_empty(),
                         detail: format!("{} fan(s), {} temp(s)", s.fans.len(), s.temps.len()),
@@ -1514,7 +1514,7 @@ impl WindowsTelemetryCollector {
         }
         diagnostics.push(SensorDiagnostic {
             sensor: "fan.cpu".to_string(),
-            backend: format!("PaceSpiritSensorHelper (http://127.0.0.1:{port}/sensors.json)"),
+            backend: format!("PulseSpriteSensorHelper (http://127.0.0.1:{port}/sensors.json)"),
             available: false,
             detail: format!("127.0.0.1:{port} unreachable or 0 fan/temp readings"),
         });
@@ -1860,7 +1860,7 @@ impl WindowsTelemetryCollector {
             }
         }
 
-        // 8. Fan & Temperature Bridges (External HWiNFO64/LHM/OHM and/or built-in PaceSpiritSensorHelper -> Win32_Fan)
+        // 8. Fan & Temperature Bridges (External HWiNFO64/LHM/OHM and/or built-in PulseSpriteSensorHelper -> Win32_Fan)
         let mut ext_sensors = ExternalSensors::default();
         if self.bridge_config.prefer_helper_over_external {
             if self.bridge_config.read_helper {
@@ -2140,7 +2140,7 @@ mod tests {
     fn parses_sensor_helper_json_fans_and_temps() {
         let json_body = br#"{
           "version": 1,
-          "backend": "PaceSpiritSensorHelper (PawnIO)",
+          "backend": "PulseSpriteSensorHelper (PawnIO)",
           "elevated": true,
           "fans": [
             { "parent": "Nuvoton NCT6798D", "label": "CPU Fan", "rpm": 1410 },
@@ -2161,17 +2161,17 @@ mod tests {
         let (cpu, sys) = classify_motherboard_fans(&refs);
         assert_eq!(
             cpu,
-            Some((1410, "PaceSpiritSensorHelper (PawnIO)".to_string()))
+            Some((1410, "PulseSpriteSensorHelper (PawnIO)".to_string()))
         );
         assert_eq!(
             sys,
-            Some((980, "PaceSpiritSensorHelper (PawnIO)".to_string()))
+            Some((980, "PulseSpriteSensorHelper (PawnIO)".to_string()))
         );
         assert_eq!(
             pick_external_cpu_temp(&parsed.temps),
             Some((
                 61.5,
-                "PaceSpiritSensorHelper (PawnIO) (Core (Tctl/Tdie))".to_string()
+                "PulseSpriteSensorHelper (PawnIO) (Core (Tctl/Tdie))".to_string()
             ))
         );
     }

@@ -1,7 +1,7 @@
 use crate::bindings::{resolve_metric, BindingProfile, BodyAnimBinding, FillStyle, MoodTintLevel, TrayMode};
 use crate::compositor::{normalize_hex_color, parse_hex_rgb};
 use crate::scene::TintCurveMode;
-use pacespirit_telemetry::TelemetrySnapshot;
+use pulsesprite_telemetry::TelemetrySnapshot;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -401,7 +401,7 @@ impl BindingResolver {
 mod tests {
     use super::*;
     use crate::bindings::{preset_daily_balanced, preset_gaming_ai};
-    use pacespirit_telemetry::{RawTelemetrySample, TelemetrySnapshot};
+    use pulsesprite_telemetry::{RawTelemetrySample, TelemetrySnapshot};
 
     fn make_snap(
         cpu: f64,

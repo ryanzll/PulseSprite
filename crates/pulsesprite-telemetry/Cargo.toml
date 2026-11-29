@@ -1,8 +1,8 @@
 [package]
-name = "pacespirit-telemetry"
+name = "pulsesprite-telemetry"
 version = "0.2.0"
 edition = "2021"
-description = "Cross-platform unprivileged hardware telemetry collector for PaceSpirit (TelemetrySchema v2)."
+description = "Cross-platform unprivileged hardware telemetry collector for PulseSprite (TelemetrySchema v2)."
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

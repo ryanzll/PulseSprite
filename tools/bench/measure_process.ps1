@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    PaceSpirit P3 Low-Power Resource Measurement Tool
+    PulseSprite P3 Low-Power Resource Measurement Tool
 .DESCRIPTION
     Samples CPU %, Private Memory, Working Set, Handle Count, and Win32 GDI/User Objects
-    for a running Godot / PaceSpirit process, writes a CSV, and prints a summary report.
+    for a running Godot / PulseSprite process, writes a CSV, and prints a summary report.
 .PARAMETER ProcessName
     Target process name (default: "Godot_v4.7.2-stable_win64_console")
 .PARAMETER TargetPid
@@ -66,9 +66,9 @@ function Get-TargetProcess {
     }
     if ($psList.Count -gt 0) {
         if ($psList.Count -gt 1) {
-            $named = @($psList | Where-Object { $_.MainWindowTitle -like "*PaceSpirit*" })
+            $named = @($psList | Where-Object { $_.MainWindowTitle -like "*PulseSprite*" })
             if ($named.Count -gt 0) {
-                Write-Host "[INFO] Matched PaceSpirit window process: $($named[0].ProcessName) (PID: $($named[0].Id))" -ForegroundColor Yellow
+                Write-Host "[INFO] Matched PulseSprite window process: $($named[0].ProcessName) (PID: $($named[0].Id))" -ForegroundColor Yellow
                 return $named[0]
             }
             Write-Host "[INFO] Found multiple Godot processes; using newest PID (likely running app):" -ForegroundColor Yellow
@@ -86,12 +86,12 @@ function Get-TargetProcess {
 $targetProc = Get-TargetProcess
 if (-not $targetProc) {
     Write-Host "[ERROR] Process not found! (ProcessName: '$ProcessName', TargetPid: $TargetPid)" -ForegroundColor Red
-    Write-Host "[TIP] Ensure PaceSpirit / Godot is running, or pass -ProcessName / -TargetPid." -ForegroundColor Cyan
+    Write-Host "[TIP] Ensure PulseSprite / Godot is running, or pass -ProcessName / -TargetPid." -ForegroundColor Cyan
     exit 1
 }
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host " PaceSpirit P3 Resource Measurement Tool" -ForegroundColor Cyan
+Write-Host " PulseSprite P3 Resource Measurement Tool" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host " Target Process : $($targetProc.ProcessName) (PID: $($targetProc.Id))"
 Write-Host " Label          : $Label"

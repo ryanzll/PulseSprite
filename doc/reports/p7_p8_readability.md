@@ -1,4 +1,4 @@
-# PaceSpirit（芯灵）P4 / P6 / P7 / P8 验收与选型记录
+# PulseSpriteP4 / P6 / P7 / P8 验收与选型记录
 
 - **目标阶段**：第一阶段 Batch 3–5（P4 资产热加载 + P6 模拟数据驱动 + P7 并行可读性实测 + P8 轮播降级状态机）
 - **目标平台**：Windows 10 / 11
@@ -11,7 +11,7 @@
 
 | 检查项 | 验证内容 | 实测结论 | 备注 |
 | --- | --- | --- | --- |
-| P4-1 | 外部文件夹扫描与预合成加载 | **Pass** | `packs/spirit_default` 与 `packs/spirit_alt` 均无需重启即可发现并加载 |
+| P4-1 | 外部文件夹扫描与预合成加载 | **Pass** | `packs/sprite_default` 与 `packs/sprite_alt` 均无需重启即可发现并加载 |
 | P4-2 | 运行时角色包热切换 | **Pass** | 下拉切换及修改外部 PNG 后点击 `热重载`，托盘立即更新且无残影/崩溃 |
 | P4-3 | APNG/PNG 透明通道与帧序 | **Pass** | 透明底、帧序连续，无白边或撕裂 |
 | P4-4 | 异常包安全回退 | **Pass** | 清单缺失或路径异常时保留当前 `IconCache`，不中断托盘动画 |
@@ -45,7 +45,7 @@
 | P6-3 | 中负载映射 | CPU 滑块调至 `50%`（`30%–70%`） | `state = "busy"`，`2.0 fps` | **Pass** | `[ ] 待人工确认` |
 | P6-4 | 高负载映射 | CPU 滑块调至 `75%`（`>= 70%`） | `state = "busy"`，`4.0 fps` | **Pass** | `[ ] 待人工确认` |
 | P6-5 | 模拟异常开关 | 开启 `模拟高温异常 (86°C)` / `模拟风扇满载 (3800rpm)` | 稳定进入 `hot` / `fan` 异常态，Tooltip 同步更新指标 | **Pass** | `[ ] 待人工确认` |
-| P6-6 | Tooltip 统一格式 | 悬停托盘图标 | 严格显示 `PaceSpirit \| CPU xx% \| MEM xx% \| TEMP xx°C \| FAN xxxrpm \| <state>+<prop> x.xfps` | **Pass** | `[ ] 待人工确认` |
+| P6-6 | Tooltip 统一格式 | 悬停托盘图标 | 严格显示 `PulseSprite \| CPU xx% \| MEM xx% \| TEMP xx°C \| FAN xxxrpm \| <state>+<prop> x.xfps` | **Pass** | `[ ] 待人工确认` |
 
 ---
 

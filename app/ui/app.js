@@ -1,5 +1,5 @@
 (function () {
-  const I18N = window.PaceSpiritI18n;
+  const I18N = window.PulseSpriteI18n;
   const t = I18N.t;
 
   const METRIC_OPTIONS = [
@@ -747,7 +747,7 @@
     rootEl.appendChild(listWrap);
   }
 
-  let activeTab = "spirit";
+  let activeTab = "sprite";
   let activeSurface = "tray";
   let stateCache = null;
   let simDraft = null;
@@ -907,12 +907,12 @@
   function setActiveTab(tab) {
     const devAllowed = Boolean(stateCache && stateCache.dev_mode);
     if (tab === "dev" && !devAllowed) {
-      tab = "spirit";
+      tab = "sprite";
     }
     activeTab = tab;
 
     const tabs = [
-      { id: "spirit", btn: "btn-tab-spirit", view: "view-spirit" },
+      { id: "sprite", btn: "btn-tab-sprite", view: "view-sprite" },
       { id: "general", btn: "btn-tab-general", view: "view-general" },
       { id: "dev", btn: "btn-tab-dev", view: "view-dev" }
     ];
@@ -930,7 +930,7 @@
     }
 
     syncPetPreviewLoop();
-    if (activeTab === "spirit" && activeSurface === "tray") {
+    if (activeTab === "sprite" && activeSurface === "tray") {
       drawPreviewFrame();
     }
   }
@@ -1053,7 +1053,7 @@
   }
 
   function syncPetPreviewLoop() {
-    const shouldPoll = activeTab === "spirit" && activeSurface === "pet";
+    const shouldPoll = activeTab === "sprite" && activeSurface === "pet";
     if (!shouldPoll) {
       if (petPreviewTimer) {
         clearInterval(petPreviewTimer);
@@ -1064,7 +1064,7 @@
     void pollPetPreview();
     if (!petPreviewTimer) {
       petPreviewTimer = setInterval(() => {
-        if (activeTab === "spirit" && activeSurface === "pet") {
+        if (activeTab === "sprite" && activeSurface === "pet") {
           void pollPetPreview();
         }
       }, 150);
@@ -2113,7 +2113,7 @@
     document.getElementById("btn-tab-dev").classList.toggle("hidden", !devMode);
     document.getElementById("view-dev").classList.toggle("hidden", !devMode);
     if (!devMode && activeTab === "dev") {
-      setActiveTab("spirit");
+      setActiveTab("sprite");
     }
     if (devMode) {
       renderDevTab(data);
@@ -2385,7 +2385,7 @@
   }
 
   // ==================== EVENT WIRING ====================
-  document.getElementById("btn-tab-spirit").onclick = () => setActiveTab("spirit");
+  document.getElementById("btn-tab-sprite").onclick = () => setActiveTab("sprite");
   document.getElementById("btn-tab-general").onclick = () => setActiveTab("general");
   document.getElementById("btn-tab-dev").onclick = () => setActiveTab("dev");
 
@@ -3060,7 +3060,7 @@
 
   // Init
   applyLanguageUi(I18N.getLang(), false);
-  setActiveTab("spirit");
+  setActiveTab("sprite");
   setActiveSurface("tray");
   void refreshAll(true);
   setInterval(() => void refreshAll(false), 1000);

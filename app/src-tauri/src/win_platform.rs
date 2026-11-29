@@ -12,9 +12,9 @@ mod imp {
     };
     use windows::Win32::System::Threading::CreateMutexW;
 
-    const SINGLE_INSTANCE_MUTEX_NAME: &str = "Local\\PaceSpirit_SingleInstance_v2";
+    const SINGLE_INSTANCE_MUTEX_NAME: &str = "Local\\PulseSprite_SingleInstance_v2";
     const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-    const RUN_VALUE_NAME: &str = "PaceSpirit";
+    const RUN_VALUE_NAME: &str = "PulseSprite";
 
     fn to_wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -188,7 +188,7 @@ mod imp {
 
         #[test]
         fn single_instance_mutex_blocks_second_holder_until_dropped() {
-            let name = format!("Local\\PaceSpirit_UnitTest_{}", std::process::id());
+            let name = format!("Local\\PulseSprite_UnitTest_{}", std::process::id());
             let first = SingleInstanceGuard::acquire_named(&name);
             assert!(first.is_some(), "first mutex holder must succeed");
             let second = SingleInstanceGuard::acquire_named(&name);
@@ -200,8 +200,8 @@ mod imp {
 
         #[test]
         fn autostart_command_quotes_path_and_encodes_null_terminated_utf16() {
-            let cmd = format_autostart_command(Path::new(r"C:\Program Files\PaceSpirit\PaceSpirit.exe"));
-            assert_eq!(cmd, r#""C:\Program Files\PaceSpirit\PaceSpirit.exe""#);
+            let cmd = format_autostart_command(Path::new(r"C:\Program Files\PulseSprite\PulseSprite.exe"));
+            assert_eq!(cmd, r#""C:\Program Files\PulseSprite\PulseSprite.exe""#);
 
             let bytes = encode_reg_sz_bytes("AB");
             assert_eq!(bytes, vec![b'A', 0, b'B', 0, 0, 0]);
@@ -209,7 +209,7 @@ mod imp {
 
         #[test]
         fn nonexistent_registry_run_key_reports_false() {
-            let missing_subkey = format!("Software\\PaceSpirit_NonExistent_Test_{}", std::process::id());
+            let missing_subkey = format!("Software\\PulseSprite_NonExistent_Test_{}", std::process::id());
             assert!(!is_run_entry_present(&missing_subkey, RUN_VALUE_NAME));
         }
     }

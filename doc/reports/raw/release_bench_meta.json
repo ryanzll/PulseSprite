@@ -2,7 +2,7 @@
     {
         "Label":  "R0_rel_opengl3_static",
         "DurationSeconds":  30,
-        "CsvPath":  "F:\\work\\PersonalProject\\PaceSpirit\\doc\\reports\\p3_R0_rel_opengl3_static_20261121_093905.csv",
+        "CsvPath":  "F:\\work\\PersonalProject\\PulseSprite\\doc\\reports\\p3_R0_rel_opengl3_static_20261121_093905.csv",
         "ModuleCount":  71,
         "GraphicsDlls":  [
                              "d3d12.dll",
@@ -24,15 +24,15 @@
                                                     "--start-hidden",
                                                     "--bench-mode=MANUAL",
                                                     "--bench-paused",
-                                                    "--bench-info-out=F:\\work\\PersonalProject\\PaceSpirit\\dist\\release\\_bench_tmp\\R0_rel_opengl3_static_info.json"
+                                                    "--bench-info-out=F:\\work\\PersonalProject\\PulseSprite\\dist\\release\\_bench_tmp\\R0_rel_opengl3_static_info.json"
                                                 ],
                           "dpi_scale":  1.0,
                           "fps":  1.0,
                           "is_fallback":  false,
                           "low_processor_usage_mode":  true,
                           "mode":  "MANUAL",
-                          "pack_id":  "spirit_default",
-                          "pack_source":  "spirit_default (F:/work/PersonalProject/PaceSpirit/dist/release/packs/spirit_default)",
+                          "pack_id":  "sprite_default",
+                          "pack_source":  "sprite_default (F:/work/PersonalProject/PulseSprite/dist/release/packs/sprite_default)",
                           "paused":  true,
                           "render_loop_enabled":  true,
                           "video_adapter":  "Intel(R) Graphics",
@@ -43,7 +43,7 @@
     {
         "Label":  "R1_rel_opengl3_2fps",
         "DurationSeconds":  120,
-        "CsvPath":  "F:\\work\\PersonalProject\\PaceSpirit\\doc\\reports\\p3_R1_rel_opengl3_2fps_20261121_093940.csv",
+        "CsvPath":  "F:\\work\\PersonalProject\\PulseSprite\\doc\\reports\\p3_R1_rel_opengl3_2fps_20261121_093940.csv",
         "ModuleCount":  71,
         "GraphicsDlls":  [
                              "d3d12.dll",
@@ -65,15 +65,15 @@
                                                     "--start-hidden",
                                                     "--bench-mode=MANUAL",
                                                     "--bench-fps=2.0",
-                                                    "--bench-info-out=F:\\work\\PersonalProject\\PaceSpirit\\dist\\release\\_bench_tmp\\R1_rel_opengl3_2fps_info.json"
+                                                    "--bench-info-out=F:\\work\\PersonalProject\\PulseSprite\\dist\\release\\_bench_tmp\\R1_rel_opengl3_2fps_info.json"
                                                 ],
                           "dpi_scale":  1.0,
                           "fps":  2.0,
                           "is_fallback":  false,
                           "low_processor_usage_mode":  true,
                           "mode":  "MANUAL",
-                          "pack_id":  "spirit_default",
-                          "pack_source":  "spirit_default (F:/work/PersonalProject/PaceSpirit/dist/release/packs/spirit_default)",
+                          "pack_id":  "sprite_default",
+                          "pack_source":  "sprite_default (F:/work/PersonalProject/PulseSprite/dist/release/packs/sprite_default)",
                           "paused":  false,
                           "render_loop_enabled":  true,
                           "video_adapter":  "Intel(R) Graphics",
@@ -84,7 +84,7 @@
     {
         "Label":  "R2_rel_opengl3_after_ui",
         "DurationSeconds":  30,
-        "CsvPath":  "F:\\work\\PersonalProject\\PaceSpirit\\doc\\reports\\p3_R2_rel_opengl3_after_ui_20261121_094146.csv",
+        "CsvPath":  "F:\\work\\PersonalProject\\PulseSprite\\doc\\reports\\p3_R2_rel_opengl3_after_ui_20261121_094146.csv",
         "ModuleCount":  71,
         "GraphicsDlls":  [
                              "d3d12.dll",
@@ -106,15 +106,15 @@
                                                     "--auto-hide-after=4",
                                                     "--bench-mode=MANUAL",
                                                     "--bench-fps=2.0",
-                                                    "--bench-info-out=F:\\work\\PersonalProject\\PaceSpirit\\dist\\release\\_bench_tmp\\R2_rel_opengl3_after_ui_info.json"
+                                                    "--bench-info-out=F:\\work\\PersonalProject\\PulseSprite\\dist\\release\\_bench_tmp\\R2_rel_opengl3_after_ui_info.json"
                                                 ],
                           "dpi_scale":  1.0,
                           "fps":  2.0,
                           "is_fallback":  false,
                           "low_processor_usage_mode":  true,
                           "mode":  "MANUAL",
-                          "pack_id":  "spirit_default",
-                          "pack_source":  "spirit_default (F:/work/PersonalProject/PaceSpirit/dist/release/packs/spirit_default)",
+                          "pack_id":  "sprite_default",
+                          "pack_source":  "sprite_default (F:/work/PersonalProject/PulseSprite/dist/release/packs/sprite_default)",
                           "paused":  false,
                           "render_loop_enabled":  true,
                           "video_adapter":  "Intel(R) Graphics",
@@ -125,7 +125,7 @@
     {
         "Label":  "R3_rel_angle_2fps",
         "DurationSeconds":  30,
-        "CsvPath":  "F:\\work\\PersonalProject\\PaceSpirit\\doc\\reports\\p3_R3_rel_angle_2fps_20261121_094225.csv",
+        "CsvPath":  "F:\\work\\PersonalProject\\PulseSprite\\doc\\reports\\p3_R3_rel_angle_2fps_20261121_094225.csv",
         "ModuleCount":  77,
         "GraphicsDlls":  [
                              "d3d11.dll",
@@ -148,15 +148,15 @@
                                                     "--start-hidden",
                                                     "--bench-mode=MANUAL",
                                                     "--bench-fps=2.0",
-                                                    "--bench-info-out=F:\\work\\PersonalProject\\PaceSpirit\\dist\\release\\_bench_tmp\\R3_rel_angle_2fps_info.json"
+                                                    "--bench-info-out=F:\\work\\PersonalProject\\PulseSprite\\dist\\release\\_bench_tmp\\R3_rel_angle_2fps_info.json"
                                                 ],
                           "dpi_scale":  1.0,
                           "fps":  2.0,
                           "is_fallback":  false,
                           "low_processor_usage_mode":  true,
                           "mode":  "MANUAL",
-                          "pack_id":  "spirit_default",
-                          "pack_source":  "spirit_default (F:/work/PersonalProject/PaceSpirit/dist/release/packs/spirit_default)",
+                          "pack_id":  "sprite_default",
+                          "pack_source":  "sprite_default (F:/work/PersonalProject/PulseSprite/dist/release/packs/sprite_default)",
                           "paused":  false,
                           "render_loop_enabled":  true,
                           "video_adapter":  "ANGLE (Intel, Intel(R) Graphics (0x00007D67) Direct3D11 vs_5_0 ps_5_0, D3D11-32.0.101.8860)",
@@ -167,7 +167,7 @@
     {
         "Label":  "R4_rel_dummy_2fps",
         "DurationSeconds":  30,
-        "CsvPath":  "F:\\work\\PersonalProject\\PaceSpirit\\doc\\reports\\p3_R4_rel_dummy_2fps_20261121_094302.csv",
+        "CsvPath":  "F:\\work\\PersonalProject\\PulseSprite\\doc\\reports\\p3_R4_rel_dummy_2fps_20261121_094302.csv",
         "ModuleCount":  57,
         "GraphicsDlls":  [
                              "dxgi.dll"
@@ -180,15 +180,15 @@
                                                     "--start-hidden",
                                                     "--bench-mode=MANUAL",
                                                     "--bench-fps=2.0",
-                                                    "--bench-info-out=F:\\work\\PersonalProject\\PaceSpirit\\dist\\release\\_bench_tmp\\R4_rel_dummy_2fps_info.json"
+                                                    "--bench-info-out=F:\\work\\PersonalProject\\PulseSprite\\dist\\release\\_bench_tmp\\R4_rel_dummy_2fps_info.json"
                                                 ],
                           "dpi_scale":  1.0,
                           "fps":  2.0,
                           "is_fallback":  false,
                           "low_processor_usage_mode":  true,
                           "mode":  "MANUAL",
-                          "pack_id":  "spirit_default",
-                          "pack_source":  "spirit_default (F:/work/PersonalProject/PaceSpirit/dist/release/packs/spirit_default)",
+                          "pack_id":  "sprite_default",
+                          "pack_source":  "sprite_default (F:/work/PersonalProject/PulseSprite/dist/release/packs/sprite_default)",
                           "paused":  false,
                           "render_loop_enabled":  true,
                           "video_adapter":  "",
@@ -199,7 +199,7 @@
     {
         "Label":  "R5_rel_opengl3_noloop_2fps",
         "DurationSeconds":  30,
-        "CsvPath":  "F:\\work\\PersonalProject\\PaceSpirit\\doc\\reports\\p3_R5_rel_opengl3_noloop_2fps_20261121_094337.csv",
+        "CsvPath":  "F:\\work\\PersonalProject\\PulseSprite\\doc\\reports\\p3_R5_rel_opengl3_noloop_2fps_20261121_094337.csv",
         "ModuleCount":  71,
         "GraphicsDlls":  [
                              "d3d12.dll",
@@ -222,15 +222,15 @@
                                                     "--pause-render-when-hidden",
                                                     "--bench-mode=MANUAL",
                                                     "--bench-fps=2.0",
-                                                    "--bench-info-out=F:\\work\\PersonalProject\\PaceSpirit\\dist\\release\\_bench_tmp\\R5_rel_opengl3_noloop_2fps_info.json"
+                                                    "--bench-info-out=F:\\work\\PersonalProject\\PulseSprite\\dist\\release\\_bench_tmp\\R5_rel_opengl3_noloop_2fps_info.json"
                                                 ],
                           "dpi_scale":  1.0,
                           "fps":  2.0,
                           "is_fallback":  false,
                           "low_processor_usage_mode":  true,
                           "mode":  "MANUAL",
-                          "pack_id":  "spirit_default",
-                          "pack_source":  "spirit_default (F:/work/PersonalProject/PaceSpirit/dist/release/packs/spirit_default)",
+                          "pack_id":  "sprite_default",
+                          "pack_source":  "sprite_default (F:/work/PersonalProject/PulseSprite/dist/release/packs/sprite_default)",
                           "paused":  false,
                           "render_loop_enabled":  false,
                           "video_adapter":  "Intel(R) Graphics",

@@ -114,7 +114,7 @@ export interface SceneTemplate {
 const OUTLINE: [number, number, number, number] = [18, 22, 34, 255];
 
 function makeCatFrame(legShift: number): RgbaBuffer {
-  const base16 = getLv0StarterTemplates().find((t) => t.id === "cat_spirit")!.base16;
+  const base16 = getLv0StarterTemplates().find((t) => t.id === "cat_sprite")!.base16;
   const img32 = scaleNearest(base16, 32);
   if (legShift === 0) return img32;
   const shifted = createRgba(32, 32);
@@ -690,17 +690,17 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
     layerFrames: t1Frames
   };
 
-  // 2. Three independent spirits side-by-side (160x64)
+  // 2. Three independent sprites side-by-side (160x64)
   const t2Frames = new Map<string, { rgba: RgbaBuffer; ms: number }[]>();
-  t2Frames.set("spirit_cpu", assetFrames("hero_cat"));
-  t2Frames.set("spirit_mem", assetFrames("hero_drop"));
+  t2Frames.set("sprite_cpu", assetFrames("hero_cat"));
+  t2Frames.set("sprite_mem", assetFrames("hero_drop"));
   t2Frames.set("mem_sweat", assetFrames("fx_sweat"));
-  t2Frames.set("spirit_gpu", assetFrames("hero_orb"));
+  t2Frames.set("sprite_gpu", assetFrames("hero_orb"));
   t2Frames.set("gpu_fire", assetFrames("fx_fire"));
 
   const t2: SceneTemplate = {
-    id: "three_spirits",
-    name: "三小灵排排坐（无主角多Spirit）",
+    id: "three_sprites",
+    name: "三小灵排排坐（无主角多Sprite）",
     desc: "左猫看 CPU、中水滴看内存并冒汗、右能量球看 GPU，互不干扰同时反映三路状态",
     def: {
       width: 160,
@@ -708,7 +708,7 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
       layers: [
         makeLayerDef(
           {
-            id: "spirit_cpu",
+            id: "sprite_cpu",
             name: "左·猫耳(CPU)",
             x: 8,
             y: 12,
@@ -719,12 +719,12 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             speed_range: [0.5, 3.2],
             fps_range: [1.8, 9.0]
           },
-          t2Frames.get("spirit_cpu")!
+          t2Frames.get("sprite_cpu")!
         ),
         makeTintLayerDef({
-          id: "spirit_cpu_tint",
+          id: "sprite_cpu_tint",
           name: "左·猫耳 · 本体染色",
-          target_layer_id: "spirit_cpu",
+          target_layer_id: "sprite_cpu",
           z_index: 1,
           metric: "temp.cpu",
           tint_palette: "thermal",
@@ -732,7 +732,7 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
         }),
         makeLayerDef(
           {
-            id: "spirit_mem",
+            id: "sprite_mem",
             name: "中·水滴(内存)",
             x: 56,
             y: 12,
@@ -743,12 +743,12 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             speed_range: [0.5, 2.8],
             fps_range: [1.8, 8.5]
           },
-          t2Frames.get("spirit_mem")!
+          t2Frames.get("sprite_mem")!
         ),
         makeTintLayerDef({
-          id: "spirit_mem_tint",
+          id: "sprite_mem_tint",
           name: "中·水滴 · 本体染色",
-          target_layer_id: "spirit_mem",
+          target_layer_id: "sprite_mem",
           z_index: 1,
           metric: "mem.usage",
           tint_palette: "eco_green",
@@ -786,7 +786,7 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
         ),
         makeLayerDef(
           {
-            id: "spirit_gpu",
+            id: "sprite_gpu",
             name: "右·能量球(GPU)",
             x: 106,
             y: 12,
@@ -798,12 +798,12 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             speed_range: [0.6, 3.5],
             fps_range: [2.0, 9.5]
           },
-          t2Frames.get("spirit_gpu")!
+          t2Frames.get("sprite_gpu")!
         ),
         makeTintLayerDef({
-          id: "spirit_gpu_tint",
+          id: "sprite_gpu_tint",
           name: "右·能量球 · 本体染色",
-          target_layer_id: "spirit_gpu",
+          target_layer_id: "sprite_gpu",
           z_index: 1,
           metric: "gpu.usage",
           tint_palette: "neon_purple",
@@ -936,7 +936,7 @@ export function bakeFallbackTrayFromScene(template: SceneTemplate): BakedTraySta
   const isBackgroundLike = (l: SceneLayerDef) =>
     /water|bg|background|frame|glass|backdrop|tank|水位|背景|外壳|边框/i.test(`${l.id} ${l.name}`);
   const isHeroLike = (l: SceneLayerDef) =>
-    /hero|star|spirit|pet|cat|drop|main|主角|小灵|星/i.test(`${l.id} ${l.name}`);
+    /hero|star|sprite|pet|cat|drop|main|主角|小灵|星/i.test(`${l.id} ${l.name}`);
 
   const layersWithFrames = template.def.layers.filter(
     (l) => (l.kind ?? "sprite") !== "tint" && (template.layerFrames.get(l.id)?.length ?? 0) > 0

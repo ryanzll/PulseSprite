@@ -1,4 +1,4 @@
-use pacespirit_telemetry::TelemetryCollector;
+use pulsesprite_telemetry::TelemetryCollector;
 use std::env;
 use std::fs;
 use std::path::PathBuf;

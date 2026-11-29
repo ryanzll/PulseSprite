@@ -1,10 +1,10 @@
-# PaceSpirit（芯灵）Phase 2A 底层止险与技术栈实测门禁报告
+# PulseSpritePhase 2A 底层止险与技术栈实测门禁报告
 
 > **实测日期**：`2026-11-21`  
 > **测试环境**：Windows 11 (`10.0.26300.0` x86_64) | GPU：`Intel(R) Graphics` (`ControlLib.dll` 存在，`nvml.dll`/`atiadlxx.dll` 不存在) | Rust `1.100.0` (`stable-x86_64-pc-windows-msvc`) + Tauri `v2.12.7` + WebView2 Runtime `157.0.4341.46`  
 > **关联产物与脚本**：
-> - 采集核心库：[crates/pacespirit-telemetry](../../crates/pacespirit-telemetry)（产物 `target/release/telemetry_probe.exe`，`245,248` bytes / `0.23 MiB`）
-> - 原生托盘客户端：[app/src-tauri](../../app/src-tauri)（产物 `target/release/PaceSpirit.exe`，`3,529,216` bytes / **`3.37 MiB`**）
+> - 采集核心库：[crates/pulsesprite-telemetry](../../crates/pulsesprite-telemetry)（产物 `target/release/telemetry_probe.exe`，`245,248` bytes / `0.23 MiB`）
+> - 原生托盘客户端：[app/src-tauri](../../app/src-tauri)（产物 `target/release/PulseSprite.exe`，`3,529,216` bytes / **`3.37 MiB`**）
 > - 实测脚本：[run_phase2a_benchmark.ps1](../../tools/run_phase2a_benchmark.ps1)、[measure_process.ps1](../../tools/measure_process.ps1)
 > - 原始数据：[phase2a_telemetry_probe.json](./phase2a_telemetry_probe.json)、[phase2a_bench_meta.json](./phase2a_bench_meta.json)、`T0/T1/T2` CSV
 
@@ -32,7 +32,7 @@
 
 ## 二、 Step 2A-2：Tauri v2 常驻托盘 vs Godot 4.7.2 Release 硬指标对比
 
-所有 Tauri 场景均加载外部目录 [packs/spirit_default](../../packs/spirit_default)，经 `--bench-info-out` 确认 `pack_id = "spirit_default"`、`is_fallback = false`、`tray_px = 16`、`loaded_raw_frames = 14`、`precomposited_count = 40`、`window_open = false`（启动期零 WebView 窗口）。
+所有 Tauri 场景均加载外部目录 [packs/sprite_default](../../packs/sprite_default)，经 `--bench-info-out` 确认 `pack_id = "sprite_default"`、`is_fallback = false`、`tray_px = 16`、`loaded_raw_frames = 14`、`precomposited_count = 40`、`window_open = false`（启动期零 WebView 窗口）。
 
 | 场景 / 方案 | 包体积 (EXE) | 图形 / WebView DLL | CPU 均值 / P95 | Working Set 起 / 均 / 终 (MB) | Private Memory 起 / 均 / 终 (MB) | 句柄起→终 | GDI 起→终 (差值) | 原始 CSV |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -54,7 +54,7 @@
 
 ## 三、 按需 WebView2 设置窗口开启 → 销毁回收实测（`T2_tauri_webview_reclaim`）
 
-在 `60.7s`（30 样本，2s 间隔）内自动于应用生命周期 `t=10s`（采样约 `t=8.1s`）创建设置窗口，并于 `t=22s`（采样约 `t=20.3s` 前）调用 `win.destroy()` 销毁窗口，追踪主进程 `PaceSpirit.exe` 与所有后代 `msedgewebview2.exe` 进程（数据见 [p3_T2_tauri_webview_reclaim_20261121_170210.csv](./p3_T2_tauri_webview_reclaim_20261121_170210.csv)）：
+在 `60.7s`（30 样本，2s 间隔）内自动于应用生命周期 `t=10s`（采样约 `t=8.1s`）创建设置窗口，并于 `t=22s`（采样约 `t=20.3s` 前）调用 `win.destroy()` 销毁窗口，追踪主进程 `PulseSprite.exe` 与所有后代 `msedgewebview2.exe` 进程（数据见 [p3_T2_tauri_webview_reclaim_20261121_170210.csv](./p3_T2_tauri_webview_reclaim_20261121_170210.csv)）：
 
 | 阶段 | 采样时间 | 主进程 WS / Priv (MB) | 主进程 GDI / 句柄 | `msedgewebview2.exe` 进程数 | WebView2 总 WS / Priv (MB) | 说明 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -66,7 +66,7 @@
 
 > **关键观察与诚实标注**：
 > 1. 关闭设置窗口后，全部 `6` 个 `msedgewebview2.exe` 子进程在 `< 2s` 内彻底退出（`383.98 MB WS / 169.12 MB Priv → 0 MB`），未出现 `100+ MB` 挂留；
-> 2. 主进程 `PaceSpirit.exe` 在首次打开 WebView2 后会常驻保留 `EmbeddedBrowserWebView.dll`（进程模块数 `41 → 65`），导致关窗后主进程静态内存由 `19.77 MB WS / 6.58 MB Priv` 上浮至 `37.66 MB WS / 11.67 MB Priv`（增量 `+17.89 MB WS / +5.09 MB Priv`）；若未来需要连这 `+17.89 MB` 也做到“关设置窗零残留”，仍可随时把设置窗拆为按需子进程，但在当前阶段（日常不打开设置窗即维持 `19.68 MB`；打开过一次并关闭后约 `37.7 MB WS / 11.7 MB Priv`）完全可控；
+> 2. 主进程 `PulseSprite.exe` 在首次打开 WebView2 后会常驻保留 `EmbeddedBrowserWebView.dll`（进程模块数 `41 → 65`），导致关窗后主进程静态内存由 `19.77 MB WS / 6.58 MB Priv` 上浮至 `37.66 MB WS / 11.67 MB Priv`（增量 `+17.89 MB WS / +5.09 MB Priv`）；若未来需要连这 `+17.89 MB` 也做到“关设置窗零残留”，仍可随时把设置窗拆为按需子进程，但在当前阶段（日常不打开设置窗即维持 `19.68 MB`；打开过一次并关闭后约 `37.7 MB WS / 11.7 MB Priv`）完全可控；
 > 3. `T2` CSV 中 `WindowOpen` 列在 `20.3s` 后仍显示 `True`，是因为测试代码在 `win.destroy()` 后同步写入 `--bench-info-out` 时事件循环尚未派发 `Destroyed` 通知（而实际子进程 `WV2 x6 -> x0`、句柄 `619 -> 458`、GDI `49 -> 25` 已明确证实窗口销毁成功）；后续 Phase 2B 将改为监听 `WindowEvent::Destroyed` 更新状态文件。
 
 ---
@@ -78,4 +78,4 @@
 | **Gate 1：常驻托盘资源** | `T1` 120s `2.0 fps` 常驻：`WS < 25 MB`、`CPU < 0.2%`、`GDI Diff == 0` | `WS = 19.68 MB`、`Priv = 6.52 MB`、`CPU = 0.01%`、`GDI = 7 → 7 (Diff 0)` | **PASS** |
 | **Gate 2：WebView2 销毁回收** | 关窗后 `msedgewebview2.exe` 退出，不挂留 `100+ MB`，主进程额外 WS 增幅 `< 40 MB` | `msedgewebview2.exe = 0 (0 MB)`；主进程额外 WS `+17.89 MB`（总 `37.66 MB` / Priv `11.67 MB`） | **PASS** |
 
-**架构拍板**：正式确立 **`Tauri v2`（Rust 原生常驻托盘与硬件采集 + 按需创建/销毁 WebView2 设置面板）+ 独立 Web 版 `PaceSpirit Studio`** 作为 v2 主体架构（当前按用户要求跳过桌面悬浮窗），直接进入 **Phase 2B** 与 **Phase 2D**。
+**架构拍板**：正式确立 **`Tauri v2`（Rust 原生常驻托盘与硬件采集 + 按需创建/销毁 WebView2 设置面板）+ 独立 Web 版 `PulseSprite Studio`** 作为 v2 主体架构（当前按用户要求跳过桌面悬浮窗），直接进入 **Phase 2B** 与 **Phase 2D**。

@@ -1,4 +1,4 @@
-# PaceSpirit（芯灵）P1 / P2 实测验证记录表
+# PulseSpriteP1 / P2 实测验证记录表
 
 - **目标阶段**：第一阶段 Batch 1（P1 原生托盘动画 + P2 多 DPI 准备）
 - **目标平台**：Windows 10 / 11
@@ -14,14 +14,14 @@
    ```powershell
    python tools/generate_placeholder_pack.py
    ```
-   确认生成 `packs/spirit_default/`、`packs/spirit_alt/` 以及 `app/assets/fallback_icon.png`。
+   确认生成 `packs/sprite_default/`、`packs/sprite_alt/` 以及 `app/assets/fallback_icon.png`。
 
 2. **首次命令行启动或导入资源**（确保 `.godot/` 类缓存已生成）：
    ```powershell
    e:\tools\Godot_v4.7.2\Godot_v4.7.2-stable_win64_console.exe --headless --path app --import
    ```
 
-3. **启动 PaceSpirit P1/P2 验证工程**：
+3. **启动 PulseSprite P1/P2 验证工程**：
    ```powershell
    e:\tools\Godot_v4.7.2\Godot_v4.7.2-stable_win64_console.exe --path app
    ```
@@ -35,11 +35,11 @@
 
 | 编号 | 验证项目 | 操作步骤 | 预期结果 | 实测结果（Pass/Fail） | 备注 / 现象 |
 | --- | --- | --- | --- | --- | --- |
-| P1-1 | 外部包预加载 | 启动后查看日志框 `角色包来源` | 显示 `packs/spirit_default`（未回退 fallback） | Pass | 成功加载 30 张帧 |
+| P1-1 | 外部包预加载 | 启动后查看日志框 `角色包来源` | 显示 `packs/sprite_default`（未回退 fallback） | Pass | 成功加载 30 张帧 |
 | P1-2 | 2.0 fps 逐帧动画 | 默认 `idle` + `2.0 fps`，观察托盘图标 30 秒 | 帧稳定切换，无闪烁、无残留重影、无崩溃 | Pass | 2fps/4fps 均稳定 |
 | P1-3 | 帧频切换 | 依次切换 `0.5 / 1.0 / 2.0 / 4.0 fps` | 托盘动画节奏与 Tooltip 实时同步变化 | Pass | 实测 `4.0 fps (wait_time=0.25s)` 正常 |
 | P1-4 | 状态切换 | 依次切换 `idle / busy / hot / fan` | 表情/色调变化清晰，`hot` 无汗滴，剪影一致 | Pass | 截图确认 `hot` 清晰锐利，无汗滴 |
-| P1-5 | Tooltip 检查 | 鼠标悬停托盘图标 | 严格显示 `PaceSpirit \| 状态: ... \| ... fps \| DPI: ...` | Pass | 命名统一 `PaceSpirit` |
+| P1-5 | Tooltip 检查 | 鼠标悬停托盘图标 | 严格显示 `PulseSprite \| 状态: ... \| ... fps \| DPI: ...` | Pass | 命名统一 `PulseSprite` |
 | P1-6 | 右键菜单 4 项 | 右键点击托盘图标 | 仅包含 4 项：① 桌面角色（置灰）② 暂停/恢复 ③ 设置 ④ 退出 | Pass | 右键菜单弹出正常 |
 | P1-7 | 隐藏到托盘 | 点击窗口关闭 `×` 或 `隐藏到托盘` 按钮 | 主窗体隐藏，托盘图标与动画继续运行 | Pass | |
 | P1-8 | 唤醒与退出 | 右键托盘 `设置` 唤回窗口；右键 `退出` 关闭进程 | `设置` 可正常拉起面板；`退出` 干净退出进程 | Pass | `[21:52:35]` 实测唤回成功 |

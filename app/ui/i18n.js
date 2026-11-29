@@ -1,5 +1,5 @@
 (function () {
-  const LANG_STORAGE_KEY = "pacespirit_app_lang_v1";
+  const LANG_STORAGE_KEY = "pulsesprite_app_lang_v1";
 
   function normalizeLang(raw) {
     if (typeof raw === "string" && raw.trim().toLowerCase().startsWith("en")) {
@@ -23,10 +23,10 @@
 
   const MESSAGES = {
     "zh-CN": {
-      "app.title": "PaceSpirit - 设置",
+      "app.title": "PulseSprite - 设置",
       "nav.mainAria": "主导航",
       "nav.surfaceAria": "显示载体",
-      "nav.spirit": "角色",
+      "nav.sprite": "角色",
       "nav.settings": "设置",
       "nav.dev": "诊断",
 
@@ -295,7 +295,7 @@
       "sensor.extPathPh": "可选：LibreHardwareMonitor.exe / HWiNFO64.exe",
       "sensor.browse": "浏览",
       "sensor.launchExt": "启动",
-      "sensor.autoLaunchExt": "启动 PaceSpirit 时自动启动外部服务（未运行时）",
+      "sensor.autoLaunchExt": "启动 PulseSprite 时自动启动外部服务（未运行时）",
       "sensor.builtinStatusRunning": "PawnIO 已安装 · 助手运行中",
       "sensor.builtinStatusReady": "PawnIO 已安装 · 助手未启动",
       "sensor.builtinStatusNoDriver": "未安装 PawnIO 驱动（首次启用需管理员授权）",
@@ -329,21 +329,21 @@
       "sensor.actBuiltinPawnioTitle": "安装 PawnIO 并以管理员权限运行内置助手",
       "sensor.actBuiltinPawnioDesc": "自动安装微软签名的 PawnIO 驱动并仅拉起后台传感助手（主界面仍保持普通权限），无需开第三方软件。",
       "sensor.actStartBuiltinTitle": "以管理员权限启动内置 PawnIO 助手（已安装驱动）",
-      "sensor.actStartBuiltinDesc": "直接启动同目录 PaceSpiritSensorHelper.exe 接管风扇采集。",
+      "sensor.actStartBuiltinDesc": "直接启动同目录 PulseSpriteSensorHelper.exe 接管风扇采集。",
       "sensor.actDisableFanTitle": "暂不启用（本地不显示风扇信息）",
       "sensor.actDisableFanDesc": "继续以纯轻量零提权模式运行，CPU / 内存 / GPU 等绑定正常工作。",
       "sensor.actUseExternalTitle": "切换为仅使用外部服务（{ext}）",
       "sensor.actUseExternalDesc": "直接复用已打开的外部服务，不启动内置 PawnIO 助手。",
       "sensor.actRunBothTitle": "两个都要运行（优先内置助手，外部兜底）",
-      "sensor.actRunBothDesc": "保留外部服务的同时，也以管理员权限启动内置 PaceSpiritSensorHelper.exe。",
+      "sensor.actRunBothDesc": "保留外部服务的同时，也以管理员权限启动内置 PulseSpriteSensorHelper.exe。",
       "sensor.actOnlyBuiltinTitle": "只用内置 PawnIO 助手（本会话忽略外部端口）",
       "sensor.actOnlyBuiltinDesc": "以管理员权限启动内置助手读取主板传感器。"
     },
     "en-US": {
-      "app.title": "PaceSpirit - Settings",
+      "app.title": "PulseSprite - Settings",
       "nav.mainAria": "Main Navigation",
       "nav.surfaceAria": "Display Surface",
-      "nav.spirit": "Character",
+      "nav.sprite": "Character",
       "nav.settings": "Settings",
       "nav.dev": "Diagnostics",
 
@@ -485,7 +485,7 @@
 
       "general.title": "General Settings",
       "general.autostart": "Launch on Startup",
-      "general.autostartDesc": "Start PaceSpirit automatically in the system tray on sign-in",
+      "general.autostartDesc": "Start PulseSprite automatically in the system tray on sign-in",
       "general.paused": "Pause All Animations",
       "general.pausedDesc": "Freeze tray icon and floating window animations",
       "general.language": "Language",
@@ -616,7 +616,7 @@
       "sensor.builtinStatusRunning": "PawnIO installed · Helper running",
       "sensor.builtinStatusReady": "PawnIO installed · Helper stopped",
       "sensor.builtinStatusNoDriver": "PawnIO driver not installed (requires admin UAC once)",
-      "sensor.builtinStatusNoExe": "Sensor helper executable missing next to PaceSpirit.exe",
+      "sensor.builtinStatusNoExe": "Sensor helper executable missing next to PulseSprite.exe",
       "sensor.installPawnio": "Install PawnIO",
       "sensor.startHelper": "Start Helper (Admin)",
       "sensor.stopHelper": "Stop Helper",
@@ -642,17 +642,17 @@
       "sensor.actLaunchExtTitle": "Launch External Sensor Server",
       "sensor.actLaunchExtDesc": "Start LibreHardwareMonitor / HWiNFO64 (prompts to locate the .exe if unknown) without installing a kernel driver.",
       "sensor.actPickExtTitle": "Select LibreHardwareMonitor.exe / HWiNFO64.exe & Launch",
-      "sensor.actPickExtDesc": "Choose the executable path so PaceSpirit can launch it directly.",
+      "sensor.actPickExtDesc": "Choose the executable path so PulseSprite can launch it directly.",
       "sensor.actBuiltinPawnioTitle": "Install PawnIO & Run Built-in Helper as Admin",
       "sensor.actBuiltinPawnioDesc": "Installs signed PawnIO driver and starts only the co-located background helper elevated (main app stays unprivileged).",
       "sensor.actStartBuiltinTitle": "Start Built-in PawnIO Helper as Admin (Driver Installed)",
-      "sensor.actStartBuiltinDesc": "Launch co-located PaceSpiritSensorHelper.exe to read motherboard fans & CPU temps.",
+      "sensor.actStartBuiltinDesc": "Launch co-located PulseSpriteSensorHelper.exe to read motherboard fans & CPU temps.",
       "sensor.actDisableFanTitle": "Skip (Do Not Show Fan Metrics)",
       "sensor.actDisableFanDesc": "Stay lightweight and unprivileged; CPU, RAM, and GPU bindings work normally.",
       "sensor.actUseExternalTitle": "Switch to External Server ({ext})",
       "sensor.actUseExternalDesc": "Use the running external sensor server and leave the built-in helper stopped.",
       "sensor.actRunBothTitle": "Run Both (Prefer Built-in Helper)",
-      "sensor.actRunBothDesc": "Keep external server running and also launch PaceSpiritSensorHelper.exe as admin.",
+      "sensor.actRunBothDesc": "Keep external server running and also launch PulseSpriteSensorHelper.exe as admin.",
       "sensor.actOnlyBuiltinTitle": "Use Built-in PawnIO Only",
       "sensor.actOnlyBuiltinDesc": "Launch the elevated built-in helper and prioritize it for motherboard sensors."
     }
@@ -757,7 +757,7 @@
       .replace(/Bench固定/g, "Bench fixed");
   }
 
-  window.PaceSpiritI18n = {
+  window.PulseSpriteI18n = {
     MESSAGES,
     normalizeLang,
     getLang,

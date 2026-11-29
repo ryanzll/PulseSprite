@@ -1,6 +1,6 @@
 use crate::bindings::BindingProfile;
 use crate::compositor::RgbaImage;
-use pacespirit_telemetry::TelemetrySnapshot;
+use pulsesprite_telemetry::TelemetrySnapshot;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PetMetricChip {
@@ -73,7 +73,7 @@ fn format_compact_value(key: &str, value: f64) -> String {
     }
 }
 
-/// Picks up to 4 live available hardware metrics for simultaneous display below the floating spirit.
+/// Picks up to 4 live available hardware metrics for simultaneous display below the floating sprite.
 pub fn select_pet_metrics(
     snapshot: Option<&TelemetrySnapshot>,
     profile: &BindingProfile,
@@ -405,7 +405,7 @@ fn draw_bitmap_text(img: &mut RgbaImage, text: &str, start_x: i32, start_y: i32,
     }
 }
 
-/// Renders a square sprite into the floating corner spirit frame.
+/// Renders a square sprite into the floating corner sprite frame.
 pub fn render_pet_frame(
     sprite: &RgbaImage,
     opts: &PetRenderOptions,
@@ -598,7 +598,7 @@ pub fn render_pet_canvas(
 mod tests {
     use super::*;
     use crate::bindings::preset_daily_balanced;
-    use pacespirit_telemetry::RawTelemetrySample;
+    use pulsesprite_telemetry::RawTelemetrySample;
 
     #[test]
     fn premultiplied_bgra_swaps_channels_and_scales_rgb() {

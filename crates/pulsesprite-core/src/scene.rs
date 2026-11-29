@@ -1,7 +1,7 @@
 use crate::bindings::resolve_metric;
 use crate::compositor::RgbaImage;
 use crate::manifest::{validate_safe_filename, FrameDef};
-use pacespirit_telemetry::TelemetrySnapshot;
+use pulsesprite_telemetry::TelemetrySnapshot;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -708,7 +708,7 @@ fn blit_scaled_over(
 struct ResolvedLayerEval<'a> {
     eff_metric: Option<&'a str>,
     use_norm: bool,
-    metric_reading: Option<(&'a str, &'a pacespirit_telemetry::MetricReading)>,
+    metric_reading: Option<(&'a str, &'a pulsesprite_telemetry::MetricReading)>,
     eff_val: Option<f64>,
     is_forced_shown: bool,
 }
@@ -1296,7 +1296,7 @@ impl SceneRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pacespirit_telemetry::RawTelemetrySample;
+    use pulsesprite_telemetry::RawTelemetrySample;
 
     fn make_snap(cpu: f64, mem: f64, temp_cpu: f64) -> TelemetrySnapshot {
         TelemetrySnapshot::from_raw(RawTelemetrySample {

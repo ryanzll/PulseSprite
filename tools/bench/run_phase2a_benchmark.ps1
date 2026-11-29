@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param(
-    [string]$ExePath = "F:\work\PersonalProject\PaceSpirit\target\release\PaceSpirit.exe",
-    [string]$PackDir = "F:\work\PersonalProject\PaceSpirit\assets\packs\spirit_aqua_star",
-    [string]$ReportDir = "F:\work\PersonalProject\PaceSpirit\doc\reports",
+    [string]$ExePath = "F:\work\PersonalProject\PulseSprite\target\release\PulseSprite.exe",
+    [string]$PackDir = "F:\work\PersonalProject\PulseSprite\assets\packs\sprite_aqua_star",
+    [string]$ReportDir = "F:\work\PersonalProject\PulseSprite\doc\reports",
     [string[]]$OnlyScenarios = @(),
     [int]$IntervalSeconds = 2
 )
@@ -140,7 +140,7 @@ if ($OnlyScenarios.Count -gt 0) {
 $exeDir = Split-Path -Parent $ExePath
 $exeBytes = (Get-Item $ExePath).Length
 $exeMB = [Math]::Round($exeBytes / 1MB, 2)
-Write-Host "PaceSpirit Tauri Release Binary: $ExePath ($exeBytes bytes / $exeMB MiB)" -ForegroundColor Cyan
+Write-Host "PulseSprite Tauri Release Binary: $ExePath ($exeBytes bytes / $exeMB MiB)" -ForegroundColor Cyan
 
 $gfxPattern = 'nvoglv64|opengl32|d3d11|d3d12|dxgi|libGLESv2|libEGL|vulkan-1|aticfx64|amdihk64|igd|igc|igxe|mesa|swrast|d3dcompiler|WebView2Loader|EmbeddedBrowserWebView'
 $metaRecords = [System.Collections.Generic.List[PSCustomObject]]::new()

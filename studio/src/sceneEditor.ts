@@ -3309,7 +3309,7 @@ export class SceneEditorController {
       return;
     }
     const built = this.getBuiltPack();
-    const safeId = this.host.packMeta.id.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "custom_spirit_v2";
+    const safeId = this.host.packMeta.id.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "custom_sprite_v2";
     triggerZipDownload(safeId, built.zipBytes);
     const hasEmptyLayer = this.sceneDef.layers.some(
       (l) => (l.kind ?? "sprite") !== "tint" && l.frames.length === 0
@@ -3387,7 +3387,7 @@ export class SceneEditorController {
       return;
     }
     const built = this.getBuiltPack();
-    const safeId = this.host.packMeta.id.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "custom_spirit_v2";
+    const safeId = this.host.packMeta.id.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "custom_sprite_v2";
     triggerZipDownload(safeId, built.zipBytes);
     this.host.showToast(t("toast.exportedSceneZip", { id: safeId, kb: (built.zipBytes.length / 1024).toFixed(1) }));
   }

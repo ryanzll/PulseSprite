@@ -215,7 +215,7 @@ export function makeGlassCapsuleFrame(): RgbaBuffer {
 }
 
 /**
- * 3. Rotating Star-Core Spirit (40x40, 12 frames = full 360° @ 30°/step).
+ * 3. Rotating Star-Core Sprite (40x40, 12 frames = full 360° @ 30°/step).
  *    Features chunky 5-pointed rounded star silhouette, golden crown arm tip + sky crystal arm tip,
  *    curved trailing sparkle arc, dark-outline preservation, and cute upright face in the core.
  */

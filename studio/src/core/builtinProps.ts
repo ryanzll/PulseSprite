@@ -581,8 +581,8 @@ export function getLv0StarterTemplates(): StarterTemplateInfo[] {
   );
 
   return [
-    { id: "water_drop", name: "芯灵水滴 (官方默认)", base16: drop },
-    { id: "cat_spirit", name: "青紫猫耳 (备选)", base16: cat },
+    { id: "water_drop", name: "PulseSprite水滴 (官方默认)", base16: drop },
+    { id: "cat_sprite", name: "青紫猫耳 (备选)", base16: cat },
     { id: "cyber_orb", name: "核心视界机", base16: orb }
   ];
 }

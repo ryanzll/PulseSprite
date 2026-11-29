@@ -15,7 +15,7 @@ import { buildPackV2Zip } from "../../studio/src/core/zipExporter.ts";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
 
-const PACK_ID = "spirit_aqua_star";
+const PACK_ID = "sprite_aqua_star";
 const packOutDir = path.join(repoRoot, "assets", "packs", PACK_ID);
 
 function makeSnap(vals) {
@@ -120,8 +120,8 @@ function main() {
   const built = buildPackV2Zip(
     {
       id: PACK_ID,
-      name: "PaceSpirit Aqua Star (星核水境)",
-      author: "PaceSpirit Official",
+      name: "PulseSprite Aqua Star (星核水境)",
+      author: "PulseSprite Official",
       macosTemplate: false
     },
     bakedTray,

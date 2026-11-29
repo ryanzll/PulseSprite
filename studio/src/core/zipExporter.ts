@@ -123,7 +123,7 @@ export function buildPackV2Zip(
   bindings: BindingProfile,
   sceneBundle?: SceneExportBundle
 ): BuiltPackV2Result {
-  const safeId = meta.id.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "custom_spirit_v2";
+  const safeId = meta.id.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "custom_sprite_v2";
   const states: Record<string, StateDef> = {};
   const files = new Map<string, Uint8Array>();
 
@@ -166,8 +166,8 @@ export function buildPackV2Zip(
   const manifest: PackManifestV2 = {
     schema_version: 2,
     id: safeId,
-    name: meta.name.trim() || "自定义芯灵角色包",
-    author: meta.author.trim() || "PaceSpirit Studio User",
+    name: meta.name.trim() || "自定义PulseSprite角色包",
+    author: meta.author.trim() || "PulseSprite Studio User",
     capabilities: {
       has_tray: true,
       has_pet: Boolean(normalizedScene)

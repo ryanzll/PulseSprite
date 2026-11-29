@@ -182,7 +182,7 @@ export async function importPackFromFileMap(
     }
   }
   if (!manifestKey) {
-    throw new Error("未找到 manifest.json（请确认选择的是 PaceSpirit 角色包 .zip 或包含 manifest.json 的目录）");
+    throw new Error("未找到 manifest.json（请确认选择的是 PulseSprite 角色包 .zip 或包含 manifest.json 的目录）");
   }
 
   const prefix = manifestKey === "manifest.json" ? "" : manifestKey.slice(0, -"manifest.json".length);
@@ -207,9 +207,9 @@ export async function importPackFromFileMap(
   };
 
   const meta: PackMeta = {
-    id: manifest.id || "custom_spirit_v2",
+    id: manifest.id || "custom_sprite_v2",
     name: manifest.name || "导入场景包",
-    author: manifest.author || "PaceSpirit Studio",
+    author: manifest.author || "PulseSprite Studio",
     macosTemplate: Boolean(manifest.tray?.macos_template)
   };
 

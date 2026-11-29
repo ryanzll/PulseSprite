@@ -1,5 +1,5 @@
 use crate::i18n::AppLanguage;
-use pacespirit_core::{preset_daily_balanced, BindingProfile, ScenePackOverride};
+use pulsesprite_core::{preset_daily_balanced, BindingProfile, ScenePackOverride};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -124,8 +124,8 @@ impl MetricScalesConfig {
         self
     }
 
-    pub fn apply_to_snapshot(&self, snap: &mut pacespirit_telemetry::TelemetrySnapshot) {
-        let recalc = |m: &mut pacespirit_telemetry::MetricReading, range: [f64; 2]| {
+    pub fn apply_to_snapshot(&self, snap: &mut pulsesprite_telemetry::TelemetrySnapshot) {
+        let recalc = |m: &mut pulsesprite_telemetry::MetricReading, range: [f64; 2]| {
             if m.available && range[1] > range[0] {
                 m.ratio = ((m.value - range[0]) / (range[1] - range[0])).clamp(0.0, 1.0);
             }
@@ -308,7 +308,7 @@ impl AppConfig {
 }
 
 pub fn config_file_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|dir| dir.join("PaceSpirit").join("config.json"))
+    dirs::config_dir().map(|dir| dir.join("PulseSprite").join("config.json"))
 }
 
 pub fn load_app_config() -> AppConfig {
@@ -390,8 +390,8 @@ mod tests {
         assert_eq!(scales.temp_cpu, [40.0, 80.0]);
         assert_eq!(scales.fan_rpm, [800.0, 3500.0]);
 
-        let mut snap = pacespirit_telemetry::TelemetrySnapshot::from_raw(
-            pacespirit_telemetry::RawTelemetrySample {
+        let mut snap = pulsesprite_telemetry::TelemetrySnapshot::from_raw(
+            pulsesprite_telemetry::RawTelemetrySample {
                 temp_cpu_c: Some((60.0, "test".to_string())),
                 fan_cpu_rpm: Some((2150, "test".to_string())),
                 ..Default::default()
@@ -408,14 +408,14 @@ mod tests {
         cfg.binding_profile.tray_bindings.fill_gauge.metric = "fan.rpm".to_string();
         cfg.binding_profile.tray_bindings.mood_tint.fallback = Some("fan.rpm".to_string());
 
-        let mut layer_ov = pacespirit_core::SceneLayerOverride::default();
+        let mut layer_ov = pulsesprite_core::SceneLayerOverride::default();
         layer_ov.metric = Some(Some("fan.rpm".to_string()));
         layer_ov.tint_metric = Some(Some("fan.rpm".to_string()));
         layer_ov.opacity_metric = Some("fan.rpm".to_string());
 
         let mut pack_ov = ScenePackOverride::default();
         pack_ov.layer_overrides.insert("prop_pinwheel".to_string(), layer_ov);
-        cfg.scene_overrides.insert("spirit_aqua_star".to_string(), pack_ov);
+        cfg.scene_overrides.insert("sprite_aqua_star".to_string(), pack_ov);
 
         assert!(cfg.migrate_legacy_metrics());
         assert_eq!(cfg.binding_profile.tray_bindings.fill_gauge.metric, "fan.cpu");
@@ -423,7 +423,7 @@ mod tests {
             cfg.binding_profile.tray_bindings.mood_tint.fallback.as_deref(),
             Some("fan.cpu")
         );
-        let migrated_layer = &cfg.scene_overrides["spirit_aqua_star"].layer_overrides["prop_pinwheel"];
+        let migrated_layer = &cfg.scene_overrides["sprite_aqua_star"].layer_overrides["prop_pinwheel"];
         assert_eq!(migrated_layer.metric, Some(Some("fan.cpu".to_string())));
         assert_eq!(migrated_layer.tint_metric, Some(Some("fan.cpu".to_string())));
         assert_eq!(migrated_layer.opacity_metric.as_deref(), Some("fan.cpu"));

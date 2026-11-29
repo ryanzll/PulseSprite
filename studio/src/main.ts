@@ -108,9 +108,9 @@ let manualFillLevel = 4;
 let manualFillColor = "#36d7cf";
 
 let packMeta: PackMeta = {
-  id: "custom_spirit_v2",
+  id: "custom_sprite_v2",
   name: t("tray.metaDefaultName"),
-  author: "PaceSpirit Studio User",
+  author: "PulseSprite Studio User",
   macosTemplate: false
 };
 
@@ -379,7 +379,7 @@ function markPackDirty(): void {
 }
 
 function updateHeaderBadges(): void {
-  el("hdr-pack-id").textContent = packMeta.id.trim() || "custom_spirit_v2";
+  el("hdr-pack-id").textContent = packMeta.id.trim() || "custom_sprite_v2";
   if (workspaceMode === "scene" && sceneEditor) {
     const dims = sceneEditor.getSceneDims();
     const count = sceneEditor.getSceneLayerCount();
@@ -1121,7 +1121,7 @@ function refreshExportSummary(): void {
 
 function doExportZip(): void {
   const built = getOrBuildPackResult();
-  const safeId = packMeta.id.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "custom_spirit_v2";
+  const safeId = packMeta.id.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "custom_sprite_v2";
   triggerZipDownload(safeId, built.zipBytes);
   showToast(t("toast.exportedZip", { id: safeId, kb: (built.zipBytes.length / 1024).toFixed(1) }));
 }
@@ -1147,7 +1147,7 @@ function applyLanguage(lang: StudioLang): void {
 
   const metaNameInp = el<HTMLInputElement>("meta-name");
   if (
-    metaNameInp.value === "芯灵水滴 (Studio 创作)" ||
+    metaNameInp.value === "PulseSprite水滴 (Studio 创作)" ||
     metaNameInp.value === "Aqua Droplet (Studio)"
   ) {
     packMeta.name = t("tray.metaDefaultName");

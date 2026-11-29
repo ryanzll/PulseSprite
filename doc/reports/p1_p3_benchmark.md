@@ -1,8 +1,8 @@
-# PaceSpirit (芯灵) - P3 低功耗模式资源实测报告模板
+# PulseSprite - P3 低功耗模式资源实测报告模板
 
 > **文档状态**：已实测定稿（2026-11-20，Windows 11 + Godot `v4.7.2` 独立运行态）  
 > **关联工具**：[measure_process.ps1](../../tools/measure_process.ps1)  
-> **目标项目**：PaceSpirit 芯灵（Godot 4.7.2 桌面硬件监控与系统托盘应用）
+> **目标项目**：PulseSprite（Godot 4.7.2 桌面硬件监控与系统托盘应用）
 
 ---
 
@@ -92,7 +92,7 @@ powershell -ExecutionPolicy Bypass -File "tools/measure_process.ps1" -Label "M5_
 
 ## 四、 决策阈值与调优红线
 
-为了确保 PaceSpirit 在长期后台运行（如 24 小时陪伴）时的极致省电与稳定性，特制定以下硬性决策阈值：
+为了确保 PulseSprite 在长期后台运行（如 24 小时陪伴）时的极致省电与稳定性，特制定以下硬性决策阈值：
 
 1. **CPU 占用增量阈值**：
    - **红线**：当低功耗模式下 CPU 平均占比 **> 0.5%** 时，判定为节能不达标，建议将目标帧率进一步压低至 **0.5fps – 1.0fps**，并排查是否有未休眠的 `_process()` 轮询或物理/粒子计算。

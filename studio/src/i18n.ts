@@ -2,7 +2,7 @@ import type { MoodTintLevel, TrayStateName } from "./core/types.ts";
 
 export type StudioLang = "zh-CN" | "en-US";
 
-const LANG_STORAGE_KEY = "pacespirit_studio_lang_v1";
+const LANG_STORAGE_KEY = "pulsesprite_studio_lang_v1";
 
 export function normalizeLang(raw?: string | null): StudioLang {
   if (typeof raw === "string" && raw.trim().toLowerCase().startsWith("en")) {
@@ -30,8 +30,8 @@ let currentLang: StudioLang = detectInitialLang();
 
 export const MESSAGES: Record<StudioLang, Record<string, string>> = {
   "zh-CN": {
-    "app.title": "PaceSpirit Studio · 芯灵角色创作台",
-    "hdr.brandSub": "芯灵场景创作台",
+    "app.title": "PulseSprite Studio · PulseSprite角色创作台",
+    "hdr.brandSub": "PulseSprite场景创作台",
     "hdr.wsAria": "创作模式",
     "hdr.langAria": "界面语言",
     "hdr.wsScene": "场景创作",
@@ -343,7 +343,7 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "tray.metaTitle": "Pack 元信息",
     "tray.metaId": "Pack ID",
     "tray.metaName": "显示名称",
-    "tray.metaDefaultName": "芯灵水滴 (Studio 创作)",
+    "tray.metaDefaultName": "PulseSprite水滴 (Studio 创作)",
     "tray.metaAuthor": "作者",
     "tray.metaMacos": "标记 macOS Template 适配",
     "tray.presetsTitle": "一键情景预设（同步右侧三通道绑定）",
@@ -376,7 +376,7 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "tray.fillColor": "固定水色",
     "tray.fillMin": "0% 起始值",
     "tray.fillMax": "100% 满格值",
-    "tray.exportTitle": "导出标准角色包 (兼容 PaceSpirit.exe 热加载)",
+    "tray.exportTitle": "导出标准角色包 (兼容 PulseSprite.exe 热加载)",
     "tray.exportStats": "5 状态 · {frames} 帧 × 3 尺寸 · 共 {files} 个文件 · ZIP 体积 {kb} KB",
     "tray.exportZipBtn": "导出 .zip 角色包",
     "tray.exportDirBtn": "导出到文件夹",
@@ -415,7 +415,7 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "modal.exportBlockedStats": "画布 {w}×{h} · {layers} 图层",
     "modal.exportSceneZip": "导出 .zip 场景包",
     "modal.exportManifestHtml": "<span>实时场景 <code>manifest.json</code> 预览</span>",
-    "modal.scDefaultName": "芯灵场景包",
+    "modal.scDefaultName": "PulseSprite场景包",
 
     "modal.ssTitle": "从多帧大图切帧（雪碧图）",
     "modal.ssDesc": "设定行列网格后，逐格点击即可按顺序挑选动画帧（支持 Shift 连选整段）",
@@ -467,16 +467,16 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "palette.eco_green": "生态渐变（绿→红）",
     "palette.custom": "自定义渐变（自选颜色与数值范围）",
 
-    "tpl.lv0.water_drop": "芯灵水滴 (官方默认)",
-    "tpl.lv0.cat_spirit": "青紫猫耳 (备选)",
+    "tpl.lv0.water_drop": "PulseSprite水滴 (官方默认)",
+    "tpl.lv0.cat_sprite": "青紫猫耳 (备选)",
     "tpl.lv0.cyber_orb": "核心视界机",
 
     "tpl.scene.star_aqua_tank.name": "星核水境（旋转星灵 · 温度变色 · 全宽水位 · 风车）",
     "tpl.scene.star_aqua_tank.desc": "五角星灵随 CPU 越忙转越快，颜色随温度由青→金→红渐变；全宽双层波浪水位线随内存平滑升降，右下四叶风车跟风扇转速（缺传感器自动跟温度）",
     "tpl.scene.natural_expression.name": "自然表情流（动作+变色+出汗）",
     "tpl.scene.natural_expression.desc": "不靠道具：奔跑看 CPU、身体变色看温度、额头汗量看内存，高热过载自动冒蒸汽/着火，低载打盹",
-    "tpl.scene.three_spirits.name": "三小灵排排坐（无主角多Spirit）",
-    "tpl.scene.three_spirits.desc": "左猫看 CPU、中水滴看内存并冒汗、右能量球看 GPU，互不干扰同时反映三路状态",
+    "tpl.scene.three_sprites.name": "三小灵排排坐（无主角多Sprite）",
+    "tpl.scene.three_sprites.desc": "左猫看 CPU、中水滴看内存并冒汗、右能量球看 GPU，互不干扰同时反映三路状态",
     "tpl.scene.desk_dashboard.name": "主角 + 左右挂件混搭",
     "tpl.scene.desk_dashboard.desc": "中间猫耳看 CPU+温度，左侧内存条随内存升降，右侧风车跟转速，额头随时冒汗",
 
@@ -521,7 +521,7 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "toast.stageImported": "已导入 {count} 帧到档位 {name}",
     "toast.saveEmptyBlocked": "当前空白画布暂无图层，请先新建至少 1 个图层后再保存配置",
     "toast.savedWithEmptyLayer": "已保存完整配置 {id}.zip ({kb} KB，含未加帧空图层，可随时点击「打开配置」继续编辑)",
-    "toast.savedPack": "已保存完整配置 {id}.zip ({kb} KB，可直接导入 Studio 或 PaceSpirit.exe)",
+    "toast.savedPack": "已保存完整配置 {id}.zip ({kb} KB，可直接导入 Studio 或 PulseSprite.exe)",
     "toast.loadedClassicNote": "（由经典托盘包自动转为 64×64 场景）",
     "toast.loadedConfig": "已加载配置「{name}」{note}：{layers} 个图层 · 共 {frames} 帧 ({source})",
     "toast.loadConfigFailed": "加载配置失败：{err}",
@@ -531,7 +531,7 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "toast.exportedSceneDir": "已写入目录，共 {count} 个文件"
   },
   "en-US": {
-    "app.title": "PaceSpirit Studio · Character & Scene Workbench",
+    "app.title": "PulseSprite Studio · Character & Scene Workbench",
     "hdr.brandSub": "Scene & Pack Workbench",
     "hdr.wsAria": "Workspace Mode",
     "hdr.langAria": "Language",
@@ -877,7 +877,7 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "tray.fillColor": "Water Color",
     "tray.fillMin": "0% Min Value",
     "tray.fillMax": "100% Max Value",
-    "tray.exportTitle": "Export Pack v2 (Hot-reloadable in PaceSpirit.exe)",
+    "tray.exportTitle": "Export Pack v2 (Hot-reloadable in PulseSprite.exe)",
     "tray.exportStats": "5 states · {frames} frames × 3 sizes · {files} files · ZIP {kb} KB",
     "tray.exportZipBtn": "Export .zip Pack",
     "tray.exportDirBtn": "Export to Folder",
@@ -891,7 +891,7 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "modal.startBlankDesc": "Choose custom dimensions, then upload transparent PNG frames, GIFs, or static images layer by layer.",
     "modal.size64": "64×64 (Single)",
     "modal.size96": "96×64 (Companion)",
-    "modal.size160": "160×64 (Multi-Spirit)",
+    "modal.size160": "160×64 (Multi-Sprite)",
     "modal.startW": "Width (px)",
     "modal.startH": "Height (px)",
     "modal.startBlankBtn": "Create Blank Canvas",
@@ -916,7 +916,7 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "modal.exportBlockedStats": "Canvas {w}×{h} · {layers} layers",
     "modal.exportSceneZip": "Export Scene .zip",
     "modal.exportManifestHtml": "<span>Live Scene <code>manifest.json</code> Preview</span>",
-    "modal.scDefaultName": "PaceSpirit Scene Pack",
+    "modal.scDefaultName": "PulseSprite Scene Pack",
 
     "modal.ssTitle": "Slice Sprite Sheet into Frames",
     "modal.ssDesc": "Set grid rows/columns, then click cells in order to pick frames (Shift+Click selects a range)",
@@ -969,19 +969,19 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "palette.custom": "Custom Gradient (Custom Stops)",
 
     "tpl.lv0.water_drop": "Aqua Droplet (Default)",
-    "tpl.lv0.cat_spirit": "Violet Cat Spirit",
+    "tpl.lv0.cat_sprite": "Violet Cat Sprite",
     "tpl.lv0.cyber_orb": "Cyber Visor Orb",
 
     "tpl.scene.star_aqua_tank.name": "Star Aqua Tank (Spinning Star · Thermal Tint · Waterline · Pinwheel)",
-    "tpl.scene.star_aqua_tank.desc": "Star spirit spins faster with CPU load and shifts cyan→gold→red with temp; full-width dual wave waterline tracks RAM; pinwheel tracks fan RPM (or CPU temp fallback)",
+    "tpl.scene.star_aqua_tank.desc": "Star sprite spins faster with CPU load and shifts cyan→gold→red with temp; full-width dual wave waterline tracks RAM; pinwheel tracks fan RPM (or CPU temp fallback)",
     "tpl.scene.natural_expression.name": "Natural Expressions (Motion + Tint + Sweat)",
     "tpl.scene.natural_expression.desc": "Prop-free: speed tracks CPU, body tint tracks temp, sweat tracks RAM, high heat triggers steam/fire, low load triggers Zzz nap",
-    "tpl.scene.three_spirits.name": "Three Spirits Side-by-Side",
-    "tpl.scene.three_spirits.desc": "Left cat tracks CPU, center droplet tracks RAM + sweat, right orb tracks GPU independently",
+    "tpl.scene.three_sprites.name": "Three Sprites Side-by-Side",
+    "tpl.scene.three_sprites.desc": "Left cat tracks CPU, center droplet tracks RAM + sweat, right orb tracks GPU independently",
     "tpl.scene.desk_dashboard.name": "Hero + Side Widgets",
     "tpl.scene.desk_dashboard.desc": "Center cat tracks CPU + temp, left RAM bar tracks memory, right pinwheel tracks fan RPM, forehead sweats under load",
 
-    "asset.hero_star_spin": "Spinning Star Spirit (12f)",
+    "asset.hero_star_spin": "Spinning Star Sprite (12f)",
     "asset.hero_drop": "Aqua Droplet",
     "asset.hero_cat": "Violet Cat",
     "asset.hero_orb": "Cyber Energy Orb",
@@ -1022,7 +1022,7 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "toast.stageImported": "Imported {count} frame(s) into stage {name}",
     "toast.saveEmptyBlocked": "Canvas has no layers yet. Add at least 1 layer before saving.",
     "toast.savedWithEmptyLayer": "Saved config {id}.zip ({kb} KB, includes empty layers; reopen anytime via \"Open Config\")",
-    "toast.savedPack": "Saved config {id}.zip ({kb} KB, ready for Studio or PaceSpirit.exe)",
+    "toast.savedPack": "Saved config {id}.zip ({kb} KB, ready for Studio or PulseSprite.exe)",
     "toast.loadedClassicNote": " (auto-converted from classic tray pack to 64×64 scene)",
     "toast.loadedConfig": "Loaded \"{name}\"{note}: {layers} layers · {frames} frames ({source})",
     "toast.loadConfigFailed": "Failed to load config: {err}",

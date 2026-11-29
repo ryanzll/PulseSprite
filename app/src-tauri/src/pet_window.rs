@@ -1,5 +1,5 @@
 use crate::i18n::{self, AppLanguage};
-use pacespirit_core::RgbaImage;
+use pulsesprite_core::RgbaImage;
 use std::sync::mpsc::Receiver;
 
 #[derive(Debug, Clone)]
@@ -56,7 +56,7 @@ pub fn clamp_pet_position(
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use pacespirit_core::rgba_to_premultiplied_bgra;
+    use pulsesprite_core::rgba_to_premultiplied_bgra;
     use std::cell::RefCell;
     use std::collections::VecDeque;
     use std::ffi::c_void;
@@ -686,7 +686,7 @@ mod imp {
                             return;
                         }
                     };
-                    let class_name = w!("PaceSpirit_FloatingPetWindow");
+                    let class_name = w!("PulseSprite_FloatingPetWindow");
                     let cursor = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
                     let wc = WNDCLASSEXW {
                         cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -708,7 +708,7 @@ mod imp {
                     let hwnd_res = CreateWindowExW(
                         ex_style,
                         class_name,
-                        w!("PaceSpirit 芯灵悬浮小灵"),
+                        w!("PulseSprite Floating Pet"),
                         WS_POPUP,
                         init.x.unwrap_or(100),
                         init.y.unwrap_or(100),
@@ -814,7 +814,7 @@ mod imp {
     use std::sync::mpsc;
 
     // Platform adapter stub: future macOS builds implement `NSPanel` + `CALayer(CGImage)` here
-    // while reusing 100% of `pacespirit_core::pet_renderer`.
+    // while reusing 100% of `pulsesprite_core::pet_renderer`.
     pub struct PetWindowHandle;
 
     impl PetWindowHandle {

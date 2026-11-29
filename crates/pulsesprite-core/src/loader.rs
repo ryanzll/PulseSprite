@@ -278,7 +278,7 @@ pub fn scan_available_packs(roots: &[PathBuf]) -> Vec<PackSummary> {
         }
     }
 
-    packs.sort_by(|a, b| match (a.id == "spirit_aqua_star", b.id == "spirit_aqua_star") {
+    packs.sort_by(|a, b| match (a.id == "sprite_aqua_star", b.id == "sprite_aqua_star") {
         (true, false) => std::cmp::Ordering::Less,
         (false, true) => std::cmp::Ordering::Greater,
         _ => a.id.cmp(&b.id),
@@ -598,7 +598,7 @@ mod tests {
 
     #[test]
     fn extracts_stored_and_deflated_zip_packs_with_top_folder() {
-        let png_bytes = include_bytes!("../../../assets/packs/spirit_aqua_star/tray/16/base/calm_01.png");
+        let png_bytes = include_bytes!("../../../assets/packs/sprite_aqua_star/tray/16/base/calm_01.png");
         let manifest = br#"{
           "schema_version": 2,
           "id": "zip_test_pack",
@@ -615,7 +615,7 @@ mod tests {
             ("zip_test_pack/tray/16/base/calm_01.png", png_bytes, false),
         ]);
 
-        let tmp = std::env::temp_dir().join("pacespirit_zip_test_pack.zip");
+        let tmp = std::env::temp_dir().join("pulsesprite_zip_test_pack.zip");
         fs::write(&tmp, zip_bytes).unwrap();
         let fallback = RgbaImage::new_transparent(16, 16);
         let mut loaded = load_pack_from_path(&tmp, 16, 16, false, fallback).expect("zip pack loads");
@@ -638,7 +638,7 @@ mod tests {
 
     #[test]
     fn loads_zip_pack_with_multi_layer_scene_and_tray_assets() {
-        let png_bytes = include_bytes!("../../../assets/packs/spirit_aqua_star/tray/32/base/calm_01.png");
+        let png_bytes = include_bytes!("../../../assets/packs/sprite_aqua_star/tray/32/base/calm_01.png");
         let manifest = br#"{
           "schema_version": 2,
           "id": "scene_zip_test",
@@ -653,8 +653,8 @@ mod tests {
             "height": 64,
             "layers": [
               {
-                "id": "spirit_a",
-                "name": "Left Spirit",
+                "id": "sprite_a",
+                "name": "Left Sprite",
                 "x": 0,
                 "y": 0,
                 "frames": [{ "file": "a1.png", "ms": 400 }],
@@ -670,10 +670,10 @@ mod tests {
             ("scene_zip_test/manifest.json", manifest, true),
             ("scene_zip_test/tray/16/base/calm_01.png", png_bytes, false),
             ("scene_zip_test/tray/32/base/calm_01.png", png_bytes, false),
-            ("scene_zip_test/scene/layers/spirit_a/a1.png", png_bytes, false),
+            ("scene_zip_test/scene/layers/sprite_a/a1.png", png_bytes, false),
         ]);
 
-        let tmp = std::env::temp_dir().join("pacespirit_scene_zip_test.zip");
+        let tmp = std::env::temp_dir().join("pulsesprite_scene_zip_test.zip");
         fs::write(&tmp, zip_bytes).unwrap();
         let fallback = RgbaImage::new_transparent(16, 16);
         let loaded = load_pack_from_path(&tmp, 16, 16, false, fallback).expect("scene zip loads");
@@ -683,25 +683,25 @@ mod tests {
         let scene = loaded.scene.expect("loaded.scene should be Some");
         assert_eq!(scene.def.width, 128);
         assert_eq!(scene.def.height, 64);
-        assert_eq!(scene.layer_frames["spirit_a"].len(), 1);
+        assert_eq!(scene.layer_frames["sprite_a"].len(), 1);
     }
 
     #[test]
-    fn loads_real_disk_pack_spirit_aqua_star_and_renders() {
+    fn loads_real_disk_pack_sprite_aqua_star_and_renders() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..")
             .join("assets")
             .join("packs");
         let found = scan_available_packs(&[root.clone()]);
-        assert_eq!(found.first().map(|p| p.id.as_str()), Some("spirit_aqua_star"));
-        assert!(found.iter().any(|p| p.id == "spirit_aqua_star" && p.has_scene));
+        assert_eq!(found.first().map(|p| p.id.as_str()), Some("sprite_aqua_star"));
+        assert!(found.iter().any(|p| p.id == "sprite_aqua_star" && p.has_scene));
 
         let fallback = RgbaImage::new_transparent(16, 16);
-        let loaded = load_pack_from_path(&root.join("spirit_aqua_star"), 16, 16, false, fallback)
-            .expect("spirit_aqua_star should load");
-        assert_eq!(loaded.manifest.id, "spirit_aqua_star");
-        let scene = loaded.scene.as_ref().expect("spirit_aqua_star must contain scene");
+        let loaded = load_pack_from_path(&root.join("sprite_aqua_star"), 16, 16, false, fallback)
+            .expect("sprite_aqua_star should load");
+        assert_eq!(loaded.manifest.id, "sprite_aqua_star");
+        let scene = loaded.scene.as_ref().expect("sprite_aqua_star must contain scene");
         assert_eq!(scene.def.width, 64);
         assert_eq!(scene.def.height, 64);
         assert_eq!(scene.def.layers.len(), 5);

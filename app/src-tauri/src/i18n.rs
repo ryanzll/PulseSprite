@@ -68,9 +68,9 @@ pub struct NativeStrings {
 }
 
 const ZH_CN: NativeStrings = NativeStrings {
-    settings_window_title: "PaceSpirit - 设置",
-    tray_init_tooltip: "PaceSpirit | 初始化中...",
-    tray_brand: "PaceSpirit",
+    settings_window_title: "PulseSprite - 设置",
+    tray_init_tooltip: "PulseSprite | 初始化中...",
+    tray_brand: "PulseSprite",
     menu_settings: "打开设置",
     menu_pet_hide: "隐藏悬浮窗",
     menu_pet_show: "显示悬浮窗",
@@ -99,9 +99,9 @@ const ZH_CN: NativeStrings = NativeStrings {
 };
 
 const EN_US: NativeStrings = NativeStrings {
-    settings_window_title: "PaceSpirit - Settings",
-    tray_init_tooltip: "PaceSpirit | Initializing...",
-    tray_brand: "PaceSpirit",
+    settings_window_title: "PulseSprite - Settings",
+    tray_init_tooltip: "PulseSprite | Initializing...",
+    tray_brand: "PulseSprite",
     menu_settings: "Open Settings",
     menu_pet_hide: "Hide Floating Window",
     menu_pet_show: "Show Floating Window",

@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/pacespirit-telemetry",
-    "crates/pacespirit-core",
+    "crates/pulsesprite-telemetry",
+    "crates/pulsesprite-core",
     "app/src-tauri",
 ]
 

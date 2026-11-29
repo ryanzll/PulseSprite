@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Capability for the on-demand PaceSpirit settings window","local":true,"windows":["settings"],"permissions":["core:default"]}}
+{"default":{"identifier":"default","description":"Capability for the on-demand PulseSprite settings window","local":true,"windows":["settings"],"permissions":["core:default"]}}

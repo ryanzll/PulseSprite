@@ -9,11 +9,11 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $DistDir = Join-Path $RepoRoot "dist\windows"
-$ClientZip = Join-Path $DistDir "PaceSpirit-v$Version-win64-portable.zip"
-$StudioZip = Join-Path $DistDir "PaceSpirit-Studio-v$Version-web.zip"
+$ClientZip = Join-Path $DistDir "PulseSprite-v$Version-win64-portable.zip"
+$StudioZip = Join-Path $DistDir "PulseSprite-Studio-v$Version-web.zip"
 $SumsFile = Join-Path $DistDir "SHA256SUMS.txt"
 
-$tmpRoot = Join-Path $env:TEMP ("pacespirit_win_verify_" + $PID)
+$tmpRoot = Join-Path $env:TEMP ("pulsesprite_win_verify_" + $PID)
 $tempCertThumbprint = $null
 $proc1 = $null
 $proc3 = $null
@@ -25,8 +25,8 @@ try {
 
     # 0. Verify SHA256SUMS & binary/package decoupling
     $sumLines = Get-Content $SumsFile
-    $expectedClient = ($sumLines | Where-Object { $_ -match "PaceSpirit-v$Version-win64-portable\.zip$" } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
-    $expectedStudio = ($sumLines | Where-Object { $_ -match "PaceSpirit-Studio-v$Version-web\.zip$" } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
+    $expectedClient = ($sumLines | Where-Object { $_ -match "PulseSprite-v$Version-win64-portable\.zip$" } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
+    $expectedStudio = ($sumLines | Where-Object { $_ -match "PulseSprite-Studio-v$Version-web\.zip$" } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
     $actualClient = (Get-FileHash $ClientZip -Algorithm SHA256).Hash
     $actualStudio = (Get-FileHash $StudioZip -Algorithm SHA256).Hash
     if ($actualClient -ne $expectedClient) { throw "Client zip SHA256 mismatch" }
@@ -35,8 +35,8 @@ try {
     $clientArchive = [System.IO.Compression.ZipFile]::OpenRead($ClientZip)
     try {
         $entryNames = $clientArchive.Entries | ForEach-Object { $_.FullName -replace '\\', '/' }
-        if (-not ($entryNames -contains "PaceSpirit.exe")) { throw "Portable zip missing PaceSpirit.exe" }
-        if (-not ($entryNames -contains "packs/spirit_aqua_star/manifest.json")) { throw "Portable zip missing spirit_aqua_star" }
+        if (-not ($entryNames -contains "PulseSprite.exe")) { throw "Portable zip missing PulseSprite.exe" }
+        if (-not ($entryNames -contains "packs/sprite_aqua_star/manifest.json")) { throw "Portable zip missing sprite_aqua_star" }
         $forbidden = $entryNames | Where-Object { $_ -match '(^|/)studio/' -or $_ -match '\.(ts|tsx)$' -or $_ -match 'vite' }
         if ($forbidden) { throw "Portable zip must not contain Studio assets: $($forbidden -join ', ')" }
     } finally {
@@ -52,19 +52,19 @@ try {
     [System.IO.Compression.ZipFile]::ExtractToDirectory($ClientZip, $clientDir)
     [System.IO.Compression.ZipFile]::ExtractToDirectory($StudioZip, $studioDir)
 
-    $portableExe = Join-Path $clientDir "PaceSpirit.exe"
+    $portableExe = Join-Path $clientDir "PulseSprite.exe"
     $exeSizeBytes = (Get-Item $portableExe).Length
     if ($exeSizeBytes -gt 5 * 1024 * 1024) {
-        throw "Portable PaceSpirit.exe exceeds 5 MiB limit: $exeSizeBytes bytes"
+        throw "Portable PulseSprite.exe exceeds 5 MiB limit: $exeSizeBytes bytes"
     }
 
-    # Ensure no existing PaceSpirit instance blocks mutex test
-    $preExisting = Get-Process -Name "PaceSpirit" -ErrorAction SilentlyContinue
+    # Ensure no existing PulseSprite instance blocks mutex test
+    $preExisting = Get-Process -Name "PulseSprite" -ErrorAction SilentlyContinue
     if ($preExisting) {
-        throw "An existing PaceSpirit process is running (PID $($preExisting.Id -join ',')); stop it before running single-instance verification."
+        throw "An existing PulseSprite process is running (PID $($preExisting.Id -join ',')); stop it before running single-instance verification."
     }
 
-    # 1. Clean portable startup (bundled packs/spirit_aqua_star + working set check)
+    # 1. Clean portable startup (bundled packs/sprite_aqua_star + working set check)
     $info1 = Join-Path $tmpRoot "bench1.json"
     $proc1 = Start-Process -FilePath $portableExe -ArgumentList @("--bench-paused", "--disable-telemetry", "--bench-info-out=$info1") -PassThru
     $deadline1 = (Get-Date).AddSeconds(10)
@@ -72,7 +72,7 @@ try {
     if (-not (Test-Path $info1)) { throw "Test 1 failed: bench1.json not created" }
     $json1 = Get-Content $info1 -Raw | ConvertFrom-Json
     if ($json1.is_fallback -ne $false) { throw "Test 1 failed: is_fallback is true" }
-    if ($json1.pack_id -ne "spirit_aqua_star") { throw "Test 1 failed: expected spirit_aqua_star, got $($json1.pack_id)" }
+    if ($json1.pack_id -ne "sprite_aqua_star") { throw "Test 1 failed: expected sprite_aqua_star, got $($json1.pack_id)" }
     if ($json1.loaded_raw_frames -le 0) { throw "Test 1 failed: loaded_raw_frames <= 0" }
     Start-Sleep -Milliseconds 500
     $proc1.Refresh()
@@ -168,11 +168,11 @@ fs.writeFileSync(outPath, built.zipBytes);
             Where-Object { $_.FullName -match '\\x64\\' } |
             Select-Object -First 1 -ExpandProperty FullName
         if (-not $signtool) { throw "Test 5 failed: x64 signtool.exe not found" }
-        $signCopy = Join-Path $tmpRoot "PaceSpirit_sign_check.exe"
+        $signCopy = Join-Path $tmpRoot "PulseSprite_sign_check.exe"
         Copy-Item $portableExe $signCopy
-        $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=PaceSpirit Dev Test" -CertStoreLocation "Cert:\CurrentUser\My"
+        $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=PulseSprite Dev Test" -CertStoreLocation "Cert:\CurrentUser\My"
         $tempCertThumbprint = $cert.Thumbprint
-        & $signtool sign /sha1 $tempCertThumbprint /fd SHA256 /d "PaceSpirit Dev Test" $signCopy | Out-Null
+        & $signtool sign /sha1 $tempCertThumbprint /fd SHA256 /d "PulseSprite Dev Test" $signCopy | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Test 5 failed: signtool sign failed" }
         $sigInfo = Get-AuthenticodeSignature -FilePath $signCopy
         if (-not $sigInfo.SignerCertificate -or $sigInfo.SignerCertificate.Thumbprint -ne $tempCertThumbprint) {
@@ -187,7 +187,7 @@ fs.writeFileSync(outPath, built.zipBytes);
     # 6. Studio Offline Web Package Check
     $studioHtml = Join-Path $studioDir "index.html"
     $studioPs1 = Join-Path $studioDir "start_studio.ps1"
-    $studioBat = Join-Path $studioDir "Open_PaceSpirit_Studio.bat"
+    $studioBat = Join-Path $studioDir "Open_PulseSprite_Studio.bat"
     $studioReadme = Join-Path $studioDir "README_STUDIO.txt"
     $studioJs = Get-ChildItem (Join-Path $studioDir "assets") -Filter "*.js" -ErrorAction SilentlyContinue
     $studioCss = Get-ChildItem (Join-Path $studioDir "assets") -Filter "*.css" -ErrorAction SilentlyContinue

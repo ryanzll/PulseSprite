@@ -346,7 +346,7 @@ pub fn parse_manifest_json(raw_json: &str) -> Result<PackManifestV2, String> {
                 schema_version: 1,
                 id,
                 name,
-                author: root.author.unwrap_or_else(|| "PaceSpirit v1".to_string()),
+                author: root.author.unwrap_or_else(|| "PulseSprite v1".to_string()),
                 capabilities: PackCapabilities {
                     has_tray: true,
                     has_pet: false,
@@ -406,9 +406,9 @@ mod tests {
     fn parses_v2_manifest_from_plan_spec() {
         let json = r#"{
           "schema_version": 2,
-          "id": "spirit_default_v2",
-          "name": "芯灵默认水滴 (v2)",
-          "author": "PaceSpirit Team",
+          "id": "sprite_default_v2",
+          "name": "PulseSprite默认水滴 (v2)",
+          "author": "PulseSprite Team",
           "capabilities": { "has_tray": true, "has_pet": false },
           "tray": {
             "sizes": [16, 24, 32],

@@ -385,8 +385,8 @@ input[type="range"] {
   background: rgba(21, 77, 76, 0.35);
 }
 
-/* ==================== ORTHOGONAL SPIRIT WORKSPACE ==================== */
-.spirit-workspace {
+/* ==================== ORTHOGONAL SPRITE WORKSPACE ==================== */
+.sprite-workspace {
   display: grid;
   grid-template-columns: 104px 1fr;
   gap: 14px;
@@ -1366,7 +1366,7 @@ input[type="range"] {
 
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 780px) {
-  .spirit-workspace {
+  .sprite-workspace {
     grid-template-columns: 1fr;
   }
 

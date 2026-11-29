@@ -6,7 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using LibreHardwareMonitor.Hardware;
 
-namespace PaceSpiritSensorHelper;
+namespace PulseSpriteSensorHelper;
 
 internal sealed class UpdateVisitor : IVisitor
 {
@@ -27,7 +27,7 @@ internal sealed class UpdateVisitor : IVisitor
 
 internal static class Program
 {
-    private const string MutexName = @"Global\PaceSpirit_SensorHelper_V1";
+    private const string MutexName = @"Global\PulseSprite_SensorHelper_V1";
     private const ushort DefaultPort = 28985;
 
     private sealed record FanEntry(string parent, string label, int rpm);
@@ -90,7 +90,7 @@ internal static class Program
 
         var visitor = new UpdateVisitor();
         byte[] initialBytes = Encoding.UTF8.GetBytes(
-            JsonSerializer.Serialize(new SensorPayload(1, "PaceSpiritSensorHelper (PawnIO)", true, [], []))
+            JsonSerializer.Serialize(new SensorPayload(1, "PulseSpriteSensorHelper (PawnIO)", true, [], []))
         );
         byte[] latestJsonBytes = initialBytes;
 
@@ -110,7 +110,7 @@ internal static class Program
                     {
                         CollectHardware(hw, hw.Name, fans, temps);
                     }
-                    var payload = new SensorPayload(1, "PaceSpiritSensorHelper (PawnIO)", true, fans, temps);
+                    var payload = new SensorPayload(1, "PulseSpriteSensorHelper (PawnIO)", true, fans, temps);
                     Volatile.Write(ref latestJsonBytes, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload)));
                 }
                 catch

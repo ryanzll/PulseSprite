@@ -1,5 +1,5 @@
 use crate::config::{SensorSourceConfig, SensorSourcePreference};
-use pacespirit_telemetry::{SensorBridgeConfig, TelemetrySnapshot};
+use pulsesprite_telemetry::{SensorBridgeConfig, TelemetrySnapshot};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -77,7 +77,7 @@ impl SensorRuntimeTracker {
             if let Some(m) = snap.metrics.get(key) {
                 if m.available {
                     let s = m.source.as_str();
-                    if s.contains("PaceSpiritSensorHelper")
+                    if s.contains("PulseSpriteSensorHelper")
                         || s.contains("HWiNFO")
                         || s.contains("LibreHardwareMonitor")
                         || s.contains("OpenHardwareMonitor")
@@ -90,7 +90,7 @@ impl SensorRuntimeTracker {
         }
 
         if let Some(src) = chosen_src {
-            if src.contains("PaceSpiritSensorHelper") {
+            if src.contains("PulseSpriteSensorHelper") {
                 self.last_active_source = "builtin_helper".to_string();
                 self.last_active_source_label = src;
             } else {
@@ -169,7 +169,7 @@ mod imp {
     use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 
-    const HELPER_EXE_NAME: &str = "PaceSpiritSensorHelper.exe";
+    const HELPER_EXE_NAME: &str = "PulseSpriteSensorHelper.exe";
     const PAWNIO_SETUP_URL: &str =
         "https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe";
     const PAWNIO_RELEASES_URL: &str = "https://github.com/namazso/PawnIO.Setup/releases";
@@ -258,7 +258,7 @@ mod imp {
     fn pawnio_cache_path() -> PathBuf {
         dirs::data_local_dir()
             .unwrap_or_else(std::env::temp_dir)
-            .join("PaceSpirit")
+            .join("PulseSprite")
             .join("PawnIO_setup.exe")
     }
 
@@ -361,7 +361,7 @@ mod imp {
         }
         let exe = find_helper_exe().ok_or_else(|| {
             format!(
-                "{HELPER_EXE_NAME} not found in PaceSpirit.exe directory"
+                "{HELPER_EXE_NAME} not found in PulseSprite.exe directory"
             )
         })?;
         let args = format!("--port {port} --parent-pid {}", std::process::id());
@@ -373,7 +373,7 @@ mod imp {
             }
             thread::sleep(Duration::from_millis(200));
         }
-        Err("PaceSpiritSensorHelper started but did not respond on loopback port in time".to_string())
+        Err("PulseSpriteSensorHelper started but did not respond on loopback port in time".to_string())
     }
 
     pub fn stop_sensor_helper(port: u16) {
@@ -510,7 +510,7 @@ mod imp {
         false
     }
     pub fn start_sensor_helper(_port: u16) -> Result<(), String> {
-        Err("PaceSpiritSensorHelper is only supported on Windows".to_string())
+        Err("PulseSpriteSensorHelper is only supported on Windows".to_string())
     }
     pub fn stop_sensor_helper(_port: u16) {}
     pub fn install_pawnio() -> Result<bool, String> {
