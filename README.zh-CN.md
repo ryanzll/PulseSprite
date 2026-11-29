@@ -2,7 +2,53 @@
 
 # PulseSprite
 
-轻量级跨平台（Windows / macOS）桌面系统状态监控小精灵：由 **Rust/Tauri 桌面客户端**（原生系统托盘 + 分层透明桌宠）与独立静态 Web **PulseSprite Studio** 角色动画工坊组成。
+跨平台（Windows / macOS）桌面系统状态小精灵，基于 Rust/Tauri。它把硬件状态变成角色：外观与特效由你定义，再绑定到任意指标——CPU、内存、温度、风扇等。桌面端以系统托盘或透明置顶桌宠呈现；**PulseSprite Studio** 是可视化的角色包与绑定编辑器。
+
+## 动态演示
+
+以下使用内置 `sprite_aqua_star` 角色包与特效库。所有动画都可以在 Studio 中重新绑定到其他硬件指标。
+
+**桌面角色**
+
+![PulseSprite 桌面角色响应模拟系统负载](doc/media/pet-demo.gif)
+
+| 动画 | 对应硬件状态 | 内置绑定 |
+| :--- | :--- | :--- |
+| 水箱水位 | 内存占用 | `mem.usage`，0–100% |
+| 星核转速 | CPU 负载 | `cpu.usage`，0.5–4 fps |
+| 星核本体颜色 | CPU 温度 | `temp.cpu`，40°C 青 → 85°C 红 |
+| 风车 | 风扇转速 | `fan.cpu`（回退 `temp.cpu`），2.8–10 fps |
+
+**叠加特效** — 8 类 × 5 级，作为桌面角色的场景图层使用（16–32 px 托盘图标不支持）；每类都可绑定到不同硬件状态：出汗 → CPU/内存负载，蒸汽 → 温度，火焰 → CPU/GPU 负载或温度，打盹 → 低负载，晕眩 → 内存/过载，电流 → GPU/网络/磁盘，压力 → CPU/高温，开心 → 电量/恢复。
+
+![叠加特效库](doc/media/overlay-effects.gif)
+
+**托盘图标状态**
+
+单个托盘图标在模拟负载下的表现；图标背后的蓝色水位 = 内存占用（0–8 档，可重绑）。
+
+![托盘图标状态动画](doc/media/tray-states.gif)
+
+| 动画 | 对应硬件状态 | 内置行为 |
+| :--- | :--- | :--- |
+| 本体循环速度 | CPU 负载 | < 30% 约 2.4 fps；30–70% 约 3.1 fps；≥ 70% 约 4.0 fps |
+| 背景水位条 | 内存占用 | 0–8 档，绘制在图标背后 |
+| 高温配色 / 热帧 | CPU 温度 | 65–80°C 暖色染色；≥ 80°C 使用橙红热帧（需告警或绑定启用） |
+
+## 与其他工具的区别
+
+桌宠播放固定脚本，监控工具只显示数字。PulseSprite 让你定义任意视觉表现，再绑定到任意指标——在托盘或桌面上运行。
+
+| | 传统桌宠 | 桌面监控组件 | PulseSprite |
+| :--- | :--- | :--- | :--- |
+| 实时数据驱动画面 | 否 | 多为图表与仪表 | **帧、速度、染色与填充** |
+| 自定义角色与特效 | 手改脚本 | 皮肤/插件 | **可视化 Studio + `.zip` 角色包** |
+| 运行位置 | 仅桌面 | 桌面组件 | **托盘优先，桌宠可选** |
+| 占用与平台 | 不一 | 不一 | **Rust/Tauri，Windows + macOS** |
+
+- **任意绑定** —— CPU 控制动画速度、内存控制填充、温度控制染色、风扇控制道具，支持线性/分段映射。
+- **托盘优先、轻量** —— 16–32 px 动画图标，带 tooltip 与右键菜单；桌宠为主动开启的增强层。
+- **离线自包含** —— 无账号、无云端、无内置游戏引擎。
 
 ## 目录结构
 
@@ -12,11 +58,13 @@
 | `app/` | Tauri 桌面端宿主应用（跨平台系统托盘、悬浮透明桌宠窗口、设置界面与 `.zip` 皮肤包热加载；Windows 下使用 Win32 窗口层） |
 | `studio/` | 独立的 PulseSprite Studio 前端工程（`npm --prefix studio run build` 构建至 `studio/dist/`，支持透明画布编排、8 类 5 级特效、自定义渐变及完整配置 `.zip` 保存/加载） |
 | `assets/` | 项目视觉资产：`assets/packs/` 存放内置成品角色包（默认 `sprite_aqua_star`），`assets/overlay_effects/` 存放 8 类 × 5 级纯透明叠加特效库 |
-| `tools/` | 开发与发布辅助工具：`tools/open_studio.bat`（一键启动 Studio）、`tools/build/`（Windows 打包与校验）、`tools/generators/`（资源生成脚本）、`tools/bench/`（性能与内存基准脚本） |
+| `tools/` | 开发与发布辅助工具：`tools/open_studio.bat`（Windows 一键启动 Studio）、`tools/build/`（Windows 打包与校验）、`tools/generators/`（资源生成脚本）、`tools/bench/`（性能与内存基准脚本）、`tools/sensor-helper/`（基于 LibreHardwareMonitor 的 Windows 风扇/温度桥接助手） |
 | `doc/` | 设计文档、开发总结与基准测试报告（`doc/reports/`） |
-| `dist/` | 发行打包输出产物（`dist/windows/` 便携客户端与 Studio 离线包） |
+| `dist/` | 生成的发行产物（`dist/windows/` 便携客户端与 Studio 离线包） |
 
 ## 常用命令
+
+以下命令使用 Windows Shell 语法；`npm` 与 `cargo` 命令在 macOS 上同样适用（路径改用正斜杠）。
 
 ```powershell
 # 启动 PulseSprite Studio（本地静态服务）

@@ -2,7 +2,53 @@
 
 # PulseSprite
 
-A lightweight cross-platform desktop system-status sprite for Windows and macOS, built from a **Rust/Tauri desktop client** (native system tray + layered transparent desktop pet) and **PulseSprite Studio**, a standalone static web workshop for character animation.
+A cross-platform (Windows / macOS) desktop system-status sprite built with Rust/Tauri. It turns hardware state into a character: you decide how it looks and what effects it plays, then bind them to any metric — CPU, memory, temperature, fan, and more. The desktop client shows it in the tray or as a transparent, always-on-top sprite; **PulseSprite Studio** is the visual editor for packs and bindings.
+
+## Demo
+
+The demos below use the built-in `sprite_aqua_star` pack and effect library. Every animation can be re-bound to a different hardware metric in Studio.
+
+**Desktop sprite**
+
+![PulseSprite desktop sprite reacting to simulated system load](doc/media/pet-demo.gif)
+
+| Animation | Hardware state | Built-in binding |
+| :--- | :--- | :--- |
+| Water fill | Memory usage | `mem.usage`, 0–100% |
+| Star spin speed | CPU load | `cpu.usage`, 0.5–4 fps |
+| Star body color | CPU temperature | `temp.cpu`, 40 °C cyan → 85 °C red |
+| Pinwheel | Fan speed | `fan.cpu` (fallback `temp.cpu`), 2.8–10 fps |
+
+**Overlay effects** — 8 categories × 5 levels, used as layers in the desktop sprite's scene (not available in the 16–32 px tray icon); each can be bound to a hardware state: sweat → CPU/memory load, steam → temperature, fire aura → CPU/GPU load or temperature, sleep → low load, dizzy → memory/overload, electric spark → GPU/network/disk, stress → CPU/high temp, happy sparkle → battery/recovery.
+
+![Overlay effects library](doc/media/overlay-effects.gif)
+
+**Tray icon states**
+
+One tray icon over a simulated workload; the blue waterline behind it is memory usage (0–8 levels, rebindable).
+
+![Animated tray icon states](doc/media/tray-states.gif)
+
+| Animation | Hardware state | Built-in behavior |
+| :--- | :--- | :--- |
+| Body loop speed | CPU load | ~2.4 fps below 30%, ~3.1 fps at 30–70%, ~4.0 fps above 70% |
+| Background waterline | Memory usage | 0–8 fill levels drawn behind the icon |
+| Hot coloring / hot frames | CPU temperature | warm tint at 65–80 °C; orange-red frames at ≥ 80 °C (via alerts or bindings) |
+
+## Why PulseSprite
+
+Desktop pets play fixed scripts; system monitors show numbers. PulseSprite lets you define any visual and bind it to any metric — then run it in the tray or on the desktop.
+
+| | Scripted pets | Monitoring widgets | PulseSprite |
+| :--- | :--- | :--- | :--- |
+| Live data drives the visuals | No | Mostly graphs and gauges | **Frames, speed, tint and fill** |
+| Custom character and effects | Edit scripts by hand | Skins/plugins | **Visual Studio + `.zip` packs** |
+| Where it runs | Desktop only | Desktop widgets | **Tray first; desktop sprite optional** |
+| Footprint and platform | Varies | Varies | **Rust/Tauri, Windows + macOS** |
+
+- **Bind anything** — CPU to animation speed, memory to fill level, temperature to tint, fan to a prop, with linear or step mappings.
+- **Tray-first and light** — a 16–32 px animated icon with tooltip and right-click menu; the desktop sprite is opt-in.
+- **Offline and self-contained** — no account, no cloud, no bundled game engine.
 
 ## Project layout
 
@@ -12,11 +58,13 @@ A lightweight cross-platform desktop system-status sprite for Windows and macOS,
 | `app/` | Tauri desktop host app (cross-platform system tray, floating transparent sprite window, settings UI, hot-reloadable `.zip` skin packs; Win32 window layer on Windows) |
 | `studio/` | Standalone PulseSprite Studio frontend (`npm --prefix studio run build` outputs to `studio/dist/`; supports transparent-canvas composition, 8 categories × 5 levels of effects, custom gradients, and full `.zip` config save/load) |
 | `assets/` | Visual assets: `assets/packs/` holds built-in character packs (default: `sprite_aqua_star`); `assets/overlay_effects/` holds the 8 × 5 fully transparent overlay effect library |
-| `tools/` | Development and release helpers: `tools/open_studio.bat` (one-click Studio launch), `tools/build/` (Windows packaging and verification), `tools/generators/` (asset generation scripts), `tools/bench/` (performance and memory benchmark scripts) |
+| `tools/` | Development and release helpers: `tools/open_studio.bat` (Windows one-click Studio launch), `tools/build/` (Windows packaging and verification), `tools/generators/` (asset generation scripts), `tools/bench/` (performance and memory benchmark scripts), `tools/sensor-helper/` (Windows fan/temperature bridge built on LibreHardwareMonitor) |
 | `doc/` | Design docs, development notes, and benchmark reports (`doc/reports/`) |
-| `dist/` | Release artifacts (`dist/windows/` portable client and offline Studio bundle) |
+| `dist/` | Generated release output (`dist/windows/` portable client and offline Studio bundle) |
 
 ## Common commands
+
+The commands below use Windows shell syntax. The `npm` and `cargo` commands work unchanged on macOS (use forward slashes for paths).
 
 ```powershell
 # Launch PulseSprite Studio (local static server)
