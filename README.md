@@ -2,14 +2,14 @@
 
 # PulseSprite
 
-A lightweight desktop system-status sprite, built from a **Rust/Tauri desktop client** (system tray + Win32 layered transparent desktop pet) and **PulseSprite Studio**, a standalone static web workshop for character animation.
+A lightweight cross-platform desktop system-status sprite for Windows and macOS, built from a **Rust/Tauri desktop client** (native system tray + layered transparent desktop pet) and **PulseSprite Studio**, a standalone static web workshop for character animation.
 
 ## Project layout
 
 | Directory | Purpose |
 | :--- | :--- |
-| `crates/` | Rust shared core libraries decoupled from the UI and host frameworks: `pulsesprite-core` (Manifest v2 parsing, ZIP/directory asset-pack loading, multi-layer scene compositing) and `pulsesprite-telemetry` (unprivileged Windows system-metric collection) |
-| `app/` | Tauri desktop host app (Win32 system tray, floating transparent sprite window, settings UI, hot-reloadable `.zip` skin packs) |
+| `crates/` | Rust shared core libraries decoupled from the UI and host frameworks: `pulsesprite-core` (Manifest v2 parsing, ZIP/directory asset-pack loading, multi-layer scene compositing) and `pulsesprite-telemetry` (unprivileged system-metric collection; native on Windows, with a macOS fallback) |
+| `app/` | Tauri desktop host app (cross-platform system tray, floating transparent sprite window, settings UI, hot-reloadable `.zip` skin packs; Win32 window layer on Windows) |
 | `studio/` | Standalone PulseSprite Studio frontend (`npm --prefix studio run build` outputs to `studio/dist/`; supports transparent-canvas composition, 8 categories × 5 levels of effects, custom gradients, and full `.zip` config save/load) |
 | `assets/` | Visual assets: `assets/packs/` holds built-in character packs (default: `sprite_aqua_star`); `assets/overlay_effects/` holds the 8 × 5 fully transparent overlay effect library |
 | `tools/` | Development and release helpers: `tools/open_studio.bat` (one-click Studio launch), `tools/build/` (Windows packaging and verification), `tools/generators/` (asset generation scripts), `tools/bench/` (performance and memory benchmark scripts) |
