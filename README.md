@@ -1,3 +1,5 @@
+**简体中文** | [English](README.en.md)
+
 # PulseSprite
 
 轻量级桌面系统状态监控小精灵：由 **Rust/Tauri 桌面客户端**（系统托盘 + Win32 分层透明桌宠）与独立静态 Web **PulseSprite Studio** 角色动画工坊组成。
