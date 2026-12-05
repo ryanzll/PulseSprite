@@ -59,6 +59,17 @@ code {
   z-index: 20;
 }
 
+.brand-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-logo {
+  display: block;
+  flex-shrink: 0;
+}
+
 .brand-area h1 {
   margin: 0;
   font-size: 16px;

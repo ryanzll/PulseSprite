@@ -1,6 +1,10 @@
 **简体中文** | [English](README.md)
 
-# PulseSprite
+<p align="center">
+  <img src="assets/brand/app-icon.svg" width="128" height="128" alt="PulseSprite 图标">
+</p>
+
+<h1 align="center">PulseSprite</h1>
 
 跨平台（Windows / macOS）桌面系统状态小精灵，基于 Rust/Tauri。它把硬件状态变成角色：外观与特效由你定义，再绑定到任意指标——CPU、内存、温度、风扇等。桌面端以系统托盘或透明置顶桌宠呈现；**PulseSprite Studio** 是可视化的角色包与绑定编辑器。
 
@@ -57,7 +61,7 @@
 | `crates/` | 与 UI/宿主框架解耦的 Rust 共享核心库：`pulsesprite-core`（Manifest v2 解析、ZIP/目录资源包加载、多图层场景合成引擎）与 `pulsesprite-telemetry`（无提权系统指标采集；Windows 与 macOS 原生采集） |
 | `app/` | Tauri 桌面端宿主应用（跨平台系统托盘、悬浮透明桌宠窗口、设置界面与 `.zip` 皮肤包热加载；Windows 下使用 Win32 窗口层，macOS 下使用 `NSPanel`） |
 | `studio/` | 独立的 PulseSprite Studio 前端工程（`npm --prefix studio run build` 构建至 `studio/dist/`，支持透明画布编排、8 类 5 级特效、自定义渐变及完整配置 `.zip` 保存/加载） |
-| `assets/` | 项目视觉资产：`assets/packs/` 存放内置成品角色包（默认 `sprite_aqua_star`），`assets/overlay_effects/` 存放 8 类 × 5 级纯透明叠加特效库 |
+| `assets/` | 项目视觉资产：`assets/packs/` 存放内置成品角色包（默认 `sprite_aqua_star`），`assets/overlay_effects/` 存放 8 类 × 5 级纯透明叠加特效库，`assets/brand/` 存放应用图标的 SVG 源文件（用 `node tools/generators/generate_app_icons.mjs` 生成各平台图标） |
 | `tools/` | 开发与发布辅助工具：`tools/open_studio.bat`（Windows 一键启动 Studio）、`tools/build/`（Windows / macOS 打包，Windows 校验）、`tools/generators/`（资源生成脚本）、`tools/bench/`（性能与内存基准脚本）、`tools/sensor-helper/`（基于 LibreHardwareMonitor 的 Windows 风扇/温度桥接助手） |
 | `doc/` | 设计文档、开发总结与基准测试报告（`doc/reports/`） |
 | `dist/` | 生成的发行产物（`dist/windows/` 便携客户端与 Studio 离线包） |

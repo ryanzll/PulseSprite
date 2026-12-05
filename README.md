@@ -1,6 +1,10 @@
 **English** | [简体中文](README.zh-CN.md)
 
-# PulseSprite
+<p align="center">
+  <img src="assets/brand/app-icon.svg" width="128" height="128" alt="PulseSprite icon">
+</p>
+
+<h1 align="center">PulseSprite</h1>
 
 A cross-platform (Windows / macOS) desktop system-status sprite built with Rust/Tauri. It turns hardware state into a character: you decide how it looks and what effects it plays, then bind them to any metric — CPU, memory, temperature, fan, and more. The desktop client shows it in the tray or as a transparent, always-on-top sprite; **PulseSprite Studio** is the visual editor for packs and bindings.
 
@@ -57,7 +61,7 @@ Desktop pets play fixed scripts; system monitors show numbers. PulseSprite lets 
 | `crates/` | Rust shared core libraries decoupled from the UI and host frameworks: `pulsesprite-core` (Manifest v2 parsing, ZIP/directory asset-pack loading, multi-layer scene compositing) and `pulsesprite-telemetry` (unprivileged system-metric collection; native on Windows and macOS) |
 | `app/` | Tauri desktop host app (cross-platform system tray, floating transparent sprite window, settings UI, hot-reloadable `.zip` skin packs; Win32 window layer on Windows, `NSPanel` on macOS) |
 | `studio/` | Standalone PulseSprite Studio frontend (`npm --prefix studio run build` outputs to `studio/dist/`; supports transparent-canvas composition, 8 categories × 5 levels of effects, custom gradients, and full `.zip` config save/load) |
-| `assets/` | Visual assets: `assets/packs/` holds built-in character packs (default: `sprite_aqua_star`); `assets/overlay_effects/` holds the 8 × 5 fully transparent overlay effect library |
+| `assets/` | Visual assets: `assets/packs/` holds built-in character packs (default: `sprite_aqua_star`); `assets/overlay_effects/` holds the 8 × 5 fully transparent overlay effect library; `assets/brand/` holds the app icon SVG sources (render them with `node tools/generators/generate_app_icons.mjs`) |
 | `tools/` | Development and release helpers: `tools/open_studio.bat` (Windows one-click Studio launch), `tools/build/` (Windows and macOS packaging; Windows verification), `tools/generators/` (asset generation scripts), `tools/bench/` (performance and memory benchmark scripts), `tools/sensor-helper/` (Windows fan/temperature bridge built on LibreHardwareMonitor) |
 | `doc/` | Design docs, development notes, and benchmark reports (`doc/reports/`) |
 | `dist/` | Generated release output (`dist/windows/` portable client and offline Studio bundle; `dist/macos/` `.app` and `.dmg`) |

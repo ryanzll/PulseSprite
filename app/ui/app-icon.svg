@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- PulseSprite app icon for 24-32 px: the owl from app-icon.svg with identical geometry,
+       cropped to the head (side waves dropped) and enlarged to fill the tile. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2a4a"/>
+      <stop offset="1" stop-color="#0b1426"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4fe0f5" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#4fe0f5" stop-opacity="0.05"/>
+    </linearGradient>
+    <clipPath id="above-baseline">
+      <rect x="0" y="0" width="100" height="58"/>
+    </clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="7" fill="url(#tile)"/>
+  <g transform="translate(16 16.3) scale(0.727) translate(-50 -50.4)">
+    <path clip-path="url(#above-baseline)" fill="url(#face)" d="M37 61.5 C35.2 53 36.6 42 38.8 34.8 Q42.5 36.2 45.2 39.6 Q47.6 42 50 42 Q52.4 42 54.8 39.6 Q57.5 36.2 61.2 34.8 C63.4 42 64.8 53 62.6 66 Z"/>
+    <path fill="none" stroke="#4fe0f5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"
+          d="M31 58 H34.5 L37 61.5 C35.2 53 36.6 42 38.8 34.8 Q42.5 36.2 45.2 39.6 Q47.6 42 50 42 Q52.4 42 54.8 39.6 Q57.5 36.2 61.2 34.8 C63.4 42 64.8 53 62.6 66 L65.5 58 H69"/>
+    <circle cx="45.4" cy="47.6" r="3.9" fill="#bff6ff" stroke="#4fe0f5" stroke-width="1.6"/>
+    <circle cx="45.4" cy="47.8" r="1.9" fill="#0b1426"/>
+    <circle cx="54.6" cy="47.6" r="3.9" fill="#bff6ff" stroke="#4fe0f5" stroke-width="1.6"/>
+    <circle cx="54.6" cy="47.8" r="1.9" fill="#0b1426"/>
+    <path d="M48.7 50.6 L51.3 50.6 L50 53 Z" fill="#ffd36b"/>
+  </g>
+</svg>
