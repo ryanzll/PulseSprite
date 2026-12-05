@@ -115,16 +115,6 @@
                   <div id="tray-layers-list" class="rule-list"></div>
                 </div>
 
-                <!-- 旧的动作跟随通道（已被托盘图层取代，始终隐藏） -->
-                <div class="rule-row-card hidden" id="tray-body-row">
-                  <div class="rule-row-main">
-                    <span class="rule-row-name" data-i18n="tray.bodyMetric">动作跟随</span>
-                    <select id="simple-body-metric"></select>
-                    <button type="button" id="btn-tune-body" class="btn btn-xs">微调 ▾</button>
-                  </div>
-                  <div id="sub-tune-body" class="rule-row-sub rule-sub-block hidden"></div>
-                </div>
-
                 <!-- 通道 2：本体染色（多阈值颜色节点，对齐 Studio） -->
                 <div class="rule-row-card">
                   <div class="rule-row-main">
@@ -476,7 +466,7 @@
         <div class="card-head">
           <div>
             <h3 data-i18n="dev.pinnedTitle">固定预览模式 (PINNED)</h3>
-            <div class="subline" data-i18n="dev.pinnedSub">锁定状态与水位格数用于静态验收</div>
+            <div class="subline" data-i18n="dev.pinnedSub">锁定水位格数用于静态验收</div>
           </div>
           <span id="dev-save-toast" class="toast"></span>
         </div>
@@ -486,16 +476,6 @@
             <select id="bind-tray-mode">
               <option value="AUTO_PARALLEL" data-i18n="dev.modeLive">实时三通道 (AUTO_PARALLEL)</option>
               <option value="PINNED" data-i18n="dev.modePinned">固定预览 (PINNED)</option>
-            </select>
-          </label>
-          <label id="wrap-pinned-state" class="hidden">
-            <span data-i18n="dev.pinnedState">固定姿态</span>
-            <select id="bind-pinned-state">
-              <option value="calm">calm</option>
-              <option value="active">active</option>
-              <option value="intense">intense</option>
-              <option value="hot">hot</option>
-              <option value="fan">fan</option>
             </select>
           </label>
           <label id="wrap-pinned-fill" class="hidden">

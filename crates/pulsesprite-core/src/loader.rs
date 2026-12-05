@@ -1,4 +1,4 @@
-use crate::compositor::{decode_rgba8_png, LazyTrayCache, RgbaImage};
+use crate::compositor::{decode_rgba8_png, pad_centered, RgbaImage};
 use crate::manifest::{parse_manifest_json, PackManifestV2};
 use crate::scene::AnimationDef;
 use crate::tray_scene::TrayLayerDef;
@@ -34,11 +34,11 @@ pub struct LoadedPackV2 {
     pub source_kind: String,
     pub loaded_raw_frames: usize,
     pub is_fallback: bool,
-    pub cache: LazyTrayCache,
-    pub pet_cache: LazyTrayCache,
+    /// The app icon sized for the tray; shown when the pack has no tray layers.
+    pub tray_icon: RgbaImage,
     pub scene: Option<LoadedScene>,
     /// Animated tray layers, composited into the tray icon. `None` when the pack defines no tray
-    /// layers; the tray then shows the app icon (`cache` holds that single static frame).
+    /// layers; the tray then shows the app icon (`tray_icon`).
     pub tray: Option<LoadedTray>,
 }
 
@@ -330,13 +330,20 @@ fn load_animation<S: PackFileSource + ?Sized>(
     Ok(LoadedAnimation { frames, variants })
 }
 
+/// The app icon at the tray size (centered on a transparent canvas when the size differs).
+fn tray_icon_frame(icon: RgbaImage, target_px: u32) -> RgbaImage {
+    if icon.width != target_px || icon.height != target_px {
+        pad_centered(&icon, target_px)
+    } else {
+        icon
+    }
+}
+
 /// Loads a pack. `fallback_img` is the app icon, shown in the tray when the pack has no tray
-/// layers. `preferred_src` is unused (frames are scaled to `target_px` from the best variant).
+/// layers. Animation frames are scaled to `target_px` from their best size variant.
 pub fn load_pack_from_path(
     path: &Path,
     target_px: u32,
-    _preferred_src: u32,
-    needs_pad: bool,
     fallback_img: RgbaImage,
 ) -> Result<LoadedPackV2, String> {
     let (src, source_kind) = open_source(path)?;
@@ -410,34 +417,13 @@ pub fn load_pack_from_path(
         Some(LoadedTray { layers, frames, composer })
     };
 
-    // The legacy frame cache only ever holds the app icon (packs without tray layers).
-    let cache = LazyTrayCache::new(
-        target_px,
-        fallback_img.width,
-        needs_pad,
-        HashMap::new(),
-        HashMap::new(),
-        HashMap::new(),
-        fallback_img.clone(),
-    );
-    let pet_cache = LazyTrayCache::new(
-        fallback_img.width,
-        fallback_img.width,
-        false,
-        HashMap::new(),
-        HashMap::new(),
-        HashMap::new(),
-        fallback_img,
-    );
-
     Ok(LoadedPackV2 {
         manifest,
         pack_path: path.to_path_buf(),
         source_kind,
         loaded_raw_frames,
         is_fallback: false,
-        cache,
-        pet_cache,
+        tray_icon: tray_icon_frame(fallback_img, target_px),
         scene,
         tray,
     })
@@ -449,33 +435,13 @@ pub fn build_fallback_pack(target_px: u32, fallback_img: RgbaImage) -> LoadedPac
     )
     .expect("built-in fallback manifest valid");
 
-    let pet_cache = LazyTrayCache::new(
-        fallback_img.width,
-        fallback_img.width,
-        false,
-        HashMap::new(),
-        HashMap::new(),
-        HashMap::new(),
-        fallback_img.clone(),
-    );
-    let cache = LazyTrayCache::new(
-        target_px,
-        fallback_img.width,
-        fallback_img.width != target_px,
-        HashMap::new(),
-        HashMap::new(),
-        HashMap::new(),
-        fallback_img,
-    );
-
     LoadedPackV2 {
         manifest,
         pack_path: PathBuf::from("embedded://32x32.png"),
         source_kind: "embedded".to_string(),
         loaded_raw_frames: 1,
         is_fallback: true,
-        cache,
-        pet_cache,
+        tray_icon: tray_icon_frame(fallback_img, target_px),
         scene: None,
         tray: None,
     }
@@ -484,7 +450,6 @@ pub fn build_fallback_pack(target_px: u32, fallback_img: RgbaImage) -> LoadedPac
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bindings::MoodTintLevel;
     use flate2::write::DeflateEncoder;
     use flate2::Compression;
     use std::io::Write;
@@ -583,7 +548,7 @@ mod tests {
         ]);
         let tmp = std::env::temp_dir().join("pulsesprite_anim_zip_test.zip");
         fs::write(&tmp, zip_bytes).unwrap();
-        let loaded = load_pack_from_path(&tmp, 16, 16, false, RgbaImage::new_transparent(16, 16))
+        let loaded = load_pack_from_path(&tmp, 16, RgbaImage::new_transparent(16, 16))
             .expect("animation zip loads");
         let _ = fs::remove_file(&tmp);
 
@@ -603,7 +568,7 @@ mod tests {
         let zip_bytes = build_test_zip(&[("p/manifest.json", ZIP_PACK_MANIFEST, true)]);
         let tmp = std::env::temp_dir().join("pulsesprite_anim_missing_test.zip");
         fs::write(&tmp, zip_bytes).unwrap();
-        let err = load_pack_from_path(&tmp, 16, 16, false, RgbaImage::new_transparent(16, 16))
+        let err = load_pack_from_path(&tmp, 16, RgbaImage::new_transparent(16, 16))
             .err()
             .expect("must fail");
         let _ = fs::remove_file(&tmp);
@@ -618,21 +583,13 @@ mod tests {
         fs::write(&tmp, zip_bytes).unwrap();
         let mut icon = RgbaImage::new_transparent(16, 16);
         icon.set_pixel(3, 3, [200, 10, 10, 255]);
-        let mut loaded = load_pack_from_path(&tmp, 16, 16, false, icon.clone()).expect("loads");
+        let loaded = load_pack_from_path(&tmp, 16, icon.clone()).expect("loads");
         let _ = fs::remove_file(&tmp);
 
         assert!(loaded.tray.is_none());
         assert!(loaded.scene.is_none());
-        // Fill gauge and mood tint are not applied: the frame is the plain app icon.
-        let frames = loaded.cache.get_or_composite(
-            "calm",
-            MoodTintLevel::Hot,
-            crate::bindings::FillStyle::Backdrop,
-            6,
-            "#36d7cf",
-        );
-        assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0].rgba, icon.rgba);
+        // The tray shows the plain app icon.
+        assert_eq!(loaded.tray_icon.rgba, icon.rgba);
     }
 
     #[test]
@@ -647,7 +604,7 @@ mod tests {
         assert!(found.iter().any(|p| p.id == "sprite_aqua_star" && p.has_scene));
 
         let fallback = RgbaImage::new_transparent(16, 16);
-        let loaded = load_pack_from_path(&root.join("sprite_aqua_star"), 16, 16, false, fallback)
+        let loaded = load_pack_from_path(&root.join("sprite_aqua_star"), 16, fallback)
             .expect("sprite_aqua_star should load");
         assert_eq!(loaded.manifest.id, "sprite_aqua_star");
         let scene = loaded.scene.as_ref().expect("sprite_aqua_star must contain scene");
@@ -708,7 +665,7 @@ mod tests {
         };
         for px in [16u32, 24, 32] {
             let mut loaded =
-                load_pack_from_path(&root, px, px, false, RgbaImage::new_transparent(32, 32)).unwrap();
+                load_pack_from_path(&root, px, RgbaImage::new_transparent(32, 32)).unwrap();
             let tray = loaded.tray.as_mut().unwrap();
             for f in 0..3usize {
                 let img = tray.composer.compose(&[Some(f)]).clone();
@@ -724,7 +681,7 @@ mod tests {
         use crate::resolver::BindingResolver;
         use pulsesprite_telemetry::{RawTelemetrySample, TelemetrySnapshot};
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/sprite_aqua_star");
-        let mut loaded = load_pack_from_path(&root, 32, 32, false, RgbaImage::new_transparent(32, 32)).unwrap();
+        let mut loaded = load_pack_from_path(&root, 32, RgbaImage::new_transparent(32, 32)).unwrap();
         let profile = loaded.manifest.default_bindings.clone().unwrap_or_else(preset_daily_balanced);
         let mut resolver = BindingResolver::new(profile);
         let snap = TelemetrySnapshot::from_raw(RawTelemetrySample {
@@ -735,7 +692,7 @@ mod tests {
             temp_cpu_c: Some((temp_c, "t".into())),
             ..Default::default()
         });
-        let vis = resolver.process_telemetry(&snap, 0);
+        let vis = resolver.process_telemetry(&snap);
         let body = loaded.tray.as_mut().unwrap().composer.compose(&[Some(0)]).clone();
         crate::tint_and_fill_body(
             &body,

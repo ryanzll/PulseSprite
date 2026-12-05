@@ -772,7 +772,6 @@
   let mutationEpoch = 0;
   let refreshInFlight = false;
   let lastSceneSig = "";
-  let lastTrayBodyStagesSig = "";
   let lastTrayStopsSig = "";
   let lastTrySigs = { tray: "", pet: "" };
   let lastPacksModalSig = "";
@@ -805,50 +804,11 @@
     return Math.max(0, Math.min(100, Math.round(((val - lo) / (hi - lo)) * 100)));
   }
 
-  function orderedPackStates(data) {
-    const raw = (data && data.active_pack && Array.isArray(data.active_pack.states))
-      ? data.active_pack.states
-      : [];
-    const order = ["calm", "active", "intense", "fan", "hot"];
-    const list = [];
-    for (const s of order) {
-      if (raw.includes(s) && !list.includes(s)) list.push(s);
-    }
-    for (const s of raw) {
-      if (s && !list.includes(s)) list.push(s);
-    }
-    return list.length ? list : ["calm", "active", "intense"];
-  }
-
-  function defaultTrayProgressionStates(packStates) {
-    const core = ["calm", "active", "intense"].filter((s) => packStates.includes(s));
-    return core.length >= 2 ? core : packStates.slice(0, 3);
-  }
-
-  function sliceStatesBetween(allStates, startSt, endSt) {
-    if (!allStates || !allStates.length) return [];
-    const i0 = allStates.indexOf(startSt);
-    const i1 = allStates.indexOf(endSt);
-    if (i0 < 0 || i1 < 0) return defaultTrayProgressionStates(allStates);
-    const out = [];
-    const step = i0 <= i1 ? 1 : -1;
-    for (let i = i0; step > 0 ? i <= i1 : i >= i1; i += step) {
-      out.push(allStates[i]);
-    }
-    return out;
-  }
-
   function invoke(cmd, args) {
     if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
       return window.__TAURI__.core.invoke(cmd, args || {});
     }
     return Promise.reject(new Error("Tauri IPC unavailable"));
-  }
-
-  function defaultFillRangeForMetric(metric) {
-    if (metric === "fan.cpu" || metric === "fan.sys") return [800, 3500];
-    if (metric && metric.startsWith("temp.")) return [40, 90];
-    return [0, 100];
   }
 
   function normalizeHexColor(hex) {
@@ -921,7 +881,7 @@
 
   function refreshMetricAvailabilityMarks() {
     if (!stateCache) return;
-    for (const id of ["simple-body-metric", "simple-mood-metric", "simple-fill-metric"]) {
+    for (const id of ["simple-mood-metric", "simple-fill-metric"]) {
       const sel = document.getElementById(id);
       if (!sel) continue;
       for (const opt of Array.from(sel.options)) {
@@ -958,13 +918,11 @@
   }
 
   function populateStaticSelects() {
-    const bodyCur = stateCache ? stateCache.binding_profile.tray_bindings.body_anim.metric : "";
     const moodCfg = stateCache ? stateCache.binding_profile.tray_bindings.mood_tint : null;
     const moodCur = moodCfg && moodCfg.enabled ? (moodCfg.metric || "temp.cpu") : "";
     const fillCfg = stateCache && stateCache.binding_profile.tray_bindings.fill_gauge;
     const fillCur = fillCfg ? (fillCfg.metric || "mem.usage") : "mem.usage";
 
-    fillMetricSelect(document.getElementById("simple-body-metric"), false, bodyCur);
     fillMetricSelect(document.getElementById("simple-mood-metric"), true, moodCur, "tray.moodNone");
     fillMetricSelect(document.getElementById("simple-fill-metric"), false, fillCur);
   }
@@ -1048,8 +1006,6 @@
 
   // The preview shows exactly the icon the backend last sent to the tray (composed tray layers,
   // mood tint, fill gauge and badge), so it can never diverge from the real tray.
-  function scheduleNextPreviewTick() {}
-
   let trayPreviewInFlight = false;
   async function pollTrayPreview() {
     if (trayPreviewInFlight) return;
@@ -1071,7 +1027,7 @@
     }
   }
 
-  async function ensurePreviewFrames() {
+  async function startTrayPreviewLoop() {
     if (!previewTimer) {
       previewTimer = setInterval(() => {
         if (activeTab === "sprite" && activeSurface === "tray") void pollTrayPreview();
@@ -1402,7 +1358,6 @@
           previewKey = "";
           lastPacksModalSig = "";
           lastSceneSig = "";
-          lastTrayBodyStagesSig = "";
           lastTrayStopsSig = "";
           closeCharPickerModal();
           await refreshAll(true);
@@ -1481,17 +1436,7 @@
       ? t("tray.restorePackDefault")
       : t("tray.restoreDefault");
 
-    // Primary 3 channels: Body + Color Tint + Water Fill
-    const bodySel = document.getElementById("simple-body-metric");
-    const bm = profile.tray_bindings.body_anim.metric;
-    if (!Array.from(bodySel.options).some((o) => o.value === bm)) {
-      const opt = document.createElement("option");
-      opt.value = bm;
-      opt.textContent = I18N.metricLabel(bm);
-      bodySel.appendChild(opt);
-    }
-    if (document.activeElement !== bodySel) bodySel.value = bm;
-
+    // Tray overlays: Color Tint + Water Fill
     const moodSel = document.getElementById("simple-mood-metric");
     const mCfg = profile.tray_bindings.mood_tint || {
       enabled: false,
@@ -1564,116 +1509,6 @@
     if (conflictBanner) {
       const hasConflict = Boolean(mCfg.enabled) && (fg.style || "backdrop") === "body";
       conflictBanner.classList.toggle("hidden", !hasConflict);
-    }
-
-    // Fine-tune panel for Tray Body Anim ([自动线性 | 手动分档] + column headers, zero fps controls)
-    const packStates = orderedPackStates(data);
-    const progStates = defaultTrayProgressionStates(packStates);
-    const b = profile.tray_bindings.body_anim;
-    const isBodyLinear = !Array.isArray(b.stages) || b.stages.length === 0;
-    const effLinearRange =
-      Array.isArray(b.linear_range) && b.linear_range.length === 2
-        ? [clampPct(b.linear_range[0]), clampPct(b.linear_range[1])]
-        : [0, 100];
-    const validLinearStates = Array.isArray(b.linear_states)
-      ? b.linear_states.filter((st) => packStates.includes(st))
-      : [];
-    const effLinearEndpoints = validLinearStates.length
-      ? [validLinearStates[0], validLinearStates[validLinearStates.length - 1]]
-      : [progStates[0], progStates[progStates.length - 1]];
-    const bodyTuneRoot = document.getElementById("sub-tune-body");
-    const bodyStagesSig =
-      I18N.getLang() +
-      "|" +
-      packStates.join(",") +
-      "|" +
-      JSON.stringify({
-        stages: b.stages || [],
-        linear_range: b.linear_range || null,
-        linear_states: b.linear_states || null,
-        levels: b.levels || []
-      });
-    if (bodyTuneRoot && (force || !isActivelyTypingInput(bodyTuneRoot)) && bodyStagesSig !== lastTrayBodyStagesSig) {
-      lastTrayBodyStagesSig = bodyStagesSig;
-      const bodyOpts = packStates.map((st) => ({
-        value: st,
-        label: I18N.stateLabel(st)
-      }));
-      const manualRows = (b.stages || []).slice(0, packStates.length).map((s) => ({
-        min_value: clampPct(s.min_value),
-        targetValue: packStates.includes(s.state) ? s.state : packStates[0]
-      }));
-      mountStagedTunePanel(bodyTuneRoot, {
-        isLinear: isBodyLinear,
-        linearRange: effLinearRange,
-        linearEndpoints: effLinearEndpoints,
-        colTargetLabel: t("col.pose"),
-        options: bodyOpts,
-        manualRows,
-        onSwitchToLinear: () => {
-          let nextRange = [0, 100];
-          let nextStates = progStates;
-          if (Array.isArray(b.stages) && b.stages.length >= 2) {
-            const sorted = b.stages.slice().sort((a, c) => (Number(a.min_value) || 0) - (Number(c.min_value) || 0));
-            const first = sorted[0];
-            const last = sorted[sorted.length - 1];
-            nextRange = [clampPct(first.min_value), clampPct(last.min_value)];
-            nextStates = sliceStatesBetween(packStates, first.state, last.state);
-          }
-          void saveProfileMutation((p) => {
-            p.tray_bindings.body_anim.stages = [];
-            p.tray_bindings.body_anim.linear_range = nextRange;
-            p.tray_bindings.body_anim.linear_states = nextStates;
-          }, "tray-save-toast", t("toast.autoSaved"));
-        },
-        onCommitLinear: (pair, endpoints) => {
-          void saveProfileMutation((p) => {
-            p.tray_bindings.body_anim.stages = [];
-            p.tray_bindings.body_anim.linear_range = pair;
-            p.tray_bindings.body_anim.linear_states = sliceStatesBetween(packStates, endpoints[0], endpoints[1]);
-          }, "tray-save-toast", t("toast.autoSaved"));
-        },
-        onSwitchToManual: () => {
-          const base = sliceStatesBetween(packStates, effLinearEndpoints[0], effLinearEndpoints[1]);
-          const [lo, hi] = effLinearRange;
-          const nextStages = base.map((st, idx) => ({
-            min_value:
-              base.length <= 1
-                ? lo
-                : Math.round(lo + ((hi - lo) * idx) / base.length),
-            state: st
-          }));
-          void saveProfileMutation((p) => {
-            p.tray_bindings.body_anim.linear_range = null;
-            p.tray_bindings.body_anim.linear_states = null;
-            p.tray_bindings.body_anim.stages = nextStages;
-          }, "tray-save-toast", t("toast.autoSaved"));
-        },
-        onCommitManual: (rows) => {
-          void saveProfileMutation((p) => {
-            p.tray_bindings.body_anim.linear_range = null;
-            p.tray_bindings.body_anim.linear_states = null;
-            p.tray_bindings.body_anim.stages = rows.map((r) => ({
-              min_value: clampPct(r.min_value),
-              state: r.targetValue
-            }));
-          }, "tray-save-toast", t("toast.autoSaved"));
-        },
-        onAddManual: () => {
-          const cur = (b.stages || []).slice(0, packStates.length);
-          const maxMin = cur.reduce((mx, s) => Math.max(mx, Number(s.min_value) || 0), 0);
-          const used = new Set(cur.map((s) => s.state));
-          const nextState = packStates.find((s) => !used.has(s)) || packStates[packStates.length - 1] || "calm";
-          const nextStages = cur.concat([
-            { min_value: Math.min(100, Math.round(maxMin < 90 ? maxMin + 20 : 100)), state: nextState }
-          ]);
-          void saveProfileMutation((p) => {
-            p.tray_bindings.body_anim.linear_range = null;
-            p.tray_bindings.body_anim.linear_states = null;
-            p.tray_bindings.body_anim.stages = nextStages;
-          }, "tray-save-toast", t("toast.autoSaved"));
-        }
-      });
     }
   }
 
@@ -2274,7 +2109,6 @@
 
   function updatePinnedFieldsVisibility(mode) {
     const isPinned = mode === "PINNED";
-    document.getElementById("wrap-pinned-state").classList.toggle("hidden", !isPinned);
     document.getElementById("wrap-pinned-fill").classList.toggle("hidden", !isPinned);
   }
 
@@ -2291,9 +2125,6 @@
     const normMode = p.tray_mode === "PINNED" ? "PINNED" : "AUTO_PARALLEL";
     if (document.activeElement !== modeSel) modeSel.value = normMode;
     updatePinnedFieldsVisibility(normMode);
-
-    const stateSel = document.getElementById("bind-pinned-state");
-    if (document.activeElement !== stateSel) stateSel.value = p.pinned_state || "calm";
 
     const fillSlider = document.getElementById("bind-pinned-fill-level");
     const fillLvl = Math.max(0, Math.min(8, Math.round(Number(p.pinned_fill_level ?? 4))));
@@ -2388,11 +2219,9 @@
 
     I18N.applyDomTranslations(document);
     populateStaticSelects();
-    syncTuneButtonLabel("btn-tune-body", "sub-tune-body");
     syncTuneButtonLabel("btn-tune-mood", "sub-tune-mood");
 
     lastSceneSig = "";
-    lastTrayBodyStagesSig = "";
     lastTrayStopsSig = "";
     lastTrySigs = { tray: "", pet: "" };
     lastPacksModalSig = "";
@@ -2449,7 +2278,7 @@
       if (!document.getElementById("char-picker-modal").classList.contains("hidden")) {
         renderCharacterModalList(data);
       }
-      await ensurePreviewFrames(data.resolved, data.active_pack.id);
+      await startTrayPreviewLoop();
     } catch (err) {
       console.error("refreshAll failed:", err);
     } finally {
@@ -2470,7 +2299,6 @@
       next.name = "Custom";
       mutator(next);
       stateCache.binding_profile = next;
-      lastTrayBodyStagesSig = "";
       lastTrayStopsSig = "";
       lastTrySigs.tray = "";
       populateStaticSelects();
@@ -2482,7 +2310,6 @@
       if (toast) toast.textContent = toastMsg || t("toast.autoSaved");
     } catch (err) {
       stateCache.binding_profile = prevProfile;
-      lastTrayBodyStagesSig = "";
       lastTrayStopsSig = "";
       renderTraySurface(stateCache, true);
       if (toast) toast.textContent = t("toast.saveFailed", { err: String(err) });
@@ -2524,7 +2351,6 @@
       previewKey = "";
       lastPacksModalSig = "";
       lastSceneSig = "";
-      lastTrayBodyStagesSig = "";
       lastTrayStopsSig = "";
       closeCharPickerModal();
       await refreshAll(true);
@@ -2580,7 +2406,6 @@
     };
   });
 
-  wireInlineTuneToggle("btn-tune-body", "sub-tune-body");
   wireInlineTuneToggle("btn-tune-mood", "sub-tune-mood");
 
   for (const btn of document.querySelectorAll("[data-policy]")) {
@@ -2596,15 +2421,7 @@
     };
   }
 
-  // Tray primary controls (auto-save)
-  document.getElementById("simple-body-metric").onchange = (e) => {
-    const metric = e.target.value;
-    void saveProfileMutation((p) => {
-      p.tray_bindings.body_anim.metric = metric;
-      if (p.tray_mode === "PINNED") p.tray_mode = "AUTO_PARALLEL";
-    }, "tray-save-toast", t("toast.bodySaved"));
-  };
-
+  // Tray overlay controls (auto-save)
   document.getElementById("simple-mood-metric").onchange = (e) => {
     const metric = e.target.value;
     const tb = stateCache && stateCache.binding_profile && stateCache.binding_profile.tray_bindings;
@@ -2703,7 +2520,6 @@
         toast.textContent = t("toast.restoredDefault");
       }
       lastTrySigs.tray = "";
-      lastTrayBodyStagesSig = "";
       lastTrayStopsSig = "";
       await refreshAll(true);
       if (activeSurface === "pet") void pollPetPreview();
@@ -2793,7 +2609,6 @@
     mutationEpoch++;
     await invoke("toggle_pause");
     await refreshAll(false);
-    scheduleNextPreviewTick();
     document.getElementById("general-toast").textContent = t("toast.pauseUpdated");
   };
 
@@ -2867,10 +2682,6 @@
     const mode = e.target.value === "PINNED" ? "PINNED" : "AUTO_PARALLEL";
     updatePinnedFieldsVisibility(mode);
     void saveProfileMutation((p) => { p.tray_mode = mode; }, "dev-save-toast", t("toast.autoSaved"));
-  };
-  document.getElementById("bind-pinned-state").onchange = (e) => {
-    const st = e.target.value || "calm";
-    void saveProfileMutation((p) => { p.pinned_state = st; }, "dev-save-toast", t("toast.autoSaved"));
   };
   document.getElementById("bind-pinned-fill-level").oninput = (e) => {
     syncPinnedFillLabel(e.target.value);

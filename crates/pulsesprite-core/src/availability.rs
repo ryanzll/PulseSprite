@@ -62,23 +62,16 @@ impl MetricHold {
     }
 }
 
-/// Number of effects (tray channels / scene layer bindings) bound to each metric key under the
-/// currently active configuration.
+/// Number of effects (tray layers / tray overlays / scene layer bindings) bound to each metric key
+/// under the currently active configuration.
+///
+/// `tray_layer_metrics` are the metrics of the enabled tray layers (overrides applied). The mood
+/// tint and fill gauge only count while the tray draws something (at least one such metric); with
+/// no bound tray layer the tray is just the app icon and none of its bindings is drawn.
 pub fn collect_bound_metrics(
     profile: &BindingProfile,
     scene: Option<(&SceneDef, Option<&ScenePackOverride>)>,
-) -> BTreeMap<String, usize> {
-    collect_bound_metrics_for_tray(profile, scene, None)
-}
-
-/// Like [`collect_bound_metrics`] for animation-based packs: `tray_layer_metrics` are the metrics
-/// of the enabled tray layers (with overrides applied). When given, the tray body-speed binding is
-/// not used (the layers are bound instead); mood tint and fill gauge still count when the pack has
-/// tray layers, and nothing of the tray bindings counts when it has none.
-pub fn collect_bound_metrics_for_tray(
-    profile: &BindingProfile,
-    scene: Option<(&SceneDef, Option<&ScenePackOverride>)>,
-    tray_layer_metrics: Option<&[String]>,
+    tray_layer_metrics: &[String],
 ) -> BTreeMap<String, usize> {
     let mut out: BTreeMap<String, usize> = BTreeMap::new();
     let mut add = |m: &str| {
@@ -88,19 +81,11 @@ pub fn collect_bound_metrics_for_tray(
         }
     };
 
-    // `None`: legacy accounting (body speed + mood + fill). `Some(layers)`: the tray body is made of
-    // tray layers; with no layer the tray is just the app icon, so no tray binding is drawn.
-    let tray_has_overlays = tray_layer_metrics.map_or(true, |m| !m.is_empty());
-    if let Some(metrics) = tray_layer_metrics {
-        for m in metrics {
-            add(m);
-        }
+    for m in tray_layer_metrics {
+        add(m);
     }
-    if tray_has_overlays && profile.tray_mode != TrayMode::Pinned {
+    if !tray_layer_metrics.is_empty() && profile.tray_mode != TrayMode::Pinned {
         let tb = &profile.tray_bindings;
-        if tray_layer_metrics.is_none() {
-            add(&tb.body_anim.metric);
-        }
         if tb.mood_tint.enabled && tb.fill_gauge.style != FillStyle::Body {
             add(&tb.mood_tint.metric);
         }
@@ -285,7 +270,8 @@ mod tests {
     #[test]
     fn bound_metrics_report_unavailable_with_effect_count() {
         let profile = preset_gaming_ai();
-        let bound = collect_bound_metrics(&profile, None);
+        let tray_layers = vec!["cpu.usage".to_string()];
+        let bound = collect_bound_metrics(&profile, None, &tray_layers);
         assert_eq!(bound.get("fan.cpu"), Some(&1));
         let s = snap(None);
         let un = unavailable_bound_metrics(Some(&s), &bound);

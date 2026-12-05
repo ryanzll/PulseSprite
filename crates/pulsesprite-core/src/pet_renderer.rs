@@ -405,15 +405,6 @@ fn draw_bitmap_text(img: &mut RgbaImage, text: &str, start_x: i32, start_y: i32,
     }
 }
 
-/// Renders a square sprite into the floating corner sprite frame.
-pub fn render_pet_frame(
-    sprite: &RgbaImage,
-    opts: &PetRenderOptions,
-    chips: &[PetMetricChip],
-) -> RgbaImage {
-    render_pet_canvas(sprite, opts, chips)
-}
-
 /// Renders either a square sprite or a rectangular multi-layer transparent Scene (`width x height`)
 /// with crisp nearest-neighbor scaling, optional warm/alert aura, ground shadow, and bottom 2x2 metrics pill.
 pub fn render_pet_canvas(
@@ -667,7 +658,7 @@ mod tests {
             },
         ];
 
-        let with_hud = render_pet_frame(
+        let with_hud = render_pet_canvas(
             &sprite,
             &PetRenderOptions {
                 sprite_px: 64,
@@ -677,7 +668,7 @@ mod tests {
             },
             &chips,
         );
-        let sprite_only = render_pet_frame(
+        let sprite_only = render_pet_canvas(
             &sprite,
             &PetRenderOptions {
                 sprite_px: 64,

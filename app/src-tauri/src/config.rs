@@ -283,15 +283,6 @@ impl AppConfig {
         changed |= rewrite_str(&mut tb.body_anim.metric);
         changed |= rewrite_str(&mut tb.mood_tint.metric);
         changed |= rewrite_str(&mut tb.fill_gauge.metric);
-        changed |= rewrite_str(&mut tb.held_prop.metric);
-
-        for alert in &mut self.binding_profile.alerts {
-            changed |= rewrite_str(&mut alert.metric);
-        }
-        for slot in &mut self.binding_profile.tray_rotation_slots {
-            changed |= rewrite_str(&mut slot.body_anim.metric);
-            changed |= rewrite_str(&mut slot.held_prop.metric);
-        }
 
         for pack_ov in self.scene_overrides.values_mut() {
             for layer_ov in pack_ov.layer_overrides.values_mut() {
@@ -433,6 +424,30 @@ mod tests {
         .unwrap();
         assert_eq!(cfg.unavailable_policy, UnavailablePolicy::Static);
         assert_eq!(cfg.binding_profile.tray_bindings.body_anim.metric, "cpu.usage");
+    }
+
+    #[test]
+    fn stale_tray_body_speed_config_fields_still_load() {
+        // Configs written before the animation-driven tray carry the body-speed binding details,
+        // prop bindings, alerts and rotation slots. They load, and the dead fields are dropped.
+        let cfg: AppConfig = serde_json::from_str(
+            r#"{"binding_profile":{"tray_mode":"PINNED","pinned_state":"hot","pinned_fill_level":2,
+            "tray_bindings":{
+              "body_anim":{"metric":"gpu.usage","driver":"rate","levels":[25,70],"fps_range":[1.6,5],
+                "stages":[{"min_value":0,"state":"calm"}],"linear_range":[20,80]},
+              "fill_gauge":{"metric":"mem.usage"},
+              "held_prop":{"metric":"mem.usage","prop":"builtin:none"}},
+            "alerts":[{"id":"a","metric":"cpu.usage","gte":90,"anim":"hot","prop":"x"}],
+            "tray_rotation_slots":[]}}"#,
+        )
+        .expect("stale config loads");
+        assert_eq!(cfg.binding_profile.tray_mode, pulsesprite_core::TrayMode::Pinned);
+        assert_eq!(cfg.binding_profile.pinned_fill_level, 2);
+        assert_eq!(cfg.binding_profile.tray_bindings.body_anim.metric, "gpu.usage");
+        let out = serde_json::to_string(&cfg).unwrap();
+        for stale in ["held_prop", "alerts", "fps_range", "linear_range", "pinned_state"] {
+            assert!(!out.contains(stale), "{stale} should not be written back: {out}");
+        }
     }
 
     #[test]

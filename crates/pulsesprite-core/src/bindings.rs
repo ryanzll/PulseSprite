@@ -12,15 +12,6 @@ pub enum TrayMode {
     Pinned,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum PropDriver {
-    #[default]
-    None,
-    Level,
-    Rate,
-}
-
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum MoodTintLevel {
@@ -39,27 +30,12 @@ pub enum FillStyle {
     Body,
 }
 
+/// The profile's primary metric. The tray body itself is driven by the pack's tray layers; this
+/// metric only leads the ordering of the desktop sprite's metric chips and the tooltip summary.
+/// Stored under the legacy `body_anim` key; other legacy fields of that object are ignored.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct BodyStageDef {
-    pub min_value: f64,
-    pub state: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct BodyAnimBinding {
+pub struct PrimaryMetricBinding {
     pub metric: String,
-    #[serde(default = "default_rate_driver")]
-    pub driver: PropDriver,
-    #[serde(default = "default_body_levels")]
-    pub levels: [f64; 2],
-    #[serde(default = "default_fps_range")]
-    pub fps_range: [f64; 2],
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub stages: Vec<BodyStageDef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub linear_range: Option<[f64; 2]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub linear_states: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -102,50 +78,12 @@ pub struct FillGaugeBinding {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct HeldPropBinding {
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    pub metric: String,
-    pub prop: String,
-    #[serde(default = "default_level_driver")]
-    pub driver: PropDriver,
-    #[serde(default = "default_prop_levels")]
-    pub levels: Vec<f64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TraySlotBindings {
-    pub body_anim: BodyAnimBinding,
+    pub body_anim: PrimaryMetricBinding,
     #[serde(default = "default_mood_tint")]
     pub mood_tint: MoodTintBinding,
     #[serde(default = "default_fill_gauge")]
     pub fill_gauge: FillGaugeBinding,
-    #[serde(default = "default_disabled_held_prop")]
-    pub held_prop: HeldPropBinding,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct AlertRule {
-    pub id: String,
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    pub metric: String,
-    pub gte: f64,
-    #[serde(default = "default_enter")]
-    pub enter: u32,
-    #[serde(default = "default_exit")]
-    pub exit: u32,
-    pub anim: String,
-    pub prop: String,
-    #[serde(default = "default_priority")]
-    pub priority: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct RotationSlot {
-    pub label: String,
-    pub body_anim: BodyAnimBinding,
-    pub held_prop: HeldPropBinding,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -156,50 +94,16 @@ pub struct BindingProfile {
     pub name: String,
     #[serde(default)]
     pub tray_mode: TrayMode,
-    #[serde(default = "default_rotation_interval")]
-    pub rotation_interval_sec: f64,
-    #[serde(default = "default_pinned_state")]
-    pub pinned_state: String,
     #[serde(default = "default_pinned_fill_level")]
     pub pinned_fill_level: u8,
-    #[serde(default = "default_pinned_prop")]
-    pub pinned_prop: String,
     pub tray_bindings: TraySlotBindings,
-    #[serde(default)]
-    pub alerts: Vec<AlertRule>,
-    #[serde(default)]
-    pub tray_rotation_slots: Vec<RotationSlot>,
 }
 
 fn default_true() -> bool {
     true
 }
-fn default_rate_driver() -> PropDriver {
-    PropDriver::Rate
-}
-fn default_level_driver() -> PropDriver {
-    PropDriver::Level
-}
-fn default_body_levels() -> [f64; 2] {
-    [30.0, 70.0]
-}
-fn default_fps_range() -> [f64; 2] {
-    [1.4, 5.0]
-}
 fn default_temp_levels() -> [f64; 2] {
     [65.0, 80.0]
-}
-fn default_prop_levels() -> Vec<f64> {
-    vec![50.0, 80.0, 92.0]
-}
-fn default_enter() -> u32 {
-    2
-}
-fn default_exit() -> u32 {
-    5
-}
-fn default_priority() -> u32 {
-    10
 }
 fn default_profile_id() -> String {
     "custom".to_string()
@@ -207,17 +111,8 @@ fn default_profile_id() -> String {
 fn default_profile_name() -> String {
     "自定义预设".to_string()
 }
-fn default_rotation_interval() -> f64 {
-    5.0
-}
-fn default_pinned_state() -> String {
-    "calm".to_string()
-}
 fn default_pinned_fill_level() -> u8 {
     4
-}
-fn default_pinned_prop() -> String {
-    "builtin:none".to_string()
 }
 fn default_fill_metric() -> String {
     "mem.usage".to_string()
@@ -228,15 +123,6 @@ fn default_fill_color() -> String {
 fn default_fill_range() -> [f64; 2] {
     [0.0, 100.0]
 }
-pub fn default_fill_range_for_metric(metric: &str) -> [f64; 2] {
-    if matches!(metric, "fan.cpu" | "fan.sys") {
-        [800.0, 3500.0]
-    } else if metric.starts_with("temp.") {
-        [40.0, 90.0]
-    } else {
-        [0.0, 100.0]
-    }
-}
 fn default_fill_gauge() -> FillGaugeBinding {
     FillGaugeBinding {
         style: FillStyle::Backdrop,
@@ -244,15 +130,6 @@ fn default_fill_gauge() -> FillGaugeBinding {
         color: default_fill_color(),
         range: default_fill_range(),
         use_global_scale: false,
-    }
-}
-fn default_disabled_held_prop() -> HeldPropBinding {
-    HeldPropBinding {
-        enabled: false,
-        metric: "mem.usage".to_string(),
-        prop: "builtin:none".to_string(),
-        driver: PropDriver::None,
-        levels: vec![50.0, 80.0, 92.0],
     }
 }
 fn default_mood_tint() -> MoodTintBinding {
@@ -289,19 +166,10 @@ pub fn preset_daily_balanced() -> BindingProfile {
         id: "daily_balanced".to_string(),
         name: "日常综合".to_string(),
         tray_mode: TrayMode::AutoParallel,
-        rotation_interval_sec: 5.0,
-        pinned_state: "calm".to_string(),
         pinned_fill_level: 4,
-        pinned_prop: "builtin:none".to_string(),
         tray_bindings: TraySlotBindings {
-            body_anim: BodyAnimBinding {
+            body_anim: PrimaryMetricBinding {
                 metric: "cpu.usage".to_string(),
-                driver: PropDriver::Rate,
-                levels: [30.0, 70.0],
-                fps_range: [1.4, 5.0],
-                stages: Vec::new(),
-                linear_range: None,
-                linear_states: None,
             },
             mood_tint: MoodTintBinding {
                 enabled: true,
@@ -317,10 +185,7 @@ pub fn preset_daily_balanced() -> BindingProfile {
                 range: [0.0, 100.0],
                 use_global_scale: false,
             },
-            held_prop: default_disabled_held_prop(),
         },
-        alerts: Vec::new(),
-        tray_rotation_slots: Vec::new(),
     }
 }
 
@@ -329,19 +194,10 @@ pub fn preset_gaming_ai() -> BindingProfile {
         id: "gaming_ai".to_string(),
         name: "游戏与 AI".to_string(),
         tray_mode: TrayMode::AutoParallel,
-        rotation_interval_sec: 5.0,
-        pinned_state: "active".to_string(),
         pinned_fill_level: 5,
-        pinned_prop: "builtin:none".to_string(),
         tray_bindings: TraySlotBindings {
-            body_anim: BodyAnimBinding {
+            body_anim: PrimaryMetricBinding {
                 metric: "gpu.usage".to_string(),
-                driver: PropDriver::Rate,
-                levels: [25.0, 70.0],
-                fps_range: [1.6, 5.0],
-                stages: Vec::new(),
-                linear_range: None,
-                linear_states: None,
             },
             mood_tint: MoodTintBinding {
                 enabled: true,
@@ -357,10 +213,7 @@ pub fn preset_gaming_ai() -> BindingProfile {
                 range: [800.0, 3500.0],
                 use_global_scale: false,
             },
-            held_prop: default_disabled_held_prop(),
         },
-        alerts: Vec::new(),
-        tray_rotation_slots: Vec::new(),
     }
 }
 
@@ -369,19 +222,10 @@ pub fn preset_quiet_office() -> BindingProfile {
         id: "quiet_office".to_string(),
         name: "静音办公".to_string(),
         tray_mode: TrayMode::AutoParallel,
-        rotation_interval_sec: 5.0,
-        pinned_state: "calm".to_string(),
         pinned_fill_level: 6,
-        pinned_prop: "builtin:none".to_string(),
         tray_bindings: TraySlotBindings {
-            body_anim: BodyAnimBinding {
+            body_anim: PrimaryMetricBinding {
                 metric: "cpu.usage".to_string(),
-                driver: PropDriver::Rate,
-                levels: [40.0, 80.0],
-                fps_range: [0.8, 2.5],
-                stages: Vec::new(),
-                linear_range: None,
-                linear_states: None,
             },
             mood_tint: MoodTintBinding {
                 enabled: true,
@@ -397,10 +241,7 @@ pub fn preset_quiet_office() -> BindingProfile {
                 range: [0.0, 100.0],
                 use_global_scale: false,
             },
-            held_prop: default_disabled_held_prop(),
         },
-        alerts: Vec::new(),
-        tray_rotation_slots: Vec::new(),
     }
 }
 
@@ -428,7 +269,6 @@ mod tests {
         assert_eq!(daily.tray_mode, TrayMode::AutoParallel);
         assert_eq!(daily.tray_bindings.fill_gauge.style, FillStyle::Backdrop);
         assert_eq!(daily.tray_bindings.fill_gauge.metric, "mem.usage");
-        assert!(daily.alerts.is_empty());
 
         let gaming = preset_by_id("gaming_ai").unwrap();
         assert_eq!(gaming.tray_bindings.body_anim.metric, "gpu.usage");
@@ -441,6 +281,28 @@ mod tests {
         assert_eq!(quiet.tray_bindings.fill_gauge.metric, "battery.level");
         assert!(preset_by_id("unknown").is_none());
     }
+    #[test]
+    fn stale_pre_animation_profile_fields_are_ignored() {
+        // Profiles saved by older versions carry the removed body-speed binding details, prop
+        // bindings, alerts and rotation slots; they must still load and are dropped on save.
+        let json = r#"{"tray_mode":"AUTO_ROTATE","rotation_interval_sec":7,"pinned_state":"hot",
+            "pinned_fill_level":3,"pinned_prop":"builtin:none",
+            "tray_bindings":{
+              "body_anim":{"metric":"gpu.usage","driver":"rate","levels":[25,70],"fps_range":[1.6,5],
+                "stages":[{"min_value":0,"state":"calm"}],"linear_range":[20,80],"linear_states":["calm","active"]},
+              "held_prop":{"metric":"mem.usage","prop":"builtin:none","driver":"level"}},
+            "alerts":[{"id":"a","metric":"cpu.usage","gte":90,"anim":"hot","prop":"x"}],
+            "tray_rotation_slots":[{"label":"x","body_anim":{"metric":"cpu.usage"},"held_prop":{"metric":"m","prop":"p"}}]}"#;
+        let p: BindingProfile = serde_json::from_str(json).expect("stale profile parses");
+        assert_eq!(p.tray_mode, TrayMode::AutoRotate);
+        assert_eq!(p.pinned_fill_level, 3);
+        assert_eq!(p.tray_bindings.body_anim.metric, "gpu.usage");
+        let out = serde_json::to_string(&p).unwrap();
+        for stale in ["held_prop", "alerts", "tray_rotation_slots", "fps_range", "linear_range", "pinned_state"] {
+            assert!(!out.contains(stale), "{stale} should be dropped: {out}");
+        }
+    }
+
     #[test]
     fn legacy_profiles_with_fallback_fields_still_parse_and_defaults_have_none() {
         let json = r#"{"tray_bindings":{
