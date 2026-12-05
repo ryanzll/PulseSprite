@@ -72,6 +72,8 @@ struct FullStateResponse {
     unavailable_bound: Vec<UnavailableMetric>,
     metric_scales: MetricScalesConfig,
     sensor_status: SensorRuntimeStatus,
+    /// Fan-sensor sources (LibreHardwareMonitor / HWiNFO / PawnIO) exist only on Windows.
+    sensor_sources_supported: bool,
     dev_mode: bool,
     app_version: String,
 }
@@ -159,9 +161,14 @@ async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullSt
         unavailable_bound,
         metric_scales,
         sensor_status,
+        sensor_sources_supported: sensor_sources_supported(),
         dev_mode: shared.bench.dev_mode,
         app_version: env!("CARGO_PKG_VERSION").to_string(),
     })
+}
+
+fn sensor_sources_supported() -> bool {
+    !cfg!(target_os = "macos")
 }
 
 #[tauri::command]

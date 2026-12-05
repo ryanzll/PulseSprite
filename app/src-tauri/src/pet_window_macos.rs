@@ -100,7 +100,9 @@ define_class!(
             if let Some(win) = self.window() {
                 // Runs the system drag loop and returns once the button is released.
                 win.performWindowDragWithEvent(event);
-                report_position(&win, &self.ivars().event_tx);
+                // The call may return before the drag finishes, so adopt whatever position the
+                // window has now; `commit_frame` keeps adopting until the button is released.
+                sync_position_from_window();
             }
         }
 
@@ -182,6 +184,46 @@ fn report_position(win: &NSWindow, tx: &Sender<PetWindowEvent>) {
     let _ = tx.send(PetWindowEvent::PositionChanged(f.origin.x.round() as i32, top_y.round() as i32));
 }
 
+/// Pure decision: the window was moved by the user (drag) when its actual top-left differs from
+/// the position we last applied. Returns the position to adopt.
+pub fn moved_position(applied: Option<(i32, i32)>, actual: (i32, i32)) -> Option<(i32, i32)> {
+    match applied {
+        Some(a) if a != actual => Some(actual),
+        _ => None,
+    }
+}
+
+fn window_top_left(st: &MacPetState) -> (i32, i32) {
+    let f = st.panel.frame();
+    let top_y = primary_height(st.mtm) - f.origin.y - f.size.height;
+    (f.origin.x.round() as i32, top_y.round() as i32)
+}
+
+/// Adopts a user drag into `st.pos` and reports it once the mouse button is released.
+fn sync_position(st: &mut MacPetState) {
+    if let Some(p) = moved_position(st.applied, window_top_left(st)) {
+        st.pos = Some(p);
+        st.applied = Some(p);
+        st.report_pending = true;
+    }
+    if st.report_pending && NSEvent::pressedMouseButtons() == 0 {
+        st.report_pending = false;
+        if let Some((x, y)) = st.pos {
+            let _ = st.event_tx.send(PetWindowEvent::PositionChanged(x, y));
+        }
+    }
+}
+
+fn sync_position_from_window() {
+    STATE.with(|cell| {
+        if let Ok(mut g) = cell.try_borrow_mut() {
+            if let Some(st) = g.as_mut() {
+                sync_position(st);
+            }
+        }
+    });
+}
+
 /// Union of all screens in top-left-origin coordinates: `(x, y, w, h)`.
 fn virtual_screen_bounds(mtm: MainThreadMarker) -> (i32, i32, i32, i32) {
     let ph = primary_height(mtm);
@@ -224,6 +266,9 @@ struct MacPetState {
     visible: bool,
     opacity: u8,
     pos: Option<(i32, i32)>,
+    /// Top-left position last pushed to the panel (what a drag is detected against).
+    applied: Option<(i32, i32)>,
+    report_pending: bool,
     last_frame: Option<RgbaImage>,
 }
 
@@ -271,12 +316,14 @@ fn commit_frame(st: &mut MacPetState) {
     let Some(img) = build_image(frame) else {
         return;
     };
+    sync_position(st);
     let bounds = virtual_screen_bounds(st.mtm);
     let (x, y) = match st.pos {
         Some((px, py)) => clamp_pet_position(px, py, w, h, bounds),
         None => default_corner_position(st.mtm, w, h),
     };
     st.pos = Some((x, y));
+    st.applied = Some((x, y));
     let ph = primary_height(st.mtm);
     let rect = NSRect::new(
         NSPoint::new(x as f64, flip_y(ph, y as f64, h as f64)),
@@ -400,6 +447,8 @@ impl PetWindowHandle {
                 visible: init.visible,
                 opacity: init.opacity,
                 pos: init.x.zip(init.y),
+                applied: None,
+                report_pending: false,
                 last_frame: None,
             });
         });
@@ -432,6 +481,13 @@ mod tests {
         assert_eq!(opacity_fraction(0), 0.35);
         assert_eq!(opacity_fraction(100), 1.0);
         assert_eq!(opacity_fraction(255), 1.0);
+    }
+
+    #[test]
+    fn detects_user_drag() {
+        assert_eq!(moved_position(Some((10, 20)), (10, 20)), None);
+        assert_eq!(moved_position(Some((10, 20)), (50, 60)), Some((50, 60)));
+        assert_eq!(moved_position(None, (50, 60)), None);
     }
 
     #[test]

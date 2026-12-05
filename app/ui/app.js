@@ -894,7 +894,9 @@
       return;
     }
     opt.title = reason;
-    opt.disabled = !isSelected;
+    // Greyed out even when it is the current value; the select keeps showing it (programmatic
+    // selection of a disabled option still displays) and flags it red via flagMetricSelect.
+    opt.disabled = true;
   }
 
   function flagMetricSelect(selectEl, key) {
@@ -2172,7 +2174,10 @@
     const simActive = Boolean(data.simulation && data.simulation.enabled);
     document.getElementById("sim-warning-banner").classList.toggle("hidden", !simActive);
 
-    if (data.sensor_status) {
+    const sensorSupported = data.sensor_sources_supported !== false;
+    const sensorCard = document.getElementById("sensor-source-card");
+    if (sensorCard) sensorCard.classList.toggle("hidden", !sensorSupported);
+    if (sensorSupported && data.sensor_status) {
       renderSensorSourceCard(data.sensor_status);
       syncSensorPromptModal(data.sensor_status);
     }
