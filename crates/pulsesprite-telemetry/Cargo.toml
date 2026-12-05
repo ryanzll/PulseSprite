@@ -25,3 +25,9 @@ windows = { version = "0.58", features = [
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
 ] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
+sysinfo = { version = "0.37", default-features = false, features = ["system", "network"] }

@@ -1,5 +1,9 @@
 pub mod fallback;
 pub mod schema;
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(target_os = "macos")]
+mod macos_sys;
 #[cfg(windows)]
 pub mod windows;
 
@@ -33,7 +37,9 @@ impl Default for SensorBridgeConfig {
 pub struct TelemetryCollector {
     #[cfg(windows)]
     inner: windows::WindowsTelemetryCollector,
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    inner: macos::MacTelemetryCollector,
+    #[cfg(not(any(windows, target_os = "macos")))]
     inner: fallback::FallbackTelemetryCollector,
 }
 
@@ -42,7 +48,9 @@ impl TelemetryCollector {
         Self {
             #[cfg(windows)]
             inner: windows::WindowsTelemetryCollector::new(),
-            #[cfg(not(windows))]
+            #[cfg(target_os = "macos")]
+            inner: macos::MacTelemetryCollector::new(),
+            #[cfg(not(any(windows, target_os = "macos")))]
             inner: fallback::FallbackTelemetryCollector::new(),
         }
     }

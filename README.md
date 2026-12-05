@@ -54,17 +54,17 @@ Desktop pets play fixed scripts; system monitors show numbers. PulseSprite lets 
 
 | Directory | Purpose |
 | :--- | :--- |
-| `crates/` | Rust shared core libraries decoupled from the UI and host frameworks: `pulsesprite-core` (Manifest v2 parsing, ZIP/directory asset-pack loading, multi-layer scene compositing) and `pulsesprite-telemetry` (unprivileged system-metric collection; native on Windows, with a macOS fallback) |
-| `app/` | Tauri desktop host app (cross-platform system tray, floating transparent sprite window, settings UI, hot-reloadable `.zip` skin packs; Win32 window layer on Windows) |
+| `crates/` | Rust shared core libraries decoupled from the UI and host frameworks: `pulsesprite-core` (Manifest v2 parsing, ZIP/directory asset-pack loading, multi-layer scene compositing) and `pulsesprite-telemetry` (unprivileged system-metric collection; native on Windows and macOS) |
+| `app/` | Tauri desktop host app (cross-platform system tray, floating transparent sprite window, settings UI, hot-reloadable `.zip` skin packs; Win32 window layer on Windows, `NSPanel` on macOS) |
 | `studio/` | Standalone PulseSprite Studio frontend (`npm --prefix studio run build` outputs to `studio/dist/`; supports transparent-canvas composition, 8 categories × 5 levels of effects, custom gradients, and full `.zip` config save/load) |
 | `assets/` | Visual assets: `assets/packs/` holds built-in character packs (default: `sprite_aqua_star`); `assets/overlay_effects/` holds the 8 × 5 fully transparent overlay effect library |
-| `tools/` | Development and release helpers: `tools/open_studio.bat` (Windows one-click Studio launch), `tools/build/` (Windows packaging and verification), `tools/generators/` (asset generation scripts), `tools/bench/` (performance and memory benchmark scripts), `tools/sensor-helper/` (Windows fan/temperature bridge built on LibreHardwareMonitor) |
+| `tools/` | Development and release helpers: `tools/open_studio.bat` (Windows one-click Studio launch), `tools/build/` (Windows and macOS packaging; Windows verification), `tools/generators/` (asset generation scripts), `tools/bench/` (performance and memory benchmark scripts), `tools/sensor-helper/` (Windows fan/temperature bridge built on LibreHardwareMonitor) |
 | `doc/` | Design docs, development notes, and benchmark reports (`doc/reports/`) |
-| `dist/` | Generated release output (`dist/windows/` portable client and offline Studio bundle) |
+| `dist/` | Generated release output (`dist/windows/` portable client and offline Studio bundle; `dist/macos/` `.app` and `.dmg`) |
 
 ## Common commands
 
-The commands below use Windows shell syntax. The `npm` and `cargo` commands work unchanged on macOS (use forward slashes for paths).
+The commands below use Windows shell syntax. The `npm` and `cargo` commands work unchanged on macOS (use forward slashes for paths); see [macOS](#macos) below.
 
 ```powershell
 # Launch PulseSprite Studio (local static server)
@@ -84,3 +84,38 @@ node tools\generators\generate_star_aqua_pack.mjs
 # Package the portable Windows client + offline Studio
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build\build_windows_release.ps1
 ```
+
+## macOS
+
+Requires Xcode command-line tools, Rust (`rustup`) and Node.js.
+
+```bash
+# Run the tray app + floating sprite (debug build)
+cargo run -p pulsesprite
+
+# Probe telemetry from the terminal
+cargo run -p pulsesprite-telemetry --bin telemetry_probe
+
+# Test the workspace
+cargo test --workspace
+
+# Build dist/macos/PulseSprite.app and a .dmg (ad-hoc signed; add --skip-tests / --no-dmg as needed)
+tools/build/build_macos_release.sh
+```
+
+PulseSprite runs as a menu-bar app (no Dock icon). The tray icon menu has Settings, pet show/lock, pause and Quit. The sprite is a transparent, always-on-top panel on all Spaces: drag to move, double-click or right-click for the menu, and "lock" makes it click-through. Launch-at-login writes `~/Library/LaunchAgents/com.pulsesprite.app.plist`. The tray icon is colored (not a template image), so it keeps its colors in light and dark menu bars.
+
+Telemetry on macOS is collected without privileges:
+
+| Metric | Source | Notes |
+| :--- | :--- | :--- |
+| `cpu.usage` | Mach `host_statistics` | Total across cores |
+| `mem.usage` | `sysinfo` (Mach VM statistics) | Used / total |
+| `disk.usage` | IOKit `IOBlockStorageDriver` | Busy-time percent, plus read/write MB/s |
+| `net.speed` | `sysinfo`, `enN` interfaces | Loopback/tunnel/virtual interfaces excluded |
+| `battery.level` | IOKit power sources | Unavailable on desktop Macs |
+| `temp.cpu` / `temp.gpu` | IOHID sensors (Apple Silicon), SMC (Intel) | Hottest SoC die sensor; GPU only if a GPU-named sensor exists |
+| `fan.cpu` / `fan.sys` | AppleSMC | Fan 0 / Fan 1; unavailable on fanless Macs (e.g. MacBook Air) |
+| `gpu.usage` | not available | No unprivileged source; reported as unavailable |
+
+Metrics that are not available are reported as such (never faked), with the reason in the sensor diagnostics. The Windows-only sensor bridge (PawnIO / HWiNFO / LibreHardwareMonitor) does not apply on macOS.

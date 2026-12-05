@@ -91,6 +91,29 @@ function buildMultiSizeIco(base16) {
   return ico;
 }
 
+// macOS .icns: big-endian container of PNG chunks (OSType + total chunk length + PNG bytes).
+function buildIcns(base16) {
+  const chunks = [
+    ["icp4", 16],
+    ["icp5", 32],
+    ["icp6", 64],
+    ["ic07", 128],
+    ["ic08", 256],
+    ["ic09", 512]
+  ].map(([type, size]) => {
+    const png = Buffer.from(encodeRgbaPng(scaleNearest(base16, size)));
+    const head = Buffer.alloc(8);
+    head.write(type, 0, "ascii");
+    head.writeUInt32BE(png.length + 8, 4);
+    return Buffer.concat([head, png]);
+  });
+  const total = 8 + chunks.reduce((sum, c) => sum + c.length, 0);
+  const head = Buffer.alloc(8);
+  head.write("icns", 0, "ascii");
+  head.writeUInt32BE(total, 4);
+  return Buffer.concat([head, ...chunks]);
+}
+
 const waterDrop = getLv0StarterTemplates().find((t) => t.id === "water_drop");
 if (!waterDrop) {
   throw new Error("water_drop template not found");
@@ -105,6 +128,7 @@ const icoBytes = buildMultiSizeIco(waterDrop.base16);
 fs.writeFileSync(path.join(iconsDir, "32x32.png"), png32);
 fs.writeFileSync(path.join(iconsDir, "128x128.png"), png128);
 fs.writeFileSync(path.join(iconsDir, "icon.ico"), icoBytes);
+fs.writeFileSync(path.join(iconsDir, "icon.icns"), buildIcns(waterDrop.base16));
 
 console.log(
   JSON.stringify({

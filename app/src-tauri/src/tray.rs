@@ -196,6 +196,19 @@ pub struct CachedCombo {
 }
 
 pub fn get_system_tray_spec() -> (u32, u32, bool) {
+    // macOS scales menu-bar images to ~18pt tall; 32px source stays crisp on Retina displays.
+    #[cfg(target_os = "macos")]
+    {
+        return (32, 32, false);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        windows_tray_spec()
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn windows_tray_spec() -> (u32, u32, bool) {
     let dpi = get_windows_system_dpi();
     if dpi <= 96 {
         (16, 16, false)
@@ -252,6 +265,8 @@ pub fn discover_pack_roots() -> Vec<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
             push_unique(exe_dir.join("packs"));
+            // macOS .app bundle: PulseSprite.app/Contents/{MacOS,Resources}
+            push_unique(exe_dir.join("..").join("Resources").join("packs"));
             push_unique(exe_dir.join("..").join("..").join("assets").join("packs"));
             push_unique(exe_dir.join("..").join("..").join("..").join("assets").join("packs"));
             push_unique(exe_dir.join("..").join("..").join("packs"));
@@ -1341,7 +1356,7 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
         .icon(initial_icon)
         .tooltip(init_tooltip)
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(move |app, event| {
             let id = event.id().as_ref();
             if id == "settings" {

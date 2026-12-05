@@ -54,17 +54,17 @@
 
 | 目录 | 用途 |
 | :--- | :--- |
-| `crates/` | 与 UI/宿主框架解耦的 Rust 共享核心库：`pulsesprite-core`（Manifest v2 解析、ZIP/目录资源包加载、多图层场景合成引擎）与 `pulsesprite-telemetry`（无提权系统指标采集；Windows 原生采集，macOS 提供回退方案） |
-| `app/` | Tauri 桌面端宿主应用（跨平台系统托盘、悬浮透明桌宠窗口、设置界面与 `.zip` 皮肤包热加载；Windows 下使用 Win32 窗口层） |
+| `crates/` | 与 UI/宿主框架解耦的 Rust 共享核心库：`pulsesprite-core`（Manifest v2 解析、ZIP/目录资源包加载、多图层场景合成引擎）与 `pulsesprite-telemetry`（无提权系统指标采集；Windows 与 macOS 原生采集） |
+| `app/` | Tauri 桌面端宿主应用（跨平台系统托盘、悬浮透明桌宠窗口、设置界面与 `.zip` 皮肤包热加载；Windows 下使用 Win32 窗口层，macOS 下使用 `NSPanel`） |
 | `studio/` | 独立的 PulseSprite Studio 前端工程（`npm --prefix studio run build` 构建至 `studio/dist/`，支持透明画布编排、8 类 5 级特效、自定义渐变及完整配置 `.zip` 保存/加载） |
 | `assets/` | 项目视觉资产：`assets/packs/` 存放内置成品角色包（默认 `sprite_aqua_star`），`assets/overlay_effects/` 存放 8 类 × 5 级纯透明叠加特效库 |
-| `tools/` | 开发与发布辅助工具：`tools/open_studio.bat`（Windows 一键启动 Studio）、`tools/build/`（Windows 打包与校验）、`tools/generators/`（资源生成脚本）、`tools/bench/`（性能与内存基准脚本）、`tools/sensor-helper/`（基于 LibreHardwareMonitor 的 Windows 风扇/温度桥接助手） |
+| `tools/` | 开发与发布辅助工具：`tools/open_studio.bat`（Windows 一键启动 Studio）、`tools/build/`（Windows / macOS 打包，Windows 校验）、`tools/generators/`（资源生成脚本）、`tools/bench/`（性能与内存基准脚本）、`tools/sensor-helper/`（基于 LibreHardwareMonitor 的 Windows 风扇/温度桥接助手） |
 | `doc/` | 设计文档、开发总结与基准测试报告（`doc/reports/`） |
 | `dist/` | 生成的发行产物（`dist/windows/` 便携客户端与 Studio 离线包） |
 
 ## 常用命令
 
-以下命令使用 Windows Shell 语法；`npm` 与 `cargo` 命令在 macOS 上同样适用（路径改用正斜杠）。
+以下命令使用 Windows Shell 语法；`npm` 与 `cargo` 命令在 macOS 上同样适用（路径改用正斜杠）；macOS 说明见下文 [macOS](#macos)。
 
 ```powershell
 # 启动 PulseSprite Studio（本地静态服务）
@@ -84,3 +84,38 @@ node tools\generators\generate_star_aqua_pack.mjs
 # 打包 Windows 便携客户端 + 离线 Studio
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build\build_windows_release.ps1
 ```
+
+## macOS
+
+需要 Xcode 命令行工具、Rust（`rustup`）与 Node.js。
+
+```bash
+# 运行托盘应用 + 悬浮桌宠（debug 构建）
+cargo run -p pulsesprite
+
+# 在终端探测遥测数据
+cargo run -p pulsesprite-telemetry --bin telemetry_probe
+
+# 测试整个工作区
+cargo test --workspace
+
+# 构建 dist/macos/PulseSprite.app 与 .dmg（ad-hoc 签名；可加 --skip-tests / --no-dmg）
+tools/build/build_macos_release.sh
+```
+
+PulseSprite 在 macOS 上以菜单栏应用运行（无 Dock 图标）。托盘菜单包含设置、桌宠显示/锁定、暂停与退出。桌宠是跨所有桌面空间的透明置顶面板：拖动移动，双击或右键打开菜单，“锁定”后鼠标穿透。开机自启会写入 `~/Library/LaunchAgents/com.pulsesprite.app.plist`。托盘图标为彩色（非 template 图标），在浅色/深色菜单栏下都保持原色。
+
+macOS 上的遥测均为无提权采集：
+
+| 指标 | 来源 | 说明 |
+| :--- | :--- | :--- |
+| `cpu.usage` | Mach `host_statistics` | 全部核心合计 |
+| `mem.usage` | `sysinfo`（Mach VM 统计） | 已用 / 总量 |
+| `disk.usage` | IOKit `IOBlockStorageDriver` | 磁盘忙碌时间百分比，另有读写 MB/s |
+| `net.speed` | `sysinfo`，`enN` 接口 | 排除回环/隧道/虚拟接口 |
+| `battery.level` | IOKit 电源信息 | 台式 Mac 不可用 |
+| `temp.cpu` / `temp.gpu` | IOHID 传感器（Apple Silicon）、SMC（Intel） | 取最热的 SoC die 传感器；仅当存在 GPU 命名传感器时提供 GPU 温度 |
+| `fan.cpu` / `fan.sys` | AppleSMC | 风扇 0 / 风扇 1；无风扇机型（如 MacBook Air）不可用 |
+| `gpu.usage` | 不可用 | 无免提权数据源，报告为不可用 |
+
+不可用的指标会如实标记为不可用（不伪造数值），原因见传感器诊断信息。Windows 专用的传感器桥接（PawnIO / HWiNFO / LibreHardwareMonitor）不适用于 macOS。

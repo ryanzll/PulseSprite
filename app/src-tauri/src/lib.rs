@@ -903,7 +903,9 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
                         SensorSourcePreference::Disabled if ss_cfg.remembered => {}
                         SensorSourcePreference::ExternalServer if ss_cfg.remembered => {}
                         _ => {
-                            if ext_name.is_none() {
+                            // The "install a sensor bridge" prompt is Windows-only: macOS reads
+                            // temperatures/fans natively, so never pop the settings window for it.
+                            if ext_name.is_none() && cfg!(windows) {
                                 t.pending_prompt = Some(SensorPromptKind::StartupNoServer);
                                 open_settings_for_prompt = true;
                             }
@@ -1081,6 +1083,10 @@ pub fn run() {
             reprobe_sensor_sources
         ])
         .setup(move |app| {
+            // Menu-bar tray app: no Dock icon and no app menu bar takeover.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             // Initialize shared state after Tauri configures Per-Monitor V2 DPI awareness so
             // GetDpiForSystem() returns the real display scaling (e.g. 144 at 150%, not 96).
             let shared = Arc::new(AppSharedState::init(bench, config));

@@ -808,13 +808,16 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "pet_window_macos.rs"]
+mod imp;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::*;
     use std::sync::mpsc;
 
-    // Platform adapter stub: future macOS builds implement `NSPanel` + `CALayer(CGImage)` here
-    // while reusing 100% of `pulsesprite_core::pet_renderer`.
+    // Platform adapter stub for platforms without a native floating-sprite window yet.
     pub struct PetWindowHandle;
 
     impl PetWindowHandle {
