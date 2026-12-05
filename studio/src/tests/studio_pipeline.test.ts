@@ -373,7 +373,7 @@ describe("PulseSprite Studio core pipeline", () => {
     }
   });
 
-  it("enforces 3-channel evaluation, fan.cpu fill range, deadband, fallback, 4fps cap, and backdrop/body fill compositor", () => {
+  it("enforces 3-channel evaluation, fan.cpu fill range, deadband, no-substitution on unavailable metrics, 4fps cap, and backdrop/body fill compositor", () => {
     const profile = getPresetById("gaming_ai");
     const resolver = new PreviewResolver(profile);
 
@@ -391,7 +391,7 @@ describe("PulseSprite Studio core pipeline", () => {
     assert.equal(rHot.fillLevel, 4);
     assert.equal(rHot.fillColor, "#a78bfa");
 
-    // 2. Fallback when gpu.usage & fan.cpu unavailable -> gpu falls back to cpu.usage, fan falls back to mem.usage
+    // 2. No substitute metric: gpu.usage & fan.cpu unavailable -> reported N/A, never cpu.usage / mem.usage
     const noGpuSnap = makeSnapshot({
       "cpu.usage": { value: 78, available: true },
       "gpu.usage": { value: 0, available: false },
@@ -399,9 +399,11 @@ describe("PulseSprite Studio core pipeline", () => {
       "mem.usage": { value: 75, available: true }
     });
     const fbRes = resolver.process(noGpuSnap, 2000);
-    assert.equal(fbRes.state, "intense");
-    assert.match(fbRes.statusDesc, /降级->cpu\.usage/);
-    assert.match(fbRes.statusDesc, /降级->mem\.usage/);
+    assert.equal(fbRes.state, "calm");
+    assert.match(fbRes.statusDesc, /gpu\.usage: N\/A/);
+    assert.match(fbRes.statusDesc, /fan\.cpu: N\/A/);
+    assert.ok(!fbRes.statusDesc.includes("降级"));
+    assert.equal(fbRes.fillLevel, 0);
 
     // 3. Deadband quantization preserves fill level & visualSwitched === false on pure FPS/tiny jitter changes
     const dbResolver = new PreviewResolver(getPresetById("daily_balanced"));
@@ -643,7 +645,6 @@ describe("PulseSprite Studio core pipeline", () => {
       opacity: 1,
       frames: [],
       metric: null,
-      fallback: null,
       playback: "loop",
       speed_range: [0.6, 3.0],
       level_range: [0, 100],
@@ -716,7 +717,6 @@ describe("PulseSprite Studio core pipeline", () => {
           { file: "h1.png", ms: 200 }
         ],
         metric: "temp.cpu",
-        fallback: null,
         playback: "stage_anim",
         speed_range: [1, 1],
         level_range: [0, 100],
@@ -746,7 +746,6 @@ describe("PulseSprite Studio core pipeline", () => {
         opacity: 1,
         frames: [{ file: "f.png", ms: 200 }],
         metric: null,
-        fallback: null,
         playback: "loop",
         speed_range: [1, 1],
         level_range: [0, 100],
@@ -884,7 +883,6 @@ describe("PulseSprite Studio core pipeline", () => {
         opacity: 1,
         frames: [{ file: "frame_01.png", ms: 200 }],
         metric: "cpu.usage",
-        fallback: null,
         playback: "loop",
         speed_range: [1, 1],
         level_range: [0, 100],
@@ -911,7 +909,6 @@ describe("PulseSprite Studio core pipeline", () => {
         opacity: 0.8,
         frames: [],
         metric: "mem.usage",
-        fallback: null,
         playback: "stage_anim",
         speed_range: [1, 1],
         level_range: [0, 100],
@@ -1025,7 +1022,6 @@ describe("PulseSprite Studio core pipeline", () => {
         opacity: 1,
         frames: [{ file: "h.png", ms: 200 }],
         metric: "cpu.usage",
-        fallback: null,
         playback: "loop",
         speed_range: [1, 1],
         level_range: [0, 100],
@@ -1053,7 +1049,6 @@ describe("PulseSprite Studio core pipeline", () => {
         opacity: 1,
         frames: [],
         metric: "temp.cpu",
-        fallback: null,
         playback: "loop",
         speed_range: [1, 1],
         level_range: [0, 100],
@@ -1084,7 +1079,6 @@ describe("PulseSprite Studio core pipeline", () => {
         opacity: 1,
         frames: [{ file: "g.png", ms: 200 }],
         metric: null,
-        fallback: null,
         playback: "loop",
         speed_range: [1, 1],
         level_range: [0, 100],
@@ -1140,8 +1134,8 @@ describe("PulseSprite Studio core pipeline", () => {
       assert.ok(sceneTemplateName("star_aqua_tank").includes("Star Aqua Tank"));
       assert.ok(builtinAssetName("hero_star_spin").includes("Spinning Star Sprite"));
       assert.equal(
-        localizeResolverDesc("gpu.usage(降级->cpu.usage) 75% | 水位 fan.cpu 2150rpm"),
-        "gpu.usage(fallback->cpu.usage) 75% | Fill fan.cpu 2150rpm"
+        localizeResolverDesc("gpu.usage 75% | 水位 fan.cpu 2150rpm"),
+        "gpu.usage 75% | Fill fan.cpu 2150rpm"
       );
       assert.ok(localizeRevivalWarning("有效轮廓占比偏低（<22%）")?.includes("<22%"));
 

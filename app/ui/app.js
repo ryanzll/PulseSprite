@@ -867,6 +867,68 @@
     return Math.round(num) + " " + meta.unit;
   }
 
+  // ---- Metric availability (from the live snapshot + sensor diagnostics) ----
+  function unavailableSig() {
+    const snap = stateCache && stateCache.snapshot;
+    if (!snap || !snap.metrics) return "";
+    return METRIC_OPTIONS.filter((m) => !(snap.metrics[m.key] && snap.metrics[m.key].available))
+      .map((m) => m.key)
+      .join(",");
+  }
+
+  function metricUnavailableReason(key) {
+    const snap = stateCache && stateCache.snapshot;
+    if (!snap || !snap.metrics) return null;
+    const m = snap.metrics[key];
+    if (m && m.available) return null;
+    const diag = (snap.diagnostics || []).find((d) => d.sensor === key && !d.available);
+    const base = t("metric.unavailableReason");
+    return diag && diag.detail ? base + " (" + diag.detail + ")" : base;
+  }
+
+  function markMetricOption(opt, key, isSelected) {
+    const reason = metricUnavailableReason(key);
+    if (!reason) {
+      opt.disabled = false;
+      opt.removeAttribute("title");
+      return;
+    }
+    opt.title = reason;
+    opt.disabled = !isSelected;
+  }
+
+  function flagMetricSelect(selectEl, key) {
+    if (!selectEl) return;
+    const reason = key && key !== "__none__" ? metricUnavailableReason(key) : null;
+    selectEl.classList.toggle("metric-unavailable", Boolean(reason));
+    if (reason) selectEl.title = reason;
+    else selectEl.removeAttribute("title");
+    let hint = selectEl.nextElementSibling;
+    if (hint && !hint.classList.contains("metric-warn-hint")) hint = null;
+    if (reason) {
+      if (!hint) {
+        hint = document.createElement("span");
+        hint.className = "metric-warn-hint";
+        selectEl.insertAdjacentElement("afterend", hint);
+      }
+      hint.textContent = "\u26A0 " + reason;
+    } else if (hint) {
+      hint.remove();
+    }
+  }
+
+  function refreshMetricAvailabilityMarks() {
+    if (!stateCache) return;
+    for (const id of ["simple-body-metric", "simple-mood-metric", "simple-fill-metric"]) {
+      const sel = document.getElementById(id);
+      if (!sel) continue;
+      for (const opt of Array.from(sel.options)) {
+        if (opt.value) markMetricOption(opt, opt.value, opt.value === sel.value);
+      }
+      flagMetricSelect(sel, sel.value);
+    }
+  }
+
   function fillMetricSelect(selectEl, allowNone, selectedVal, noneLabelKey) {
     if (!selectEl) return;
     selectEl.innerHTML = "";
@@ -880,6 +942,7 @@
       const opt = document.createElement("option");
       opt.value = m.key;
       opt.textContent = I18N.metricLabel(m.key);
+      markMetricOption(opt, m.key, m.key === selectedVal);
       selectEl.appendChild(opt);
     }
     if (selectedVal && !Array.from(selectEl.options).some((o) => o.value === selectedVal)) {
@@ -889,6 +952,7 @@
       selectEl.appendChild(extra);
     }
     selectEl.value = selectedVal || "";
+    flagMetricSelect(selectEl, selectedVal);
   }
 
   function populateStaticSelects() {
@@ -1443,7 +1507,6 @@
     const mCfg = profile.tray_bindings.mood_tint || {
       enabled: false,
       metric: "temp.cpu",
-      fallback: "cpu.usage",
       levels: [65, 80],
       stops: []
     };
@@ -1488,7 +1551,6 @@
     const fg = profile.tray_bindings.fill_gauge || {
       style: "backdrop",
       metric: "mem.usage",
-      fallback: null,
       color: "#36d7cf",
       range: [0, 100],
       use_global_scale: true
@@ -1725,6 +1787,7 @@
       JSON.stringify(sceneDef) + "|" +
       JSON.stringify(ov) + "|" +
       JSON.stringify(data.metric_scales || {}) + "|" +
+      unavailableSig() + "|" +
       JSON.stringify(Array.from(tintModeMap.entries())) + "|" +
       JSON.stringify(Array.from(speedModeMap.entries())) + "|" +
       Array.from(expandedSceneLayers).sort().join(",");
@@ -1808,6 +1871,7 @@
         const o = document.createElement("option");
         o.value = m.key;
         o.textContent = t("scene.layerMetricFollow", { metric: I18N.metricShortLabel(m.key) });
+        markMetricOption(o, m.key, m.key === effMetric);
         mSel.appendChild(o);
       }
       if (effMetric && !Array.from(mSel.options).some((o) => o.value === effMetric)) {
@@ -1817,6 +1881,7 @@
         mSel.appendChild(extra);
       }
       mSel.value = effMetric || "__none__";
+      flagMetricSelect(mSel, effMetric);
       mSel.onchange = () => {
         const next = buildSceneOverrideDraft(stateCache);
         const patch = isOpacityOnlyLayer
@@ -2083,6 +2148,10 @@
     const pausedChk = document.getElementById("chk-paused");
     if (document.activeElement !== pausedChk) pausedChk.checked = Boolean(data.paused);
 
+    const policy = data.unavailable_policy === "static" ? "static" : "hide";
+    document.getElementById("btn-unavail-hide").classList.toggle("active", policy === "hide");
+    document.getElementById("btn-unavail-static").classList.toggle("active", policy === "static");
+
     document.getElementById("packs-dir-path").textContent = data.user_packs_dir || data.packs_dir;
     document.getElementById("app-version-label").textContent = "v" + (data.app_version || "0.2.0");
 
@@ -2293,6 +2362,7 @@
       renderPetSurface(data);
       renderTrySliders(data);
       renderGeneralAndDev(data);
+      refreshMetricAvailabilityMarks();
       if (!document.getElementById("char-picker-modal").classList.contains("hidden")) {
         renderCharacterModalList(data);
       }
@@ -2430,12 +2500,24 @@
   wireInlineTuneToggle("btn-tune-body", "sub-tune-body");
   wireInlineTuneToggle("btn-tune-mood", "sub-tune-mood");
 
+  for (const btn of document.querySelectorAll("[data-policy]")) {
+    btn.onclick = () => {
+      const policy = btn.getAttribute("data-policy");
+      mutationEpoch++;
+      if (stateCache) stateCache.unavailable_policy = policy;
+      document.getElementById("btn-unavail-hide").classList.toggle("active", policy === "hide");
+      document.getElementById("btn-unavail-static").classList.toggle("active", policy === "static");
+      void invoke("set_unavailable_policy", { policy })
+        .then(() => refreshAll(true))
+        .catch((err) => console.error("set_unavailable_policy failed:", err));
+    };
+  }
+
   // Tray primary controls (auto-save)
   document.getElementById("simple-body-metric").onchange = (e) => {
     const metric = e.target.value;
     void saveProfileMutation((p) => {
       p.tray_bindings.body_anim.metric = metric;
-      p.tray_bindings.body_anim.fallback = null;
       if (p.tray_mode === "PINNED") p.tray_mode = "AUTO_PARALLEL";
     }, "tray-save-toast", t("toast.bodySaved"));
   };
@@ -2456,7 +2538,6 @@
       } else {
         p.tray_bindings.mood_tint.enabled = true;
         p.tray_bindings.mood_tint.metric = metric;
-        p.tray_bindings.mood_tint.fallback = null;
         if (!Array.isArray(p.tray_bindings.mood_tint.stops) || !p.tray_bindings.mood_tint.stops.length) {
           p.tray_bindings.mood_tint.stops = defaultMoodStops();
         }
@@ -2480,7 +2561,6 @@
         p.tray_bindings.fill_gauge = {
           style: "backdrop",
           metric: "mem.usage",
-          fallback: null,
           color: "#36d7cf",
           range: [0, 100],
           use_global_scale: true
@@ -2499,7 +2579,6 @@
         p.tray_bindings.fill_gauge = {
           style: "backdrop",
           metric: "mem.usage",
-          fallback: null,
           color: "#36d7cf",
           range: [0, 100],
           use_global_scale: true
@@ -2508,7 +2587,6 @@
       p.tray_bindings.fill_gauge.metric = metric;
       p.tray_bindings.fill_gauge.range = [0, 100];
       p.tray_bindings.fill_gauge.use_global_scale = true;
-      p.tray_bindings.fill_gauge.fallback = null;
       if (p.tray_mode === "PINNED") p.tray_mode = "AUTO_PARALLEL";
     }, "tray-save-toast", t("toast.fillMetricSaved"));
   };
@@ -2520,7 +2598,6 @@
         p.tray_bindings.fill_gauge = {
           style: "backdrop",
           metric: "mem.usage",
-          fallback: null,
           color,
           range: [0, 100],
           use_global_scale: true

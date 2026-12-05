@@ -1,5 +1,5 @@
 use crate::i18n::AppLanguage;
-use pulsesprite_core::{preset_daily_balanced, BindingProfile, ScenePackOverride};
+use pulsesprite_core::{preset_daily_balanced, BindingProfile, ScenePackOverride, UnavailablePolicy};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -236,6 +236,9 @@ pub struct AppConfig {
     pub metric_scales: MetricScalesConfig,
     #[serde(default)]
     pub sensor_source: SensorSourceConfig,
+    /// What to draw when a bound metric cannot be read (default: hide).
+    #[serde(default)]
+    pub unavailable_policy: UnavailablePolicy,
 }
 
 impl Default for AppConfig {
@@ -251,6 +254,7 @@ impl Default for AppConfig {
             language: AppLanguage::ZhCn,
             metric_scales: MetricScalesConfig::default(),
             sensor_source: SensorSourceConfig::default(),
+            unavailable_policy: UnavailablePolicy::default(),
         }
     }
 }
@@ -277,23 +281,16 @@ impl AppConfig {
         let mut changed = false;
         let tb = &mut self.binding_profile.tray_bindings;
         changed |= rewrite_str(&mut tb.body_anim.metric);
-        changed |= rewrite_opt(&mut tb.body_anim.fallback);
         changed |= rewrite_str(&mut tb.mood_tint.metric);
-        changed |= rewrite_opt(&mut tb.mood_tint.fallback);
         changed |= rewrite_str(&mut tb.fill_gauge.metric);
-        changed |= rewrite_opt(&mut tb.fill_gauge.fallback);
         changed |= rewrite_str(&mut tb.held_prop.metric);
-        changed |= rewrite_opt(&mut tb.held_prop.fallback);
 
         for alert in &mut self.binding_profile.alerts {
             changed |= rewrite_str(&mut alert.metric);
-            changed |= rewrite_opt(&mut alert.fallback);
         }
         for slot in &mut self.binding_profile.tray_rotation_slots {
             changed |= rewrite_str(&mut slot.body_anim.metric);
-            changed |= rewrite_opt(&mut slot.body_anim.fallback);
             changed |= rewrite_str(&mut slot.held_prop.metric);
-            changed |= rewrite_opt(&mut slot.held_prop.fallback);
         }
 
         for pack_ov in self.scene_overrides.values_mut() {
@@ -406,7 +403,6 @@ mod tests {
     fn migrates_legacy_fan_rpm_bindings_to_fan_cpu() {
         let mut cfg = AppConfig::default();
         cfg.binding_profile.tray_bindings.fill_gauge.metric = "fan.rpm".to_string();
-        cfg.binding_profile.tray_bindings.mood_tint.fallback = Some("fan.rpm".to_string());
 
         let mut layer_ov = pulsesprite_core::SceneLayerOverride::default();
         layer_ov.metric = Some(Some("fan.rpm".to_string()));
@@ -419,15 +415,24 @@ mod tests {
 
         assert!(cfg.migrate_legacy_metrics());
         assert_eq!(cfg.binding_profile.tray_bindings.fill_gauge.metric, "fan.cpu");
-        assert_eq!(
-            cfg.binding_profile.tray_bindings.mood_tint.fallback.as_deref(),
-            Some("fan.cpu")
-        );
         let migrated_layer = &cfg.scene_overrides["sprite_aqua_star"].layer_overrides["prop_pinwheel"];
         assert_eq!(migrated_layer.metric, Some(Some("fan.cpu".to_string())));
         assert_eq!(migrated_layer.tint_metric, Some(Some("fan.cpu".to_string())));
         assert_eq!(migrated_layer.opacity_metric.as_deref(), Some("fan.cpu"));
         assert!(!cfg.migrate_legacy_metrics());
+    }
+
+    #[test]
+    fn unavailable_policy_defaults_to_hide_and_legacy_fallback_config_loads() {
+        let cfg: AppConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(cfg.unavailable_policy, UnavailablePolicy::Hide);
+        let cfg: AppConfig = serde_json::from_str(
+            r#"{"unavailable_policy":"static","binding_profile":{"tray_bindings":{
+            "body_anim":{"metric":"cpu.usage","fallback":"mem.usage"}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(cfg.unavailable_policy, UnavailablePolicy::Static);
+        assert_eq!(cfg.binding_profile.tray_bindings.body_anim.metric, "cpu.usage");
     }
 
     #[test]

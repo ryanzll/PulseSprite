@@ -1,3 +1,4 @@
+use crate::availability::UnavailablePolicy;
 use crate::bindings::resolve_metric;
 use crate::compositor::RgbaImage;
 use crate::manifest::{validate_safe_filename, FrameDef};
@@ -149,8 +150,6 @@ pub struct SceneLayerDef {
     pub frames: Vec<FrameDef>,
     #[serde(default)]
     pub metric: Option<String>,
-    #[serde(default)]
-    pub fallback: Option<String>,
     #[serde(default)]
     pub playback: LayerPlaybackMode,
     #[serde(default = "default_speed_range")]
@@ -467,7 +466,6 @@ pub fn upgrade_embedded_layer_tints(scene: &mut SceneDef) {
                 opacity: 1.0,
                 frames: Vec::new(),
                 metric: tint_metric,
-                fallback: layer.fallback.clone(),
                 playback: LayerPlaybackMode::Loop,
                 speed_range: default_speed_range(),
                 fps_range: None,
@@ -711,6 +709,8 @@ struct ResolvedLayerEval<'a> {
     metric_reading: Option<(&'a str, &'a pulsesprite_telemetry::MetricReading)>,
     eff_val: Option<f64>,
     is_forced_shown: bool,
+    /// A metric is bound but cannot be read; drawn according to the unavailable policy.
+    metric_unavailable: bool,
 }
 
 fn eval_layer_visibility<'a>(
@@ -745,11 +745,10 @@ fn eval_layer_visibility<'a>(
         .unwrap_or(is_metric_changed);
 
     let metric_reading = eff_metric.and_then(|key| {
-        snapshot.and_then(|s| resolve_metric(s, key, layer.fallback.as_deref()))
+        snapshot.and_then(|s| resolve_metric(s, key))
     });
-    let eff_val = metric_reading.as_ref().map(|(resolved_key, reading)| {
-        let fallback_used = eff_metric.is_some_and(|primary| *resolved_key != primary);
-        if use_norm || fallback_used {
+    let eff_val = metric_reading.as_ref().map(|(_, reading)| {
+        if use_norm {
             (reading.ratio * 100.0).clamp(0.0, 100.0)
         } else {
             reading.value
@@ -771,12 +770,14 @@ fn eval_layer_visibility<'a>(
         }
     }
 
+    let metric_unavailable = eff_metric.is_some() && metric_reading.is_none();
     Some(ResolvedLayerEval {
         eff_metric,
         use_norm,
         metric_reading,
         eff_val,
         is_forced_shown,
+        metric_unavailable,
     })
 }
 
@@ -795,7 +796,7 @@ fn apply_tint_from_layer_config(
         return (img.clone(), false);
     }
 
-    let (eff_tint_metric, tint_reading, tint_use_norm, has_tint_binding) =
+    let (_eff_tint_metric, tint_reading, tint_use_norm, has_tint_binding) =
         if layer.kind == SceneLayerKind::Tint {
             let has_binding = eval.eff_metric.is_some();
             let reading = eval.metric_reading;
@@ -826,9 +827,8 @@ fn apply_tint_from_layer_config(
     let resolved_tint_val = if override_tint.is_some() {
         None
     } else {
-        tint_reading.map(|(resolved_key, m)| {
-            let fallback_used = eff_tint_metric.is_some_and(|primary| resolved_key != primary);
-            if tint_use_norm || fallback_used {
+        tint_reading.map(|(_, m)| {
+            if tint_use_norm {
                 (m.ratio * 100.0).clamp(0.0, 100.0)
             } else {
                 m.value
@@ -877,9 +877,18 @@ fn apply_tint_from_layer_config(
 #[derive(Default)]
 pub struct SceneRuntime {
     layer_elapsed_ms: HashMap<String, f64>,
+    policy: UnavailablePolicy,
 }
 
 impl SceneRuntime {
+    pub fn set_policy(&mut self, policy: UnavailablePolicy) {
+        self.policy = policy;
+    }
+
+    pub fn policy(&self) -> UnavailablePolicy {
+        self.policy
+    }
+
     pub fn reset(&mut self) {
         self.layer_elapsed_ms.clear();
     }
@@ -995,8 +1004,8 @@ impl SceneRuntime {
 
             let ratio = metric_reading
                 .as_ref()
-                .map(|(resolved_key, reading)| {
-                    if use_norm || eff_metric.is_some_and(|primary| *resolved_key != primary) {
+                .map(|(_, reading)| {
+                    if use_norm {
                         (reading.ratio as f32).clamp(0.0, 1.0)
                     } else {
                         normalized_range(reading.value, layer.level_range)
@@ -1010,7 +1019,16 @@ impl SceneRuntime {
                 ratio,
             );
 
-            let frame_idx = match layer.playback {
+            let frame_idx = if eval.metric_unavailable {
+                match (self.policy, layer.playback) {
+                    // Hidden, or a gauge whose height would look like a reading: not drawn.
+                    (UnavailablePolicy::Hide, _)
+                    | (UnavailablePolicy::Static, LayerPlaybackMode::LevelFrame) => continue,
+                    // Frame animations stop on their first frame.
+                    (UnavailablePolicy::Static, _) => 0,
+                }
+            } else {
+            match layer.playback {
                 LayerPlaybackMode::LevelFrame => {
                     if frames.len() == 1 {
                         0
@@ -1208,6 +1226,7 @@ impl SceneRuntime {
                         chosen
                     }
                 }
+            }
             };
 
             let (ref raw_frame, _) = frames[frame_idx % frames.len()];
@@ -1352,7 +1371,6 @@ mod tests {
                     opacity: 1.0,
                     frames: vec![FrameDef::Simple("h1.png".into())],
                     metric: Some("cpu.usage".into()),
-                    fallback: None,
                     playback: LayerPlaybackMode::Speed,
                     speed_range: [1.0, 3.0],
                 fps_range: None,
@@ -1385,7 +1403,6 @@ mod tests {
                         FrameDef::Simple("s2.png".into()),
                     ],
                     metric: Some("mem.usage".into()),
-                    fallback: None,
                     playback: LayerPlaybackMode::LevelFrame,
                     speed_range: [1.0, 1.0],
                 fps_range: None,
@@ -1415,7 +1432,6 @@ mod tests {
                     opacity: 1.0,
                     frames: vec![FrameDef::Simple("f1.png".into())],
                     metric: None,
-                    fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
                 fps_range: None,
@@ -1544,7 +1560,6 @@ mod tests {
                         FrameDef::Simple("high_2.png".into()),
                     ],
                     metric: Some("temp.cpu".into()),
-                    fallback: None,
                     playback: LayerPlaybackMode::StageAnim,
                     speed_range: [1.0, 1.0],
                 fps_range: None,
@@ -1596,7 +1611,6 @@ mod tests {
                     opacity: 1.0,
                     frames: vec![FrameDef::Simple("fi.png".into())],
                     metric: None,
-                    fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
                 fps_range: None,
@@ -1626,7 +1640,6 @@ mod tests {
                     opacity: 1.0,
                     frames: vec![FrameDef::Simple("fo.png".into())],
                     metric: None,
-                    fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
                 fps_range: None,
@@ -1752,7 +1765,6 @@ mod tests {
                     opacity: 1.0,
                     frames: vec![FrameDef::Simple("c.png".into())],
                     metric: Some("cpu.usage".into()),
-                    fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
                 fps_range: None,
@@ -1782,7 +1794,6 @@ mod tests {
                     opacity: 1.0,
                     frames: vec![FrameDef::Simple("b.png".into())],
                     metric: Some("cpu.usage".into()),
-                    fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
                 fps_range: None,
@@ -1843,12 +1854,11 @@ mod tests {
                     FrameDef::Simple("p1.png".into()),
                     FrameDef::Simple("p2.png".into()),
                 ],
-                metric: Some("fan.cpu".into()),
-                fallback: Some("temp.cpu".into()),
+                metric: Some("temp.cpu".into()),
                 playback: LayerPlaybackMode::Speed,
                 speed_range: [0.5, 4.0],
                 fps_range: None,
-                level_range: [0.0, 4000.0],
+                level_range: [0.0, 110.0],
                 visible_gte: None,
                 visible_lte: None,
                 only_when_composite: false,
@@ -1955,7 +1965,6 @@ mod tests {
                     opacity: 1.0,
                     frames: vec![FrameDef::Simple("h.png".into())],
                     metric: Some("cpu.usage".into()),
-                    fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
                 fps_range: None,
@@ -1996,7 +2005,6 @@ mod tests {
                     opacity: 1.0,
                     frames: vec![FrameDef::Simple("g.png".into())],
                     metric: None,
-                    fallback: None,
                     playback: LayerPlaybackMode::Loop,
                     speed_range: [1.0, 1.0],
                 fps_range: None,
@@ -2058,7 +2066,6 @@ mod tests {
             opacity: 1.0,
             frames: vec![],
             metric: Some("mem.usage".into()),
-            fallback: None,
             playback: LayerPlaybackMode::Loop,
             speed_range: [1.0, 1.0],
             fps_range: None,
@@ -2118,7 +2125,6 @@ mod tests {
                     opacity: 1.0,
                     frames: vec![FrameDef::Simple("s0.png".into()), FrameDef::Simple("s1.png".into())],
                     metric: Some("cpu.usage".into()),
-                    fallback: None,
                     playback: LayerPlaybackMode::Speed,
                     speed_range: [1.0, 3.0],
                     fps_range: Some([1.0, 9.0]),
@@ -2153,7 +2159,6 @@ mod tests {
                         FrameDef::Simple("b1.png".into()),
                     ],
                     metric: Some("mem.usage".into()),
-                    fallback: None,
                     playback: LayerPlaybackMode::StageAnim,
                     speed_range: [1.0, 1.0],
                     fps_range: None,
@@ -2191,7 +2196,6 @@ mod tests {
                         FrameDef::Simple("m2.png".into()),
                     ],
                     metric: Some("mem.usage".into()),
-                    fallback: None,
                     playback: LayerPlaybackMode::LevelFrame,
                     speed_range: [1.0, 1.0],
                     fps_range: None,
@@ -2326,4 +2330,52 @@ mod tests {
         let p = at34.get_pixel(0, 0);
         assert!(p[0] > p[1] && p[1] > p[2], "expected yellow at 34% in step mode, got {p:?}");
     }
+    fn unavailable_scene(playback: &str) -> LoadedScene {
+        let def: SceneDef = serde_json::from_str(&format!(
+            r#"{{"width":32,"height":32,"layers":[{{"id":"fan","name":"fan","frames":[],
+            "metric":"fan.cpu","fallback":"mem.usage","playback":"{playback}",
+            "speed_range":[1.0,1.0],"level_range":[0,4000]}}]}}"#
+        ))
+        .expect("scene with legacy fallback field still parses");
+        let mut frames = HashMap::new();
+        frames.insert(
+            "fan".to_string(),
+            vec![
+                (solid_img(4, 4, [10, 200, 250, 255]), 200),
+                (solid_img(4, 4, [250, 180, 20, 255]), 200),
+            ],
+        );
+        LoadedScene { def, layer_frames: frames }
+    }
+
+    #[test]
+    fn unavailable_metric_hides_layer_by_default_and_ignores_legacy_fallback() {
+        let loaded = unavailable_scene("loop");
+        let mut rt = SceneRuntime::default();
+        // fan.cpu unavailable; mem.usage (the legacy fallback) is available but must not be used.
+        let out = rt.render_scene(&loaded, None, Some(&make_snap(20.0, 50.0, 50.0)), 250);
+        assert_eq!(out.image.get_pixel(0, 0)[3], 0);
+    }
+
+    #[test]
+    fn unavailable_metric_static_freezes_animation_on_first_frame() {
+        let loaded = unavailable_scene("loop");
+        let mut rt = SceneRuntime::default();
+        rt.set_policy(UnavailablePolicy::Static);
+        let snap = make_snap(20.0, 50.0, 50.0);
+        let a = rt.render_scene(&loaded, None, Some(&snap), 0);
+        let b = rt.render_scene(&loaded, None, Some(&snap), 250);
+        assert_eq!(a.image.get_pixel(0, 0), [10, 200, 250, 255]);
+        assert_eq!(b.image.get_pixel(0, 0), [10, 200, 250, 255]);
+    }
+
+    #[test]
+    fn unavailable_metric_static_does_not_draw_level_gauge_layers() {
+        let loaded = unavailable_scene("level_frame");
+        let mut rt = SceneRuntime::default();
+        rt.set_policy(UnavailablePolicy::Static);
+        let out = rt.render_scene(&loaded, None, Some(&make_snap(20.0, 50.0, 50.0)), 0);
+        assert_eq!(out.image.get_pixel(0, 0)[3], 0);
+    }
+
 }

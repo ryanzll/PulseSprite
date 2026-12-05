@@ -110,7 +110,6 @@ function normalizeSceneLayer(raw: Partial<SceneLayerDef>, idx: number): SceneLay
     opacity: raw.opacity ?? 1,
     frames: Array.isArray(raw.frames) ? raw.frames : [],
     metric: raw.metric ?? null,
-    fallback: raw.fallback ?? null,
     playback: raw.playback ?? "loop",
     speed_range: raw.speed_range ?? [0.6, 3.0],
     fps_range:
@@ -144,7 +143,6 @@ function normalizeBindingProfile(raw?: BindingProfile): BindingProfile | undefin
       fill_gauge: fg ?? {
         style: "backdrop",
         metric: "mem.usage",
-        fallback: null,
         color: "#36d7cf",
         range: [0, 100]
       }

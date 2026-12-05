@@ -1,3 +1,4 @@
+pub mod availability;
 pub mod bindings;
 pub mod builtin_props;
 pub mod compositor;
@@ -7,6 +8,10 @@ pub mod pet_renderer;
 pub mod resolver;
 pub mod scene;
 
+pub use availability::{
+    apply_warning_badge, collect_bound_metrics, unavailable_bound_metrics, MetricHold,
+    UnavailableMetric, UnavailablePolicy, HOLD_SAMPLES,
+};
 pub use bindings::{
     default_fill_range_for_metric, preset_by_id, preset_daily_balanced, preset_gaming_ai,
     preset_profiles, preset_quiet_office, resolve_metric, AlertRule, BindingProfile,

@@ -1,5 +1,6 @@
+use crate::availability::UnavailablePolicy;
 use crate::bindings::{resolve_metric, BindingProfile, BodyAnimBinding, FillStyle, MoodTintLevel, TrayMode};
-use crate::compositor::{normalize_hex_color, parse_hex_rgb};
+use crate::compositor::{normalize_hex_color, parse_hex_rgb, STATE_HIDDEN, STATE_STATIC_PREFIX};
 use crate::scene::TintCurveMode;
 use pulsesprite_telemetry::TelemetrySnapshot;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,12 @@ pub struct ResolvedVisual {
     pub speed_multiplier: f64,
     pub status_desc: String,
     pub visual_switched: bool,
+    /// The body animation's metric cannot be read (drawn per the unavailable policy).
+    #[serde(default)]
+    pub body_unavailable: bool,
+    /// The fill gauge's metric cannot be read (never drawn).
+    #[serde(default)]
+    pub fill_unavailable: bool,
 }
 
 impl Default for ResolvedVisual {
@@ -45,6 +52,8 @@ impl Default for ResolvedVisual {
             speed_multiplier: 1.0,
             status_desc: "初始化".to_string(),
             visual_switched: true,
+            body_unavailable: false,
+            fill_unavailable: false,
         }
     }
 }
@@ -55,6 +64,7 @@ pub struct BindingResolver {
     last_fill_level: Option<u8>,
     last_visual_key: Option<(String, MoodTintLevel, Option<String>, u8, FillStyle, u8, String)>,
     last_output: ResolvedVisual,
+    policy: UnavailablePolicy,
 }
 
 impl BindingResolver {
@@ -65,7 +75,16 @@ impl BindingResolver {
             last_fill_level: None,
             last_visual_key: None,
             last_output: ResolvedVisual::default(),
+            policy: UnavailablePolicy::default(),
         }
+    }
+
+    pub fn policy(&self) -> UnavailablePolicy {
+        self.policy
+    }
+
+    pub fn set_policy(&mut self, policy: UnavailablePolicy) {
+        self.policy = policy;
     }
 
     pub fn profile(&self) -> &BindingProfile {
@@ -93,7 +112,7 @@ impl BindingResolver {
         if self.profile.tray_bindings.fill_gauge.style == FillStyle::Body {
             return (MoodTintLevel::Normal, None, 0.0);
         }
-        let Some((_, m)) = resolve_metric(snapshot, &mood.metric, mood.fallback.as_deref()) else {
+        let Some((_, m)) = resolve_metric(snapshot, &mood.metric) else {
             return (MoodTintLevel::Normal, None, 0.0);
         };
 
@@ -181,25 +200,23 @@ impl BindingResolver {
         &self,
         snapshot: &TelemetrySnapshot,
         binding: &BodyAnimBinding,
-    ) -> (String, f64, String) {
-        let Some((used_key, m)) =
-            resolve_metric(snapshot, &binding.metric, binding.fallback.as_deref())
-        else {
-            if let Some(first_stage) = binding
+    ) -> (String, f64, String, bool) {
+        let Some((used_key, m)) = resolve_metric(snapshot, &binding.metric) else {
+            let lowest = binding
                 .stages
                 .iter()
                 .min_by(|a, b| a.min_value.total_cmp(&b.min_value))
-            {
-                return (
-                    first_stage.state.clone(),
-                    binding.fps_range[0].clamp(0.5, 10.0),
-                    format!("{}: N/A", binding.metric),
-                );
-            }
+                .map(|s| s.state.clone())
+                .unwrap_or_else(|| "calm".to_string());
+            let state = match self.policy {
+                UnavailablePolicy::Hide => STATE_HIDDEN.to_string(),
+                UnavailablePolicy::Static => format!("{STATE_STATIC_PREFIX}{lowest}"),
+            };
             return (
-                "calm".to_string(),
+                state,
                 binding.fps_range[0].clamp(0.5, 10.0),
                 format!("{}: N/A", binding.metric),
+                true,
             );
         };
 
@@ -252,32 +269,33 @@ impl BindingResolver {
         let lo = binding.fps_range[0].clamp(0.5, 10.0);
         let hi = binding.fps_range[1].clamp(lo, 10.0);
         let target_fps = (lo + m.ratio.clamp(0.0, 1.0) * (hi - lo)).clamp(0.5, 10.0);
-        let fb_tag = if used_key != binding.metric {
-            format!("(降级->{used_key})")
-        } else {
-            String::new()
-        };
-        let desc = format!("{used_key}{fb_tag} {:.0}{}", m.value, m.unit);
-        (state, target_fps, desc)
+        let desc = format!("{used_key} {:.0}{}", m.value, m.unit);
+        (state, target_fps, desc, false)
     }
 
-    fn evaluate_fill(&mut self, snapshot: &TelemetrySnapshot) -> (FillStyle, u8, f64, String, String) {
+    /// Returns (style, level, ratio, color, desc, unavailable).
+    fn evaluate_fill(
+        &mut self,
+        snapshot: &TelemetrySnapshot,
+    ) -> (FillStyle, u8, f64, String, String, bool) {
         let fill = &self.profile.tray_bindings.fill_gauge;
         let color = normalize_hex_color(&fill.color);
         if fill.style == FillStyle::None {
             self.last_fill_level = Some(0);
-            return (FillStyle::None, 0, 0.0, color, String::new());
+            return (FillStyle::None, 0, 0.0, color, String::new(), false);
         }
 
-        let Some((used_key, m)) = resolve_metric(snapshot, &fill.metric, fill.fallback.as_deref())
+        let Some((used_key, m)) = resolve_metric(snapshot, &fill.metric)
         else {
-            self.last_fill_level = Some(0);
+            // Any gauge height would look like a reading, so it is not drawn under either policy.
+            self.last_fill_level = None;
             return (
-                fill.style,
+                FillStyle::None,
                 0,
                 0.0,
                 color,
                 format!("{}: N/A", fill.metric),
+                true,
             );
         };
 
@@ -315,20 +333,15 @@ impl BindingResolver {
         };
         self.last_fill_level = Some(level);
 
-        let fb_tag = if used_key != fill.metric {
-            format!("(降级->{used_key})")
-        } else {
-            String::new()
-        };
-        let desc = format!("{used_key}{fb_tag} {:.0}{}", m.value, m.unit);
-        (fill.style, level, ratio, color, desc)
+        let desc = format!("{used_key} {:.0}{}", m.value, m.unit);
+        (fill.style, level, ratio, color, desc, false)
     }
 
     pub fn process_telemetry(&mut self, snapshot: &TelemetrySnapshot, _now_ms: u64) -> ResolvedVisual {
         let (mood_tint, tint_color, tint_strength) = self.evaluate_mood(snapshot);
         let tint_strength_pct = (tint_strength * 100.0).round().clamp(0.0, 100.0) as u8;
 
-        let (state, fill_style, fill_level, fill_ratio, fill_color, target_fps, status_desc) =
+        let (state, fill_style, fill_level, fill_ratio, fill_color, target_fps, status_desc, body_unavailable, fill_unavailable) =
             match self.profile.tray_mode {
                 TrayMode::Pinned => {
                     let style = self.profile.tray_bindings.fill_gauge.style;
@@ -346,19 +359,19 @@ impl BindingResolver {
                     } else {
                         format!("固定预览 ({state}, 水位 {level}/8)")
                     };
-                    (state, style, level, ratio, color, 2.0, desc)
+                    (state, style, level, ratio, color, 2.0, desc, false, false)
                 }
                 TrayMode::AutoParallel | TrayMode::AutoRotate | TrayMode::PriorityOnly => {
-                    let (st, fps, body_desc) =
+                    let (st, fps, body_desc, body_na) =
                         self.evaluate_body(snapshot, &self.profile.tray_bindings.body_anim);
-                    let (f_style, f_level, f_ratio, f_color, fill_desc) =
+                    let (f_style, f_level, f_ratio, f_color, fill_desc, fill_na) =
                         self.evaluate_fill(snapshot);
-                    let desc = if f_style == FillStyle::None {
+                    let desc = if fill_desc.is_empty() {
                         body_desc
                     } else {
                         format!("{body_desc} | 水位 {fill_desc}")
                     };
-                    (st, f_style, f_level, f_ratio, f_color, fps, desc)
+                    (st, f_style, f_level, f_ratio, f_color, fps, desc, body_na, fill_na)
                 }
             };
 
@@ -391,6 +404,8 @@ impl BindingResolver {
             speed_multiplier,
             status_desc,
             visual_switched,
+            body_unavailable,
+            fill_unavailable,
         };
         self.last_output = out.clone();
         out
@@ -423,21 +438,52 @@ mod tests {
     }
 
     #[test]
-    fn fallback_chain_switches_cleanly_when_primary_unavailable() {
+    fn unavailable_metrics_hide_by_default_without_substituting_other_metrics() {
         let mut resolver = BindingResolver::new(preset_gaming_ai());
-        // gpu.usage & fan.cpu are unavailable -> body falls back to cpu.usage (75% -> intense),
-        // fill falls back to mem.usage (50%).
+        // gpu.usage & fan.cpu unavailable: no substitution; body hidden, gauge not drawn.
         let snap = make_snap(75.0, None, 50.0, None, None);
         let res = resolver.process_telemetry(&snap, 0);
-        assert_eq!(res.state, "intense");
-        assert!(res.status_desc.contains("降级->cpu.usage"));
-        assert!(res.status_desc.contains("降级->mem.usage"));
+        assert_eq!(res.state, STATE_HIDDEN);
+        assert!(res.body_unavailable && res.fill_unavailable);
+        assert_eq!(res.fill_style, FillStyle::None);
+        assert_eq!(res.fill_level, 0);
+        assert!(res.status_desc.contains("gpu.usage: N/A"));
+        assert!(res.status_desc.contains("fan.cpu: N/A"));
+        assert!(!res.status_desc.contains("降级"));
+        assert_eq!(res.mood_tint, MoodTintLevel::Normal);
+    }
+
+    #[test]
+    fn unavailable_metrics_static_freezes_body_and_still_skips_gauge() {
+        let mut resolver = BindingResolver::new(preset_gaming_ai());
+        resolver.set_policy(UnavailablePolicy::Static);
+        let snap = make_snap(75.0, None, 50.0, None, None);
+        let res = resolver.process_telemetry(&snap, 0);
+        assert_eq!(res.state, format!("{STATE_STATIC_PREFIX}calm"));
+        assert!(res.body_unavailable);
+        assert_eq!(res.fill_style, FillStyle::None);
+        assert_eq!(res.mood_tint, MoodTintLevel::Normal);
+        assert!(res.tint_color.is_none());
+    }
+
+    #[test]
+    fn available_metric_after_unavailable_restores_normal_output() {
+        let mut resolver = BindingResolver::new(preset_gaming_ai());
+        let bad = make_snap(75.0, None, 50.0, None, None);
+        resolver.process_telemetry(&bad, 0);
+        let good = make_snap(20.0, Some(80.0), 40.0, Some(50.0), Some(2150));
+        let r = resolver.process_telemetry(&good, 1000);
+        assert_eq!(r.state, "intense");
+        assert!(!r.body_unavailable && !r.fill_unavailable);
+        assert_eq!(r.fill_level, 4);
     }
 
     #[test]
     fn high_metrics_do_not_trigger_alert_preemption_and_preserves_three_channels() {
-        let mut resolver = BindingResolver::new(preset_gaming_ai());
-        // temp_cpu = 84 -> mood Warm/Hot via fallback temp.cpu, while fan.cpu 2150 maps to [800, 3500]
+        let mut profile = preset_gaming_ai();
+        profile.tray_bindings.mood_tint.metric = "temp.cpu".to_string();
+        let mut resolver = BindingResolver::new(profile);
+        // temp_cpu = 84 -> mood Warm/Hot via temp.gpu, while fan.cpu 2150 maps to [800, 3500]
         // (2150 - 800) / 2700 = 0.5 -> fill_level = 4; cpu/gpu drive body state normally without alert override.
         let hot = make_snap(20.0, Some(15.0), 40.0, Some(84.0), Some(2150));
         let r = resolver.process_telemetry(&hot, 1000);

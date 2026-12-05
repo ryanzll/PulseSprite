@@ -622,7 +622,7 @@
 
       <div class="sim-section">
         <div class="subcard-title-row">
-          <span data-i18n="tray.simTitle">9 指标硬件模拟台（验证三通道联动 / 缺传感器 Fallback / 死区防抖）</span>
+          <span data-i18n="tray.simTitle">9 指标硬件模拟台（验证三通道联动 / 缺传感器 / 死区防抖）</span>
           <span class="muted-tag" data-i18n="tray.simCadence">每秒采样 1 次</span>
         </div>
         <div class="sim-scenarios">
@@ -630,7 +630,7 @@
           <button class="btn btn-xs" data-scenario="gaming" type="button" data-i18n="tray.scenGaming">游戏高载</button>
           <button class="btn btn-xs" data-scenario="hot_alert" type="button" data-i18n="tray.scenHot">高热场景 (86°C)</button>
           <button class="btn btn-xs" data-scenario="fan_alert" type="button" data-i18n="tray.scenFan">高风速 (3800rpm)</button>
-          <button class="btn btn-xs" data-scenario="no_sensors" type="button" data-i18n="tray.scenNoSensors">缺传感器降级 (Fallback)</button>
+          <button class="btn btn-xs" data-scenario="no_sensors" type="button" data-i18n="tray.scenNoSensors">缺传感器</button>
           <button class="btn btn-xs" data-scenario="mem_alert" type="button" data-i18n="tray.scenMem">高内存 (95%)</button>
           <button class="btn btn-xs btn-primary" id="btn-sim-step" type="button" data-i18n="tray.simStep">步进 +1s</button>
         </div>
@@ -703,7 +703,6 @@
           <div class="slot-name" data-i18n-html="tray.slot1Html">槽位 1：主角动作 (<code>body_anim</code>)</div>
           <div class="form-grid-2">
             <label><span data-i18n="tray.bindMetric">绑定指标</span> <select id="body-metric"></select></label>
-            <label><span data-i18n="tray.fallback">Fallback</span> <select id="body-fallback"></select></label>
           </div>
           <div class="form-grid-4">
             <label><span data-i18n="tray.activeGte">活跃≥</span> <input type="number" id="body-lvl0" step="1" /></label>
@@ -720,7 +719,6 @@
           </div>
           <div class="form-grid-2">
             <label><span data-i18n="tray.bindMetric">绑定指标</span> <select id="mood-metric"></select></label>
-            <label><span data-i18n="tray.fallback">Fallback</span> <select id="mood-fallback"></select></label>
           </div>
           <div class="form-grid-2">
             <label><span data-i18n="tray.warmGte">温热阈值≥</span> <input type="number" id="mood-lvl0" step="1" /></label>
@@ -747,7 +745,6 @@
           </div>
           <div class="form-grid-2">
             <label><span data-i18n="tray.bindMetric">绑定指标</span> <select id="fill-metric"></select></label>
-            <label><span data-i18n="tray.fallback">Fallback</span> <select id="fill-fallback"></select></label>
           </div>
           <div class="form-grid-2">
             <label><span data-i18n="tray.fillMin">0% 起始值</span> <input type="number" id="fill-range0" step="any" /></label>

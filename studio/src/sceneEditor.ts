@@ -482,7 +482,6 @@ export class SceneEditorController {
       opacity: 1,
       frames: [],
       metric: null,
-      fallback: null,
       playback: "loop",
       speed_range: [0.6, 3.0],
       level_range: [0, 100],
@@ -635,7 +634,6 @@ export class SceneEditorController {
       opacity: 1,
       frames: fittedFrames.map((f, i) => ({ file: `frame_${String(i + 1).padStart(2, "0")}.png`, ms: f.ms })),
       metric: null,
-      fallback: null,
       playback: "loop",
       speed_range: [0.6, 3.0],
       level_range: [0, 100],
@@ -1039,10 +1037,7 @@ export class SceneEditorController {
 
   private activeStageIndexForLayer(layer: SceneLayerDef, snap: SimSnapshotMap): number | null {
     if (layer.playback !== "stage_anim" || layer.stages.length === 0) return null;
-    let reading = layer.metric ? snap[layer.metric] : undefined;
-    if ((!reading || !reading.available) && layer.fallback) {
-      reading = snap[layer.fallback];
-    }
+    const reading = layer.metric ? snap[layer.metric] : undefined;
     if (!reading || !reading.available) return null;
     let bestIdx: number | null = null;
     let bestMin = -Infinity;
@@ -2390,10 +2385,7 @@ export class SceneEditorController {
       if (!layer.enabled || forcedHide.has(layer.id)) continue;
       const isForced = forcedShow.has(layer.id);
       if (layer.only_when_composite && !isForced) continue;
-      let reading = layer.metric ? snap[layer.metric] : undefined;
-      if ((!reading || !reading.available) && layer.fallback) {
-        reading = snap[layer.fallback];
-      }
+      const reading = layer.metric ? snap[layer.metric] : undefined;
       const hasVal = Boolean(reading && reading.available);
       const val = reading && reading.available ? reading.value : 0;
       if (!isForced) {

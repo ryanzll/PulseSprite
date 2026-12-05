@@ -48,6 +48,10 @@ pub struct NativeStrings {
     pub menu_pause: &'static str,
     pub menu_resume: &'static str,
     pub menu_quit: &'static str,
+    pub menu_unavailable_fmt: &'static str,
+    pub tooltip_unavailable: &'static str,
+    pub notify_title: &'static str,
+    pub notify_body_fmt: &'static str,
     pub pet_menu_settings: &'static str,
     pub pet_menu_lock: &'static str,
     pub pet_menu_metrics: &'static str,
@@ -79,6 +83,10 @@ const ZH_CN: NativeStrings = NativeStrings {
     menu_pause: "暂停动画",
     menu_resume: "恢复动画",
     menu_quit: "退出",
+    menu_unavailable_fmt: "⚠ {n} 个指标读不到，点击修改",
+    tooltip_unavailable: "读不到",
+    notify_title: "PulseSprite",
+    notify_body_fmt: "{names}读不到，{n} 个效果受影响（可在托盘菜单打开设置修改）",
     pet_menu_settings: "打开设置",
     pet_menu_lock: "锁定位置（鼠标穿透）",
     pet_menu_metrics: "底部显示多指标读数",
@@ -110,6 +118,10 @@ const EN_US: NativeStrings = NativeStrings {
     menu_pause: "Pause Animation",
     menu_resume: "Resume Animation",
     menu_quit: "Quit",
+    menu_unavailable_fmt: "⚠ {n} metric(s) unreadable - click to fix",
+    tooltip_unavailable: "Unavailable",
+    notify_title: "PulseSprite",
+    notify_body_fmt: "{names} cannot be read; {n} effect(s) affected (open Settings from the tray menu to change)",
     pet_menu_settings: "Open Settings",
     pet_menu_lock: "Lock Position (Click-Through)",
     pet_menu_metrics: "Show Bottom Metric Readouts",
@@ -128,6 +140,53 @@ const EN_US: NativeStrings = NativeStrings {
     err_import_save: "Failed to save pack file",
     err_no_default_bindings: "Current pack does not include default_bindings",
 };
+
+/// Human-readable name for a metric key in notifications / tooltips.
+pub fn metric_label(lang: AppLanguage, key: &str) -> String {
+    let zh = matches!(lang, AppLanguage::ZhCn);
+    let name = match (key, zh) {
+        ("cpu.usage", true) => "CPU 占用",
+        ("cpu.usage", false) => "CPU usage",
+        ("gpu.usage", true) => "GPU 占用",
+        ("gpu.usage", false) => "GPU usage",
+        ("mem.usage", true) => "内存占用",
+        ("mem.usage", false) => "Memory usage",
+        ("disk.usage", true) => "磁盘占用",
+        ("disk.usage", false) => "Disk usage",
+        ("net.speed", true) => "网速",
+        ("net.speed", false) => "Network speed",
+        ("temp.cpu", true) => "CPU 温度",
+        ("temp.cpu", false) => "CPU temperature",
+        ("temp.gpu", true) => "GPU 温度",
+        ("temp.gpu", false) => "GPU temperature",
+        ("fan.cpu", true) => "风扇转速",
+        ("fan.cpu", false) => "Fan speed",
+        ("fan.sys", true) => "机箱风扇转速",
+        ("fan.sys", false) => "System fan speed",
+        ("battery.level", true) => "电池电量",
+        ("battery.level", false) => "Battery level",
+        _ => return key.to_string(),
+    };
+    name.to_string()
+}
+
+/// "风扇转速读不到，3 个效果受影响" style summary.
+pub fn notify_body(lang: AppLanguage, metrics: &[String], effects: usize) -> String {
+    let sep = if matches!(lang, AppLanguage::ZhCn) { "、" } else { ", " };
+    let names = metrics
+        .iter()
+        .map(|m| metric_label(lang, m))
+        .collect::<Vec<_>>()
+        .join(sep);
+    strings(lang)
+        .notify_body_fmt
+        .replace("{names}", &names)
+        .replace("{n}", &effects.to_string())
+}
+
+pub fn menu_unavailable_text(lang: AppLanguage, count: usize) -> String {
+    strings(lang).menu_unavailable_fmt.replace("{n}", &count.to_string())
+}
 
 pub const fn strings(lang: AppLanguage) -> &'static NativeStrings {
     match lang {
@@ -149,7 +208,6 @@ pub fn localize_status_desc(lang: AppLanguage, raw: &str) -> String {
             .replace("仅主指标", "Primary only")
             .replace("并行", "Parallel")
             .replace("轮播", "Rotate")
-            .replace("降级->", "fallback->")
             .replace("Bench固定", "Bench fixed")
             .replace("CPU + 电池/内存", "CPU + Battery/RAM")
             .replace("CPU + 内存", "CPU + RAM")
@@ -195,10 +253,21 @@ mod tests {
     }
 
     #[test]
+    fn unavailable_texts_are_localized() {
+        assert_eq!(
+            menu_unavailable_text(AppLanguage::ZhCn, 2),
+            "⚠ 2 个指标读不到，点击修改"
+        );
+        assert!(menu_unavailable_text(AppLanguage::EnUs, 2).contains("2 metric"));
+        assert!(notify_body(AppLanguage::ZhCn, &["fan.cpu".into()], 3).starts_with("风扇转速读不到"));
+        assert!(notify_body(AppLanguage::EnUs, &["fan.cpu".into()], 3).starts_with("Fan speed cannot"));
+    }
+
+    #[test]
     fn localize_status_desc_translates_resolver_tokens() {
         assert_eq!(
-            localize_status_desc(AppLanguage::EnUs, "并行 (gpu.usage(降级->cpu.usage) 75% + builtin:mem_bar)"),
-            "Parallel (gpu.usage(fallback->cpu.usage) 75% + builtin:mem_bar)"
+            localize_status_desc(AppLanguage::EnUs, "并行 (gpu.usage 75% + builtin:mem_bar)"),
+            "Parallel (gpu.usage 75% + builtin:mem_bar)"
         );
         assert_eq!(
             localize_status_desc(AppLanguage::EnUs, "轮播[1/3] CPU + 电池/内存: cpu.usage 20%"),

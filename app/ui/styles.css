@@ -1392,3 +1392,8 @@ input[type="range"] {
     grid-column: span 1;
   }
 }
+/* Unavailable metrics */
+select.metric-unavailable { border-color: var(--danger); color: var(--danger); }
+.metric-warn-hint { display: block; color: var(--danger); font-size: 12px; margin-top: 2px; }
+select option:disabled { color: #6b7a94; }
+.metric-bad-row { outline: 1px solid var(--danger); border-radius: 6px; }

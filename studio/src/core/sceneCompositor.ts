@@ -181,33 +181,28 @@ function evalLayerVisibilityTs(
   snap: SimSnapshotMap,
   forcedShow: Set<string>,
   forcedHide: Set<string>
-): { visible: boolean; isForced: boolean; hasVal: boolean; val: number; usedFallback: boolean; reading?: SimSnapshotMap[string] } {
+): { visible: boolean; isForced: boolean; hasVal: boolean; val: number; reading?: SimSnapshotMap[string] } {
   if (!layer.enabled || forcedHide.has(layer.id)) {
-    return { visible: false, isForced: false, hasVal: false, val: 0, usedFallback: false };
+    return { visible: false, isForced: false, hasVal: false, val: 0 };
   }
   const isForced = forcedShow.has(layer.id);
   if (layer.only_when_composite && !isForced) {
-    return { visible: false, isForced, hasVal: false, val: 0, usedFallback: false };
+    return { visible: false, isForced, hasVal: false, val: 0 };
   }
   const primaryMetric = (layer.kind ?? "sprite") === "tint" ? layer.metric || layer.tint_metric : layer.metric;
-  let reading = primaryMetric ? snap[primaryMetric] : undefined;
-  let usedFallback = false;
-  if ((!reading || !reading.available) && layer.fallback) {
-    reading = snap[layer.fallback];
-    usedFallback = true;
-  }
+  const reading = primaryMetric ? snap[primaryMetric] : undefined;
   const hasVal = Boolean(reading && reading.available);
   const val = reading && reading.available ? reading.value : 0;
 
   if (!isForced) {
     if (layer.visible_gte !== null && (!hasVal || val < layer.visible_gte)) {
-      return { visible: false, isForced, hasVal, val, usedFallback, reading };
+      return { visible: false, isForced, hasVal, val, reading };
     }
     if (layer.visible_lte !== null && (!hasVal || val > layer.visible_lte)) {
-      return { visible: false, isForced, hasVal, val, usedFallback, reading };
+      return { visible: false, isForced, hasVal, val, reading };
     }
   }
-  return { visible: true, isForced, hasVal, val, usedFallback, reading };
+  return { visible: true, isForced, hasVal, val, reading };
 }
 
 function applyTintFromLayerTs(
@@ -340,16 +335,12 @@ export class ScenePreviewEngine {
         continue;
       }
 
-      const { isForced, hasVal, val, usedFallback, reading } = gate;
+      const { isForced, hasVal, val } = gate;
 
       const frames = layerFrames.get(layer.id);
       if (!frames || frames.length === 0) continue;
 
-      const ratio = hasVal
-        ? usedFallback
-          ? Math.max(0, Math.min(1, reading!.ratio))
-          : normalizedRange(val, layer.level_range)
-        : 0;
+      const ratio = hasVal ? normalizedRange(val, layer.level_range) : 0;
       let frameIdx = 0;
 
       if (layer.playback === "level_frame") {

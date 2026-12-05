@@ -53,7 +53,6 @@ export interface SceneLayerDef {
   opacity: number;
   frames: FrameDef[];
   metric: string | null;
-  fallback: string | null;
   playback: LayerPlaybackMode;
   speed_range: [number, number];
   fps_range?: [number, number] | null;
@@ -473,7 +472,6 @@ function makeLayerDef(partial: Partial<SceneLayerDef> & { id: string; name: stri
         ? []
         : frames.map((f, idx) => ({ file: `frame_${String(idx + 1).padStart(2, "0")}.png`, ms: f.ms })),
     metric: partial.metric ?? null,
-    fallback: partial.fallback ?? null,
     playback: partial.playback ?? "loop",
     speed_range: partial.speed_range ?? [0.6, 3.0],
     fps_range: partial.fps_range ?? null,
@@ -538,7 +536,6 @@ export function upgradeLegacyEmbeddedTints(layers: SceneLayerDef[]): SceneLayerD
         enabled: layer.enabled,
         z_index: layer.z_index,
         metric: layer.tint_metric ?? layer.metric ?? null,
-        fallback: layer.fallback ?? null,
         visible_gte: layer.visible_gte,
         visible_lte: layer.visible_lte,
         only_when_composite: layer.only_when_composite,
@@ -596,7 +593,6 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             scale: 1.5,
             z_index: 1,
             metric: "cpu.usage",
-            fallback: "mem.usage",
             playback: "speed",
             speed_range: [0.6, 3.4],
             fps_range: [2.0, 9.0]
@@ -778,7 +774,6 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             scale: 1.8,
             z_index: 0,
             metric: "gpu.usage",
-            fallback: "net.speed",
             playback: "loop",
             visible_gte: 75
           },
@@ -793,7 +788,6 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             scale: 1.5,
             z_index: 1,
             metric: "gpu.usage",
-            fallback: "net.speed",
             playback: "speed",
             speed_range: [0.6, 3.5],
             fps_range: [2.0, 9.5]
@@ -892,7 +886,6 @@ export function getStarterSceneTemplates(): SceneTemplate[] {
             scale: 1.5,
             z_index: 2,
             metric: "fan.cpu",
-            fallback: "cpu.usage",
             playback: "speed",
             speed_range: [0.8, 4.0],
             level_range: [0, 100]

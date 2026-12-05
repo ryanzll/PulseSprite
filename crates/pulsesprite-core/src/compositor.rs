@@ -534,6 +534,11 @@ fn lcm_capped(a: usize, b: usize, cap: usize) -> usize {
     ((a / gcd(a, b)) * b).min(cap).max(1)
 }
 
+/// Pseudo state: body not drawn (only the fill gauge, if any, is composited).
+pub const STATE_HIDDEN: &str = "__hidden__";
+/// Pseudo state prefix: `__static__:<state>` freezes that state on its first frame.
+pub const STATE_STATIC_PREFIX: &str = "__static__:";
+
 pub struct LazyTrayCache {
     target_px: u32,
     raw_states: HashMap<String, Vec<(RgbaImage, u32)>>,
@@ -675,8 +680,21 @@ impl LazyTrayCache {
         fill_level: u8,
         fill_color: &str,
     ) -> Vec<TrayFrame> {
-        let Some(base_frames) = self.resolve_state_frames(state) else {
-            return self.fallback_frames.clone();
+        let owned_base: Vec<(RgbaImage, u32)>;
+        let base_frames: &Vec<(RgbaImage, u32)> = if state == STATE_HIDDEN {
+            owned_base = vec![(RgbaImage::new_transparent(self.target_px, self.target_px), 500)];
+            &owned_base
+        } else if let Some(inner) = state.strip_prefix(STATE_STATIC_PREFIX) {
+            let Some(frames) = self.resolve_state_frames(inner) else {
+                return self.fallback_frames.clone();
+            };
+            owned_base = frames.iter().take(1).cloned().collect();
+            &owned_base
+        } else {
+            let Some(frames) = self.resolve_state_frames(state) else {
+                return self.fallback_frames.clone();
+            };
+            frames
         };
         if base_frames.is_empty() {
             return self.fallback_frames.clone();

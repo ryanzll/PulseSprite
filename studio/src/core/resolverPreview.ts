@@ -39,16 +39,10 @@ export function computeRatio(key: string, value: number): number {
 
 export function resolveMetric(
   snapshot: SimSnapshotMap,
-  primary: string,
-  fallback: string | null
+  metric: string
 ): { key: string; reading: SimMetricReading } | null {
-  const p = snapshot[primary];
-  if (p && p.available) return { key: primary, reading: p };
-  if (fallback) {
-    const f = snapshot[fallback];
-    if (f && f.available) return { key: fallback, reading: f };
-  }
-  return null;
+  const p = snapshot[metric];
+  return p && p.available ? { key: metric, reading: p } : null;
 }
 
 export class PreviewResolver {
@@ -68,7 +62,7 @@ export class PreviewResolver {
   private evalMood(snapshot: SimSnapshotMap): MoodTintLevel {
     const mt = this.profile.tray_bindings.mood_tint;
     if (!mt.enabled) return "normal";
-    const m = resolveMetric(snapshot, mt.metric, mt.fallback);
+    const m = resolveMetric(snapshot, mt.metric);
     if (!m) return "normal";
     if (m.reading.value >= mt.levels[1]) return "hot";
     if (m.reading.value >= mt.levels[0]) return "warm";
@@ -80,7 +74,7 @@ export class PreviewResolver {
     fps: number;
     desc: string;
   } {
-    const m = resolveMetric(snapshot, b.metric, b.fallback);
+    const m = resolveMetric(snapshot, b.metric);
     if (!m) {
       return {
         state: "calm",
@@ -93,8 +87,7 @@ export class PreviewResolver {
     const lo = Math.min(4, Math.max(0.5, b.fps_range[0]));
     const hi = Math.min(4, Math.max(lo, b.fps_range[1]));
     const fps = lo + Math.min(1, Math.max(0, m.reading.ratio)) * (hi - lo);
-    const fb = m.key !== b.metric ? `(降级->${m.key})` : "";
-    return { state, fps, desc: `${m.key}${fb} ${Math.round(m.reading.value)}${m.reading.unit}` };
+    return { state, fps, desc: `${m.key} ${Math.round(m.reading.value)}${m.reading.unit}` };
   }
 
   private evalFill(snapshot: SimSnapshotMap): {
@@ -111,7 +104,7 @@ export class PreviewResolver {
       return { style: "none", level: 0, ratio: 0, color, desc: "" };
     }
 
-    const m = resolveMetric(snapshot, fg.metric, fg.fallback);
+    const m = resolveMetric(snapshot, fg.metric);
     if (!m) {
       this.lastFillLevel = 0;
       return { style: fg.style, level: 0, ratio: 0, color, desc: `${fg.metric}: N/A` };
@@ -140,13 +133,12 @@ export class PreviewResolver {
     }
     this.lastFillLevel = level;
 
-    const fb = m.key !== fg.metric ? `(降级->${m.key})` : "";
     return {
       style: fg.style,
       level,
       ratio,
       color,
-      desc: `${m.key}${fb} ${Math.round(m.reading.value)}${m.reading.unit}`
+      desc: `${m.key} ${Math.round(m.reading.value)}${m.reading.unit}`
     };
   }
 

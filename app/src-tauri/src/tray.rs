@@ -6,7 +6,8 @@ use crate::sensor_helper::{
     SensorRuntimeTracker,
 };
 use pulsesprite_core::{
-    build_fallback_pack, decode_rgba8_png, load_pack_from_path, render_pet_canvas,
+    apply_warning_badge, build_fallback_pack, collect_bound_metrics, unavailable_bound_metrics,
+    UnavailableMetric, UnavailablePolicy, decode_rgba8_png, load_pack_from_path, render_pet_canvas,
     scan_available_packs, select_pet_metrics, BindingProfile, BindingResolver, FillStyle,
     FrameScheduler, HysteresisChannel, LoadedPackV2, MoodTintLevel, PackSummary, PetRenderOptions,
     ResolvedVisual, RgbaImage, ScenePackOverride, SceneRuntime, TrayFrame,
@@ -16,7 +17,7 @@ use pulsesprite_telemetry::{
     STANDARD_METRIC_KEYS,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
@@ -27,6 +28,7 @@ use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Wry};
+use tauri_plugin_notification::NotificationExt;
 
 pub const MAIN_TRAY_ID: &str = "main-tray";
 pub const SETTINGS_WINDOW_LABEL: &str = "settings";
@@ -43,6 +45,8 @@ pub struct TrayMenuLabels {
 
 #[derive(Clone)]
 pub struct TrayMenuItems {
+    pub menu: Menu<Wry>,
+    pub unavailable: MenuItem<Wry>,
     pub settings: MenuItem<Wry>,
     pub pet_toggle: MenuItem<Wry>,
     pub pet_lock: MenuItem<Wry>,
@@ -53,6 +57,8 @@ pub struct TrayMenuItems {
 pub enum TrayUiUpdate {
     SetIcon(Image<'static>),
     SetTooltip(String),
+    /// `Some(text)` shows the warning item at the top of the menu; `None` removes it.
+    SetUnavailableMenu(Option<String>),
     SetPauseText(&'static str),
     SetPetToggleText(&'static str),
     SetPetLockText(&'static str),
@@ -92,6 +98,7 @@ pub struct BenchInfoPayload {
     pub precomposited_count: usize,
     pub window_open: bool,
     pub telemetry_summary: String,
+    pub unavailable_bound: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -307,6 +314,10 @@ pub struct AppSharedState {
     pub last_scene_tick: Mutex<Instant>,
     pub active_composites: Mutex<Vec<String>>,
     pub sensor_tracker: Mutex<SensorRuntimeTracker>,
+    /// Bound metrics that are currently unreadable (drives badge, menu item, tooltip, notification).
+    pub unavailable: Mutex<Vec<UnavailableMetric>>,
+    /// Metric keys already announced via a system notification.
+    pub notified_unavailable: Mutex<BTreeSet<String>>,
     pub tray_px: u32,
     pub preferred_src: u32,
     pub needs_pad: bool,
@@ -374,6 +385,8 @@ impl AppSharedState {
                 visual_switched: true,
                 tint_color: None,
                 tint_strength: 0.0,
+                body_unavailable: false,
+                fill_unavailable: false,
             }
         } else {
             ResolvedVisual {
@@ -389,6 +402,8 @@ impl AppSharedState {
                 speed_multiplier: 0.75,
                 status_desc: "初始化".to_string(),
                 visual_switched: true,
+                body_unavailable: false,
+                fill_unavailable: false,
             }
         };
 
@@ -397,7 +412,10 @@ impl AppSharedState {
             ..Default::default()
         };
 
-        let resolver = BindingResolver::new(config.binding_profile.clone());
+        let mut resolver = BindingResolver::new(config.binding_profile.clone());
+        resolver.set_policy(config.unavailable_policy);
+        let mut scene_runtime = SceneRuntime::default();
+        scene_runtime.set_policy(config.unavailable_policy);
 
         Self {
             pack: Mutex::new(loaded_pack),
@@ -417,10 +435,12 @@ impl AppSharedState {
             menu_items: Mutex::new(None),
             ui_tx: Mutex::new(None),
             pet_window: Mutex::new(None),
-            scene_runtime: Mutex::new(SceneRuntime::default()),
+            scene_runtime: Mutex::new(scene_runtime),
             last_scene_tick: Mutex::new(Instant::now()),
             active_composites: Mutex::new(Vec::new()),
             sensor_tracker: Mutex::new(SensorRuntimeTracker::default()),
+            unavailable: Mutex::new(Vec::new()),
+            notified_unavailable: Mutex::new(BTreeSet::new()),
             tray_px,
             preferred_src,
             needs_pad,
@@ -548,7 +568,17 @@ impl AppSharedState {
             *idx_guard %= len;
         }
         let idx = *idx_guard;
-        let img = combo.images[idx].clone();
+        let img = if self.unavailable.lock().unwrap().is_empty() {
+            combo.images[idx].clone()
+        } else {
+            let f = &combo.frames[idx];
+            let badged = apply_warning_badge(&RgbaImage {
+                width: f.width,
+                height: f.height,
+                rgba: f.rgba.clone(),
+            });
+            Image::new_owned(badged.rgba, badged.width, badged.height)
+        };
         let delay_ms = if self.bench.fixed_visual {
             (1000.0 / self.bench.fps.max(0.1)).round().max(100.0) as u64
         } else {
@@ -630,7 +660,16 @@ impl AppSharedState {
         } else {
             i18n::localize_status_desc(lang, &vis.status_desc)
         };
-        format!("{} | {} | {}", s.tray_brand, summary, tail)
+        let mut tip = format!("{} | {} | {}", s.tray_brand, summary, tail);
+        let un = self.unavailable.lock().unwrap();
+        if !un.is_empty() {
+            let names: Vec<String> = un
+                .iter()
+                .map(|u| i18n::metric_label(lang, &u.metric))
+                .collect();
+            tip.push_str(&format!(" | ⚠ {}: {}", s.tooltip_unavailable, names.join(", ")));
+        }
+        tip
     }
 
     pub fn set_language(&self, app: &AppHandle, lang: AppLanguage) -> AppLanguage {
@@ -969,9 +1008,95 @@ impl AppSharedState {
         self.save_config_if_normal();
     }
 
+    /// Recomputes which bound metrics are unreadable, updating badge / menu / notification
+    /// only when the set changes.
+    fn refresh_availability(&self, app: &AppHandle, snap: &TelemetrySnapshot) {
+        let profile = self.resolver.lock().unwrap().profile().clone();
+        let pet_enabled = self.config.lock().unwrap().pet.enabled;
+        let overrides = {
+            let pack_id = self.pack.lock().unwrap().manifest.id.clone();
+            self.config.lock().unwrap().scene_overrides.get(&pack_id).cloned()
+        };
+        let bound = {
+            let pack = self.pack.lock().unwrap();
+            let scene = if pet_enabled {
+                pack.scene.as_ref().map(|s| (&s.def, overrides.as_ref()))
+            } else {
+                None
+            };
+            collect_bound_metrics(&profile, scene)
+        };
+        let next = unavailable_bound_metrics(Some(snap), &bound);
+
+        let changed = {
+            let mut cur = self.unavailable.lock().unwrap();
+            if *cur != next {
+                *cur = next.clone();
+                true
+            } else {
+                false
+            }
+        };
+        if !changed {
+            return;
+        }
+
+        let lang = self.current_language();
+        let total: usize = next.iter().map(|u| u.effects).sum();
+        let menu_text = if next.is_empty() {
+            None
+        } else {
+            Some(i18n::menu_unavailable_text(lang, next.len()))
+        };
+        self.send_ui_update(TrayUiUpdate::SetUnavailableMenu(menu_text));
+        // Redraw the tray icon so the badge appears / disappears immediately.
+        let (icon, _) = self.current_tray_icon_and_delay(false);
+        self.dispatch_tray_icon(icon);
+
+        let keys: BTreeSet<String> = next.iter().map(|u| u.metric.clone()).collect();
+        let fresh: Vec<String> = {
+            let mut notified = self.notified_unavailable.lock().unwrap();
+            if keys.is_empty() {
+                notified.clear();
+                Vec::new()
+            } else {
+                let fresh: Vec<String> =
+                    keys.iter().filter(|k| !notified.contains(*k)).cloned().collect();
+                notified.extend(keys.iter().cloned());
+                notified.retain(|k| keys.contains(k));
+                fresh
+            }
+        };
+        if !fresh.is_empty() && !self.is_bench_mode() {
+            let all: Vec<String> = keys.into_iter().collect();
+            let body = i18n::notify_body(lang, &all, total);
+            let title = i18n::strings(lang).notify_title;
+            if let Err(err) = app.notification().builder().title(title).body(body).show() {
+                eprintln!("[PulseSprite] Notification failed: {err}");
+            }
+        }
+    }
+
+    pub fn set_unavailable_policy(&self, app: &AppHandle, policy: UnavailablePolicy) {
+        self.config.lock().unwrap().unavailable_policy = policy;
+        self.resolver.lock().unwrap().set_policy(policy);
+        self.scene_runtime.lock().unwrap().set_policy(policy);
+        self.save_config_if_normal();
+        let snap_opt = self.snapshot.lock().unwrap().clone();
+        if let Some(snap) = snap_opt {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            self.apply_telemetry_snapshot(app, snap, now_ms);
+        } else {
+            self.render_and_dispatch_pet_frame();
+        }
+    }
+
     pub fn apply_telemetry_snapshot(
         &self,
-        _app: &AppHandle,
+        app: &AppHandle,
         mut snap: TelemetrySnapshot,
         now_ms: u64,
     ) {
@@ -989,6 +1114,10 @@ impl AppSharedState {
                 let (icon, _) = self.current_tray_icon_and_delay(false);
                 self.dispatch_tray_icon(icon);
             }
+        }
+
+        if !self.bench.fixed_visual {
+            self.refresh_availability(app, &snap);
         }
 
         let lang = self.current_language();
@@ -1093,6 +1222,13 @@ impl AppSharedState {
             precomposited_count,
             window_open,
             telemetry_summary,
+            unavailable_bound: self
+                .unavailable
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|u| format!("{} ({} effects) {}", u.metric, u.effects, u.reason))
+                .collect(),
         };
 
         if let Some(parent) = path.parent() {
@@ -1225,6 +1361,7 @@ pub fn start_tray_ui_worker(app: AppHandle, shared: Arc<AppSharedState>) {
     let _ = thread::Builder::new()
         .name("tray-ui-worker".to_string())
         .spawn(move || {
+            let mut unavailable_in_menu = false;
             while let Ok(msg) = rx.recv() {
                 match msg {
                     TrayUiUpdate::SetIcon(icon) => {
@@ -1235,6 +1372,26 @@ pub fn start_tray_ui_worker(app: AppHandle, shared: Arc<AppSharedState>) {
                     TrayUiUpdate::SetTooltip(tip) => {
                         if let Some(tray) = app.tray_by_id(MAIN_TRAY_ID) {
                             let _ = tray.set_tooltip(Some(&tip));
+                        }
+                    }
+                    TrayUiUpdate::SetUnavailableMenu(text) => {
+                        let items = shared.menu_items.lock().unwrap().clone();
+                        if let Some(m) = items {
+                            match text {
+                                Some(t) => {
+                                    let _ = m.unavailable.set_text(t);
+                                    if !unavailable_in_menu {
+                                        let _ = m.menu.insert(&m.unavailable, 0);
+                                        unavailable_in_menu = true;
+                                    }
+                                }
+                                None => {
+                                    if unavailable_in_menu {
+                                        let _ = m.menu.remove(&m.unavailable);
+                                        unavailable_in_menu = false;
+                                    }
+                                }
+                            }
                         }
                     }
                     TrayUiUpdate::SetPauseText(label) => {
@@ -1325,15 +1482,8 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
         MenuItem::with_id(app, "toggle_pet_lock", labels.pet_lock, true, None::<&str>)?;
     let item_pause = MenuItem::with_id(app, "toggle_pause", labels.pause, true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
+    let item_unavailable = MenuItem::with_id(app, "open_settings_unavailable", "", true, None::<&str>)?;
     let item_quit = MenuItem::with_id(app, "quit", labels.quit, true, None::<&str>)?;
-
-    *shared.menu_items.lock().unwrap() = Some(TrayMenuItems {
-        settings: item_settings.clone(),
-        pet_toggle: item_pet_toggle.clone(),
-        pet_lock: item_pet_lock.clone(),
-        pause: item_pause.clone(),
-        quit: item_quit.clone(),
-    });
 
     let menu = Menu::with_items(
         app,
@@ -1347,6 +1497,16 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
         ],
     )?;
 
+    *shared.menu_items.lock().unwrap() = Some(TrayMenuItems {
+        menu: menu.clone(),
+        unavailable: item_unavailable.clone(),
+        settings: item_settings.clone(),
+        pet_toggle: item_pet_toggle.clone(),
+        pet_lock: item_pet_lock.clone(),
+        pause: item_pause.clone(),
+        quit: item_quit.clone(),
+    });
+
     let (initial_icon, _) = shared.current_tray_icon_and_delay(false);
 
     let shared_menu = Arc::clone(&shared);
@@ -1359,7 +1519,7 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(move |app, event| {
             let id = event.id().as_ref();
-            if id == "settings" {
+            if id == "settings" || id == "open_settings_unavailable" {
                 open_settings_window(app, &shared_menu);
             } else if id == "toggle_pet_visible" {
                 let mut cur = shared_menu.config.lock().unwrap().pet.clone();

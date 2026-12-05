@@ -513,7 +513,6 @@ function makeLayer(
         ? []
         : frames.map((f, idx) => ({ file: `frame_${String(idx + 1).padStart(2, "0")}.png`, ms: f.ms })),
     metric: partial.metric ?? null,
-    fallback: partial.fallback ?? null,
     playback: partial.playback ?? "loop",
     speed_range: partial.speed_range ?? [0.6, 3.0],
     fps_range: partial.fps_range ?? null,
@@ -580,7 +579,6 @@ export function buildStarAquaSceneTemplate(): SceneTemplate {
             z_index: 1,
             opacity: 1,
             metric: "cpu.usage",
-            fallback: "mem.usage",
             playback: "speed",
             speed_range: [0.45, 3.8],
             fps_range: [2.8, 10.0]
@@ -619,7 +617,6 @@ export function buildStarAquaSceneTemplate(): SceneTemplate {
             z_index: 2,
             opacity: 1,
             metric: "fan.cpu",
-            fallback: "temp.cpu",
             playback: "speed",
             level_range: [0, 4000],
             speed_range: [0.45, 4.2],

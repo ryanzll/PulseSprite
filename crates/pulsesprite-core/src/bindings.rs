@@ -48,8 +48,6 @@ pub struct BodyStageDef {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BodyAnimBinding {
     pub metric: String,
-    #[serde(default)]
-    pub fallback: Option<String>,
     #[serde(default = "default_rate_driver")]
     pub driver: PropDriver,
     #[serde(default = "default_body_levels")]
@@ -69,8 +67,6 @@ pub struct MoodTintBinding {
     #[serde(default = "default_true")]
     pub enabled: bool,
     pub metric: String,
-    #[serde(default)]
-    pub fallback: Option<String>,
     #[serde(default = "default_temp_levels")]
     pub levels: [f64; 2],
     #[serde(default)]
@@ -97,8 +93,6 @@ pub struct FillGaugeBinding {
     pub style: FillStyle,
     #[serde(default = "default_fill_metric")]
     pub metric: String,
-    #[serde(default)]
-    pub fallback: Option<String>,
     #[serde(default = "default_fill_color")]
     pub color: String,
     #[serde(default = "default_fill_range")]
@@ -112,8 +106,6 @@ pub struct HeldPropBinding {
     #[serde(default = "default_true")]
     pub enabled: bool,
     pub metric: String,
-    #[serde(default)]
-    pub fallback: Option<String>,
     pub prop: String,
     #[serde(default = "default_level_driver")]
     pub driver: PropDriver,
@@ -138,8 +130,6 @@ pub struct AlertRule {
     #[serde(default = "default_true")]
     pub enabled: bool,
     pub metric: String,
-    #[serde(default)]
-    pub fallback: Option<String>,
     pub gte: f64,
     #[serde(default = "default_enter")]
     pub enter: u32,
@@ -251,7 +241,6 @@ fn default_fill_gauge() -> FillGaugeBinding {
     FillGaugeBinding {
         style: FillStyle::Backdrop,
         metric: default_fill_metric(),
-        fallback: None,
         color: default_fill_color(),
         range: default_fill_range(),
         use_global_scale: false,
@@ -261,7 +250,6 @@ fn default_disabled_held_prop() -> HeldPropBinding {
     HeldPropBinding {
         enabled: false,
         metric: "mem.usage".to_string(),
-        fallback: None,
         prop: "builtin:none".to_string(),
         driver: PropDriver::None,
         levels: vec![50.0, 80.0, 92.0],
@@ -271,7 +259,6 @@ fn default_mood_tint() -> MoodTintBinding {
     MoodTintBinding {
         enabled: true,
         metric: "temp.cpu".to_string(),
-        fallback: Some("cpu.usage".to_string()),
         levels: [65.0, 80.0],
         stops: Vec::new(),
         mode: None,
@@ -284,24 +271,17 @@ impl Default for BindingProfile {
     }
 }
 
+/// Looks up an available reading for `metric`. There is intentionally no substitute
+/// metric: if the requested one cannot be read the caller must treat it as unavailable.
 pub fn resolve_metric<'a>(
     snapshot: &'a TelemetrySnapshot,
-    primary: &'a str,
-    fallback: Option<&'a str>,
+    metric: &'a str,
 ) -> Option<(&'a str, &'a MetricReading)> {
-    if let Some(m) = snapshot.metrics.get(primary) {
-        if m.available {
-            return Some((primary, m));
-        }
-    }
-    if let Some(fb) = fallback {
-        if let Some(m) = snapshot.metrics.get(fb) {
-            if m.available {
-                return Some((fb, m));
-            }
-        }
-    }
-    None
+    snapshot
+        .metrics
+        .get(metric)
+        .filter(|m| m.available)
+        .map(|m| (metric, m))
 }
 
 pub fn preset_daily_balanced() -> BindingProfile {
@@ -316,7 +296,6 @@ pub fn preset_daily_balanced() -> BindingProfile {
         tray_bindings: TraySlotBindings {
             body_anim: BodyAnimBinding {
                 metric: "cpu.usage".to_string(),
-                fallback: Some("mem.usage".to_string()),
                 driver: PropDriver::Rate,
                 levels: [30.0, 70.0],
                 fps_range: [0.5, 4.0],
@@ -327,7 +306,6 @@ pub fn preset_daily_balanced() -> BindingProfile {
             mood_tint: MoodTintBinding {
                 enabled: true,
                 metric: "temp.cpu".to_string(),
-                fallback: Some("cpu.usage".to_string()),
                 levels: [65.0, 80.0],
                 stops: Vec::new(),
                 mode: None,
@@ -335,7 +313,6 @@ pub fn preset_daily_balanced() -> BindingProfile {
             fill_gauge: FillGaugeBinding {
                 style: FillStyle::Backdrop,
                 metric: "mem.usage".to_string(),
-                fallback: None,
                 color: "#7c8cf8".to_string(),
                 range: [0.0, 100.0],
                 use_global_scale: false,
@@ -359,7 +336,6 @@ pub fn preset_gaming_ai() -> BindingProfile {
         tray_bindings: TraySlotBindings {
             body_anim: BodyAnimBinding {
                 metric: "gpu.usage".to_string(),
-                fallback: Some("cpu.usage".to_string()),
                 driver: PropDriver::Rate,
                 levels: [25.0, 70.0],
                 fps_range: [0.8, 4.0],
@@ -370,7 +346,6 @@ pub fn preset_gaming_ai() -> BindingProfile {
             mood_tint: MoodTintBinding {
                 enabled: true,
                 metric: "temp.gpu".to_string(),
-                fallback: Some("temp.cpu".to_string()),
                 levels: [65.0, 82.0],
                 stops: Vec::new(),
                 mode: None,
@@ -378,7 +353,6 @@ pub fn preset_gaming_ai() -> BindingProfile {
             fill_gauge: FillGaugeBinding {
                 style: FillStyle::Backdrop,
                 metric: "fan.cpu".to_string(),
-                fallback: Some("mem.usage".to_string()),
                 color: "#a78bfa".to_string(),
                 range: [800.0, 3500.0],
                 use_global_scale: false,
@@ -402,7 +376,6 @@ pub fn preset_quiet_office() -> BindingProfile {
         tray_bindings: TraySlotBindings {
             body_anim: BodyAnimBinding {
                 metric: "cpu.usage".to_string(),
-                fallback: Some("mem.usage".to_string()),
                 driver: PropDriver::Rate,
                 levels: [40.0, 80.0],
                 fps_range: [0.5, 2.0],
@@ -413,7 +386,6 @@ pub fn preset_quiet_office() -> BindingProfile {
             mood_tint: MoodTintBinding {
                 enabled: true,
                 metric: "temp.cpu".to_string(),
-                fallback: Some("mem.usage".to_string()),
                 levels: [75.0, 88.0],
                 stops: Vec::new(),
                 mode: None,
@@ -421,7 +393,6 @@ pub fn preset_quiet_office() -> BindingProfile {
             fill_gauge: FillGaugeBinding {
                 style: FillStyle::Backdrop,
                 metric: "battery.level".to_string(),
-                fallback: Some("mem.usage".to_string()),
                 color: "#34d399".to_string(),
                 range: [0.0, 100.0],
                 use_global_scale: false,
@@ -470,4 +441,17 @@ mod tests {
         assert_eq!(quiet.tray_bindings.fill_gauge.metric, "battery.level");
         assert!(preset_by_id("unknown").is_none());
     }
+    #[test]
+    fn legacy_profiles_with_fallback_fields_still_parse_and_defaults_have_none() {
+        let json = r#"{"tray_bindings":{
+            "body_anim":{"metric":"gpu.usage","fallback":"cpu.usage"},
+            "mood_tint":{"metric":"temp.gpu","fallback":"temp.cpu"},
+            "fill_gauge":{"metric":"fan.cpu","fallback":"mem.usage","range":[800,3500]}}}"#;
+        let p: BindingProfile = serde_json::from_str(json).expect("legacy profile parses");
+        assert_eq!(p.tray_bindings.fill_gauge.metric, "fan.cpu");
+        let out = serde_json::to_string(&p).unwrap();
+        assert!(!out.contains("fallback"));
+        assert!(!serde_json::to_string(&preset_gaming_ai()).unwrap().contains("fallback"));
+    }
+
 }

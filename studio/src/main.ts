@@ -1067,7 +1067,6 @@ function syncBindingsControlsFromProfile(): void {
 
   const b = bindingProfile.tray_bindings.body_anim;
   fillMetricSelect(el<HTMLSelectElement>("body-metric"), false, b.metric);
-  fillMetricSelect(el<HTMLSelectElement>("body-fallback"), true, b.fallback ?? "");
   el<HTMLInputElement>("body-lvl0").value = String(b.levels[0]);
   el<HTMLInputElement>("body-lvl1").value = String(b.levels[1]);
   el<HTMLInputElement>("body-fps0").value = String(b.fps_range[0]);
@@ -1076,7 +1075,6 @@ function syncBindingsControlsFromProfile(): void {
   const m = bindingProfile.tray_bindings.mood_tint;
   el<HTMLInputElement>("mood-enabled").checked = m.enabled;
   fillMetricSelect(el<HTMLSelectElement>("mood-metric"), false, m.metric);
-  fillMetricSelect(el<HTMLSelectElement>("mood-fallback"), true, m.fallback ?? "");
   el<HTMLInputElement>("mood-lvl0").value = String(m.levels[0]);
   el<HTMLInputElement>("mood-lvl1").value = String(m.levels[1]);
 
@@ -1084,7 +1082,6 @@ function syncBindingsControlsFromProfile(): void {
     bindingProfile.tray_bindings.fill_gauge = {
       style: "backdrop",
       metric: "mem.usage",
-      fallback: null,
       color: "#36d7cf",
       range: [0, 100]
     };
@@ -1095,7 +1092,6 @@ function syncBindingsControlsFromProfile(): void {
   el<HTMLInputElement>("fill-color").value = hex;
   el("fill-color-hex").textContent = hex;
   fillMetricSelect(el<HTMLSelectElement>("fill-metric"), false, fg.metric);
-  fillMetricSelect(el<HTMLSelectElement>("fill-fallback"), true, fg.fallback ?? "");
   el<HTMLInputElement>("fill-range0").value = String(fg.range[0]);
   el<HTMLInputElement>("fill-range1").value = String(fg.range[1]);
 }
@@ -1458,10 +1454,6 @@ function bindEvents(): void {
     bindingProfile.tray_bindings.body_anim.metric = v;
     onBindingProfileEdited();
   });
-  wireInput("body-fallback", (v) => {
-    bindingProfile.tray_bindings.body_anim.fallback = v || null;
-    onBindingProfileEdited();
-  });
   wireInput("body-lvl0", (v) => {
     bindingProfile.tray_bindings.body_anim.levels[0] = parseFloat(v) || 0;
     onBindingProfileEdited();
@@ -1485,10 +1477,6 @@ function bindEvents(): void {
   });
   wireInput("mood-metric", (v) => {
     bindingProfile.tray_bindings.mood_tint.metric = v;
-    onBindingProfileEdited();
-  });
-  wireInput("mood-fallback", (v) => {
-    bindingProfile.tray_bindings.mood_tint.fallback = v || null;
     onBindingProfileEdited();
   });
   wireInput("mood-lvl0", (v) => {
@@ -1520,10 +1508,6 @@ function bindEvents(): void {
       el<HTMLInputElement>("fill-range0").value = String(def[0]);
       el<HTMLInputElement>("fill-range1").value = String(def[1]);
     }
-    onBindingProfileEdited();
-  });
-  wireInput("fill-fallback", (v) => {
-    bindingProfile.tray_bindings.fill_gauge.fallback = v || null;
     onBindingProfileEdited();
   });
   wireInput("fill-range0", (v) => {

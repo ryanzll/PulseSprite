@@ -383,7 +383,6 @@
           }
         ],
         "metric": "mem.usage",
-        "fallback": null,
         "playback": "stage_anim",
         "speed_range": [
           0.6,
@@ -553,7 +552,6 @@
           }
         ],
         "metric": "cpu.usage",
-        "fallback": "mem.usage",
         "playback": "speed",
         "speed_range": [
           0.45,
@@ -601,7 +599,6 @@
         "opacity": 1,
         "frames": [],
         "metric": "temp.cpu",
-        "fallback": null,
         "playback": "loop",
         "speed_range": [
           1,
@@ -697,7 +694,6 @@
           }
         ],
         "metric": "fan.cpu",
-        "fallback": "temp.cpu",
         "playback": "speed",
         "speed_range": [
           0.45,
@@ -748,7 +744,6 @@
           }
         ],
         "metric": null,
-        "fallback": null,
         "playback": "loop",
         "speed_range": [
           0.6,
@@ -814,7 +809,6 @@
     "tray_bindings": {
       "body_anim": {
         "metric": "cpu.usage",
-        "fallback": "mem.usage",
         "driver": "rate",
         "levels": [
           30,
@@ -828,7 +822,6 @@
       "mood_tint": {
         "enabled": true,
         "metric": "temp.cpu",
-        "fallback": "cpu.usage",
         "levels": [
           65,
           80
@@ -837,7 +830,6 @@
       "fill_gauge": {
         "style": "backdrop",
         "metric": "mem.usage",
-        "fallback": null,
         "color": "#7c8cf8",
         "range": [
           0,

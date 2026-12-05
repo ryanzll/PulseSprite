@@ -173,6 +173,12 @@
       "general.pausedDesc": "暂停托盘图标与桌面悬浮窗动画刷新",
       "general.language": "界面语言",
       "general.languageDesc": "设置窗口、托盘菜单与悬浮窗共用语言",
+      "general.unavailable": "指标读不到时",
+      "general.unavailableDesc": "绑定的指标在本机读不到时，对应的图像/动画如何显示（短暂读取失败会先保持上一次的值）",
+      "general.unavailableHide": "不显示",
+      "general.unavailableStatic": "静态显示",
+      "metric.unavailableReason": "此设备读不到该指标",
+      "metric.unavailableWarn": "读不到",
       "general.packsDir": "角色包目录",
       "general.openDir": "打开目录",
       "general.rescan": "重新扫描",
@@ -490,6 +496,12 @@
       "general.pausedDesc": "Freeze tray icon and floating window animations",
       "general.language": "Language",
       "general.languageDesc": "Shared across Settings, Tray menu, and Floating menu",
+      "general.unavailable": "When a metric is unavailable",
+      "general.unavailableDesc": "How effects bound to a metric this device cannot read are drawn (brief read failures hold the last value first)",
+      "general.unavailableHide": "Hide",
+      "general.unavailableStatic": "Show static",
+      "metric.unavailableReason": "This metric cannot be read on this device",
+      "metric.unavailableWarn": "Unavailable",
       "general.packsDir": "Packs Directory",
       "general.openDir": "Open Folder",
       "general.rescan": "Rescan",
@@ -753,7 +765,6 @@
       .replace(/固定状态/g, "Pinned")
       .replace(/水位 /g, "Fill ")
       .replace(/无填充/g, "No fill")
-      .replace(/降级->/g, "fallback->")
       .replace(/Bench固定/g, "Bench fixed");
   }
 

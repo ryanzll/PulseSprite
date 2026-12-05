@@ -327,13 +327,13 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "tray.readoutDesc": "解析状态描述：",
     "tray.timingLine": "{fps} fps · 倍速 {speed}× · 当前帧 {delay}ms (帧 {idx}/{total})",
     "tray.manualDesc": "手动锁定预览 ({state} · {fillStyle} {fillLevel}/8)",
-    "tray.simTitle": "9 指标硬件模拟台（验证三通道联动 / 缺传感器 Fallback / 死区防抖）",
+    "tray.simTitle": "9 指标硬件模拟台（验证三通道联动 / 缺传感器 / 死区防抖）",
     "tray.simCadence": "每秒采样 1 次",
     "tray.scenLow": "日常低载",
     "tray.scenGaming": "游戏高载",
     "tray.scenHot": "高热场景 (86°C)",
     "tray.scenFan": "高风速 (3800rpm)",
-    "tray.scenNoSensors": "缺传感器降级 (Fallback)",
+    "tray.scenNoSensors": "缺传感器",
     "tray.scenMem": "高内存 (95%)",
     "tray.simStep": "步进 +1s",
     "tray.simAvail": "传感器可用 (available)",
@@ -361,7 +361,6 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "tray.slot3Html": "槽位 3：单色水位填充 (<code>fill_gauge</code>)",
     "tray.enable": "启用",
     "tray.bindMetric": "绑定指标",
-    "tray.fallback": "Fallback",
     "tray.noFallback": "(无降级)",
     "tray.activeGte": "活跃≥",
     "tray.intenseGte": "高载≥",
@@ -472,7 +471,7 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "tpl.lv0.cyber_orb": "核心视界机",
 
     "tpl.scene.star_aqua_tank.name": "星核水境（旋转星灵 · 温度变色 · 全宽水位 · 风车）",
-    "tpl.scene.star_aqua_tank.desc": "五角星灵随 CPU 越忙转越快，颜色随温度由青→金→红渐变；全宽双层波浪水位线随内存平滑升降，右下四叶风车跟风扇转速（缺传感器自动跟温度）",
+    "tpl.scene.star_aqua_tank.desc": "五角星灵随 CPU 越忙转越快，颜色随温度由青→金→红渐变；全宽双层波浪水位线随内存平滑升降，右下四叶风车跟风扇转速",
     "tpl.scene.natural_expression.name": "自然表情流（动作+变色+出汗）",
     "tpl.scene.natural_expression.desc": "不靠道具：奔跑看 CPU、身体变色看温度、额头汗量看内存，高热过载自动冒蒸汽/着火，低载打盹",
     "tpl.scene.three_sprites.name": "三小灵排排坐（无主角多Sprite）",
@@ -828,13 +827,13 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "tray.readoutDesc": "Resolved Status: ",
     "tray.timingLine": "{fps} fps · Speed {speed}× · Delay {delay}ms (Frame {idx}/{total})",
     "tray.manualDesc": "Manual preview ({state} · {fillStyle} {fillLevel}/8)",
-    "tray.simTitle": "9-Metric Simulator (3-Channel Bindings / Fallback / Deadband)",
+    "tray.simTitle": "9-Metric Simulator (3-Channel Bindings / Deadband)",
     "tray.simCadence": "1 Hz tick",
     "tray.scenLow": "Idle Load",
     "tray.scenGaming": "Gaming Load",
     "tray.scenHot": "High Temp (86°C)",
     "tray.scenFan": "High Fan (3800rpm)",
-    "tray.scenNoSensors": "Missing Sensors (Fallback)",
+    "tray.scenNoSensors": "Missing Sensors",
     "tray.scenMem": "High RAM (95%)",
     "tray.simStep": "Step +1s",
     "tray.simAvail": "Sensor available",
@@ -862,7 +861,6 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "tray.slot3Html": "Slot 3: Single-Color Water Fill (<code>fill_gauge</code>)",
     "tray.enable": "Enable",
     "tray.bindMetric": "Metric",
-    "tray.fallback": "Fallback",
     "tray.noFallback": "(None)",
     "tray.activeGte": "Active ≥",
     "tray.intenseGte": "Intense ≥",
@@ -973,7 +971,7 @@ export const MESSAGES: Record<StudioLang, Record<string, string>> = {
     "tpl.lv0.cyber_orb": "Cyber Visor Orb",
 
     "tpl.scene.star_aqua_tank.name": "Star Aqua Tank (Spinning Star · Thermal Tint · Waterline · Pinwheel)",
-    "tpl.scene.star_aqua_tank.desc": "Star sprite spins faster with CPU load and shifts cyan→gold→red with temp; full-width dual wave waterline tracks RAM; pinwheel tracks fan RPM (or CPU temp fallback)",
+    "tpl.scene.star_aqua_tank.desc": "Star sprite spins faster with CPU load and shifts cyan→gold→red with temp; full-width dual wave waterline tracks RAM; pinwheel tracks fan RPM",
     "tpl.scene.natural_expression.name": "Natural Expressions (Motion + Tint + Sweat)",
     "tpl.scene.natural_expression.desc": "Prop-free: speed tracks CPU, body tint tracks temp, sweat tracks RAM, high heat triggers steam/fire, low load triggers Zzz nap",
     "tpl.scene.three_sprites.name": "Three Sprites Side-by-Side",
@@ -1161,8 +1159,7 @@ export function localizeResolverDesc(desc: string): string {
     .replace(/固定预览/g, "Pinned")
     .replace(/水位 /g, "Fill ")
     .replace(/无填充/g, "No fill")
-    .replace(/并行/g, "Parallel")
-    .replace(/降级->/g, "fallback->");
+    .replace(/并行/g, "Parallel");
 }
 
 export function localizeRevivalWarning(warning: string | null): string | null {

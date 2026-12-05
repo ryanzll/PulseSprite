@@ -17,7 +17,7 @@ The demos below use the built-in `sprite_aqua_star` pack and effect library. Eve
 | Water fill | Memory usage | `mem.usage`, 0–100% |
 | Star spin speed | CPU load | `cpu.usage`, 0.5–4 fps |
 | Star body color | CPU temperature | `temp.cpu`, 40 °C cyan → 85 °C red |
-| Pinwheel | Fan speed | `fan.cpu` (fallback `temp.cpu`), 2.8–10 fps |
+| Pinwheel | Fan speed | `fan.cpu`, 2.8–10 fps |
 
 **Overlay effects** — 8 categories × 5 levels, used as layers in the desktop sprite's scene (not available in the 16–32 px tray icon); each can be bound to a hardware state: sweat → CPU/memory load, steam → temperature, fire aura → CPU/GPU load or temperature, sleep → low load, dizzy → memory/overload, electric spark → GPU/network/disk, stress → CPU/high temp, happy sparkle → battery/recovery.
 

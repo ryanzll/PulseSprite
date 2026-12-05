@@ -13,7 +13,7 @@ use i18n::AppLanguage;
 use pulsesprite_core::{
     extract_zip_entries, load_pack_from_path, parse_manifest_json, preset_daily_balanced,
     BindingProfile, FillStyle, HysteresisChannel, MoodTintLevel, PackSummary, ResolvedVisual,
-    RgbaImage, SceneDef, ScenePackOverride,
+    RgbaImage, SceneDef, ScenePackOverride, UnavailableMetric, UnavailablePolicy,
 };
 use pulsesprite_telemetry::{probe_external_sensor_server, TelemetryCollector, TelemetrySnapshot};
 use pet_window::{PetWindowCommand, PetWindowEvent, PetWindowHandle, PetWindowInit};
@@ -68,6 +68,8 @@ struct FullStateResponse {
     packs_dir: String,
     user_packs_dir: String,
     language: AppLanguage,
+    unavailable_policy: UnavailablePolicy,
+    unavailable_bound: Vec<UnavailableMetric>,
     metric_scales: MetricScalesConfig,
     sensor_status: SensorRuntimeStatus,
     dev_mode: bool,
@@ -123,15 +125,17 @@ async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullSt
     let channels = shared.channel_states();
     let paused = *shared.paused.lock().unwrap();
     let simulation = shared.simulation.lock().unwrap().clone();
-    let (pet_config, scene_override, language, metric_scales) = {
+    let (pet_config, scene_override, language, metric_scales, unavailable_policy) = {
         let cfg = shared.config.lock().unwrap();
         (
             cfg.pet.clone(),
             cfg.scene_overrides.get(&active_pack.id).cloned(),
             cfg.language,
             cfg.metric_scales.clone(),
+            cfg.unavailable_policy,
         )
     };
+    let unavailable_bound = shared.unavailable.lock().unwrap().clone();
     let active_composites = shared.active_composites.lock().unwrap().clone();
     let sensor_status = shared.current_sensor_status();
 
@@ -151,6 +155,8 @@ async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullSt
         packs_dir: primary_packs_dir().to_string_lossy().to_string(),
         user_packs_dir: user_packs_dir().to_string_lossy().to_string(),
         language,
+        unavailable_policy,
+        unavailable_bound,
         metric_scales,
         sensor_status,
         dev_mode: shared.bench.dev_mode,
@@ -443,6 +449,16 @@ async fn set_language(
     language: AppLanguage,
 ) -> Result<AppLanguage, String> {
     Ok(shared.set_language(&app, language))
+}
+
+#[tauri::command]
+async fn set_unavailable_policy(
+    app: AppHandle,
+    shared: State<'_, Arc<AppSharedState>>,
+    policy: UnavailablePolicy,
+) -> Result<UnavailablePolicy, String> {
+    shared.set_unavailable_policy(&app, policy);
+    Ok(policy)
 }
 
 #[tauri::command]
@@ -932,6 +948,7 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
                 }
             }
 
+            let mut metric_hold = pulsesprite_core::MetricHold::new();
             loop {
                 thread::sleep(Duration::from_secs(1));
                 let sim_snap = {
@@ -946,7 +963,10 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
                     Some(s) => s,
                     None => {
                         collector.set_bridge_config(shared_tel.current_bridge_config());
-                        let real = collector.sample();
+                        let mut real = collector.sample();
+                        // Ride out transient read failures (up to 3 samples) before reporting
+                        // a previously readable metric as unavailable.
+                        metric_hold.apply(&mut real);
                         if !shared_tel.is_bench_mode() {
                             shared_tel.handle_real_telemetry_tick(&app_tel, &shared_tel, &real);
                         }
@@ -1008,7 +1028,6 @@ fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
                 profile.tray_mode = pulsesprite_core::TrayMode::AutoParallel;
                 profile.tray_bindings.fill_gauge.style = pulsesprite_core::FillStyle::Body;
                 profile.tray_bindings.fill_gauge.metric = "fan.cpu".to_string();
-                profile.tray_bindings.fill_gauge.fallback = Some("mem.usage".to_string());
                 profile.tray_bindings.fill_gauge.range = [800.0, 3500.0];
                 sh.apply_binding_profile(&app_h, profile);
                 let _ = sh.toggle_pause(&app_h);
@@ -1042,6 +1061,7 @@ pub fn run() {
     };
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .on_window_event(|window, event| {
             if window.label() == SETTINGS_WINDOW_LABEL {
                 if let WindowEvent::Destroyed = event {
@@ -1080,7 +1100,8 @@ pub fn run() {
             stop_builtin_sensor_helper,
             launch_external_sensor_app,
             browse_external_sensor_app,
-            reprobe_sensor_sources
+            reprobe_sensor_sources,
+            set_unavailable_policy
         ])
         .setup(move |app| {
             // Menu-bar tray app: no Dock icon and no app menu bar takeover.
