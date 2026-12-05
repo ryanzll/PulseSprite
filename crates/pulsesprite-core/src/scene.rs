@@ -6,15 +6,15 @@ use pulsesprite_telemetry::TelemetrySnapshot;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-fn default_true() -> bool {
+pub(crate) fn default_true() -> bool {
     true
 }
 
-fn default_scale() -> f32 {
+pub(crate) fn default_scale() -> f32 {
     1.0
 }
 
-fn default_opacity() -> f32 {
+pub(crate) fn default_opacity() -> f32 {
     1.0
 }
 
@@ -126,6 +126,45 @@ pub enum CompositeMatchMode {
     Any,
 }
 
+/// A pack-level animation: frames (optionally with several size variants each) plus how the
+/// 0-100% intensity of whatever metric drives it maps to the visible effect. It never chooses a
+/// metric; layers (desktop sprite or tray) reference an animation and bind a metric to it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AnimationDef {
+    #[serde(default)]
+    pub name: String,
+    /// Pack folder holding the frame files (default `scene/animations/<id>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    pub frames: Vec<FrameDef>,
+    #[serde(default)]
+    pub playback: LayerPlaybackMode,
+    #[serde(default = "default_speed_range")]
+    pub speed_range: [f32; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps_range: Option<[f32; 2]>,
+    #[serde(default = "default_level_range")]
+    pub level_range: [f64; 2],
+    #[serde(default)]
+    pub stages: Vec<LayerStageDef>,
+}
+
+impl AnimationDef {
+    /// Copies the animation's frames and playback mapping into a layer that plays it.
+    pub fn apply_to_layer(&self, layer: &mut SceneLayerDef) {
+        layer.frames = self.frames.clone();
+        layer.playback = self.playback;
+        layer.speed_range = self.speed_range;
+        layer.fps_range = self.fps_range;
+        layer.level_range = self.level_range;
+        layer.stages = self.stages.clone();
+    }
+
+    pub fn resolved_dir(&self, id: &str) -> String {
+        self.dir.clone().unwrap_or_else(|| format!("scene/animations/{id}"))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SceneLayerDef {
     pub id: String,
@@ -134,6 +173,9 @@ pub struct SceneLayerDef {
     pub kind: SceneLayerKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_layer_id: Option<String>,
+    /// Id of the pack animation (frames + intensity->effect mapping) this layer plays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation: Option<String>,
     #[serde(default = "default_true")]
     pub enabled: bool,
     #[serde(default)]
@@ -270,12 +312,24 @@ pub struct ScenePackOverride {
 
 pub struct LoadedScene {
     pub def: SceneDef,
+    /// Base image (the manifest `file`) and duration of every frame, per layer.
     pub layer_frames: HashMap<String, Vec<(RgbaImage, u32)>>,
+}
+
+impl LoadedScene {
+    pub fn new(def: SceneDef, layer_frames: HashMap<String, Vec<(RgbaImage, u32)>>) -> Self {
+        Self {
+            def,
+            layer_frames,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct SceneFrameResult {
     pub image: RgbaImage,
+    /// Frame index shown by every sprite layer drawn in this render.
+    pub layer_frame_indices: HashMap<String, usize>,
     pub is_alert: bool,
     pub is_hot: bool,
     pub active_composites: Vec<String>,
@@ -310,6 +364,9 @@ pub fn validate_scene_def(scene: &SceneDef) -> Result<(), String> {
         }
         for f in &layer.frames {
             validate_safe_filename(f.file())?;
+            for (_, name) in f.size_variants() {
+                validate_safe_filename(name)?;
+            }
         }
         for st in &layer.tint_stops {
             if parse_hex_rgb(&st.color).is_none() {
@@ -458,6 +515,7 @@ pub fn upgrade_embedded_layer_tints(scene: &mut SceneDef) {
                 name: tint_name,
                 kind: SceneLayerKind::Tint,
                 target_layer_id: Some(layer.id.clone()),
+                animation: None,
                 enabled: layer.enabled,
                 x: 0,
                 y: 0,
@@ -703,7 +761,7 @@ fn blit_scaled_over(
     }
 }
 
-struct ResolvedLayerEval<'a> {
+pub(crate) struct ResolvedLayerEval<'a> {
     eff_metric: Option<&'a str>,
     use_norm: bool,
     metric_reading: Option<(&'a str, &'a pulsesprite_telemetry::MetricReading)>,
@@ -719,8 +777,9 @@ fn eval_layer_visibility<'a>(
     snapshot: Option<&'a TelemetrySnapshot>,
     forced_show: &HashSet<String>,
     forced_hide: &HashSet<String>,
+    ignore_enabled: bool,
 ) -> Option<ResolvedLayerEval<'a>> {
-    let enabled = ov.and_then(|o| o.enabled).unwrap_or(layer.enabled);
+    let enabled = ignore_enabled || ov.and_then(|o| o.enabled).unwrap_or(layer.enabled);
     if !enabled || forced_hide.contains(&layer.id) {
         return None;
     }
@@ -874,10 +933,28 @@ fn apply_tint_from_layer_config(
     (apply_palette_tint(img, eff_palette, tint_ratio), hot)
 }
 
+/// Identity of an animation clock. Two layers (desktop sprite or tray) that reference the same
+/// animation, are driven by the same metric and use the same playback tuning share one clock and
+/// therefore always show the same frame; anything else runs independently.
+fn clock_key(layer: &SceneLayerDef, ov: Option<&SceneLayerOverride>, eval: &ResolvedLayerEval<'_>) -> String {
+    let anim = layer.animation.as_deref().unwrap_or(layer.id.as_str());
+    let tuning = ov.map(|o| {
+        format!(
+            "{:?}|{:?}|{:?}|{:?}|{:?}",
+            o.fps_range, o.speed_range, o.speed_stops, o.linear_pct_range, o.use_normalized
+        )
+    });
+    format!("{anim}|{}|{}", eval.eff_metric.unwrap_or(""), tuning.unwrap_or_default())
+}
+
 #[derive(Default)]
 pub struct SceneRuntime {
     layer_elapsed_ms: HashMap<String, f64>,
     policy: UnavailablePolicy,
+    /// Total time fed through [`SceneRuntime::advance_clock`].
+    clock_ms: f64,
+    /// Value of `clock_ms` each layer has already consumed.
+    layer_clock_seen: HashMap<String, f64>,
 }
 
 impl SceneRuntime {
@@ -891,6 +968,305 @@ impl SceneRuntime {
 
     pub fn reset(&mut self) {
         self.layer_elapsed_ms.clear();
+        self.layer_clock_seen.clear();
+        self.clock_ms = 0.0;
+    }
+
+    /// Advances the shared scene clock. Every layer consumes each interval exactly once, no matter
+    /// how many callers (desktop sprite, tray) evaluate it afterwards, so they always agree on
+    /// the frame.
+    pub fn advance_clock(&mut self, dt_ms: f64) {
+        if dt_ms > 0.0 {
+            self.clock_ms += dt_ms;
+        }
+    }
+
+    /// Time the layer has not consumed yet (clamped so a long gap does not fast-forward it).
+    fn consume_dt(&mut self, layer_id: &str) -> f64 {
+        let seen = self.layer_clock_seen.entry(layer_id.to_string()).or_insert(0.0);
+        let dt = (self.clock_ms - *seen).clamp(0.0, 500.0);
+        *seen = self.clock_ms;
+        dt
+    }
+
+    /// Frame of every tray layer (in `tray.layers` order): `Some(i)` draw frame i, `None` not
+    /// drawn (disabled, hidden by its visibility condition, or unavailable metric under the Hide
+    /// policy). Uses the same playback logic, overrides and clocks as desktop layers, so tray and
+    /// desktop layers sharing an animation and metric show the same frame. Until the first
+    /// telemetry snapshot arrives every enabled layer shows frame 0.
+    pub fn tray_layer_frames(
+        &mut self,
+        tray: &crate::tray_scene::LoadedTray,
+        overrides: Option<&ScenePackOverride>,
+        snapshot: Option<&TelemetrySnapshot>,
+    ) -> Vec<Option<usize>> {
+        let none = HashSet::new();
+        tray.layers
+            .iter()
+            .map(|layer| {
+                let ov = overrides.and_then(|o| o.layer_overrides.get(&layer.id));
+                let frames = tray.frames.get(&layer.id)?;
+                if frames.is_empty() {
+                    return None;
+                }
+                if snapshot.is_none() {
+                    return if ov.and_then(|o| o.enabled).unwrap_or(layer.enabled) {
+                        Some(0)
+                    } else {
+                        None
+                    };
+                }
+                let eval = eval_layer_visibility(layer, ov, snapshot, &none, &none, false)?;
+                self.layer_frame_index(layer, frames, ov, &eval)
+                    .map(|i| i % frames.len())
+            })
+            .collect()
+    }
+
+    /// Frame index the layer shows right now, advancing the layer's own clock by the time that
+    /// has passed since it was last evaluated. `None` means the layer is not drawn (unavailable
+    /// metric under the Hide policy, no matching stage, ...).
+    fn layer_frame_index(
+        &mut self,
+        layer: &SceneLayerDef,
+        frames: &[(RgbaImage, u32)],
+        ov: Option<&SceneLayerOverride>,
+        eval: &ResolvedLayerEval<'_>,
+    ) -> Option<usize> {
+        let clock_key = clock_key(layer, ov, eval);
+        let dt_ms = self.consume_dt(&clock_key);
+        let eff_metric = eval.eff_metric;
+        let use_norm = eval.use_norm;
+        let metric_reading = eval.metric_reading;
+        let eff_val = eval.eff_val;
+
+        let ratio = metric_reading
+            .as_ref()
+            .map(|(_, reading)| {
+                if use_norm {
+                    (reading.ratio as f32).clamp(0.0, 1.0)
+                } else {
+                    normalized_range(reading.value, layer.level_range)
+                }
+            })
+            .unwrap_or(0.0);
+
+        let lin_ratio = remap_linear_ratio(
+            (ratio as f64) * 100.0,
+            ov.and_then(|o| o.linear_pct_range),
+            ratio,
+        );
+
+        let frame_idx = if eval.metric_unavailable {
+            match (self.policy, layer.playback) {
+                // Hidden, or a gauge whose height would look like a reading: not drawn.
+                (UnavailablePolicy::Hide, _)
+                | (UnavailablePolicy::Static, LayerPlaybackMode::LevelFrame) => return None,
+                // Frame animations stop on their first frame.
+                (UnavailablePolicy::Static, _) => 0,
+            }
+        } else {
+        match layer.playback {
+            LayerPlaybackMode::LevelFrame => {
+                if frames.len() == 1 {
+                    0
+                } else if let Some(idx) = pick_custom_stage_index(
+                    ov,
+                    frames.len(),
+                    metric_reading
+                        .as_ref()
+                        .map(|(_, r)| (r.ratio * 100.0).clamp(0.0, 100.0)),
+                    true,
+                ) {
+                    idx
+                } else {
+                    lerp_stage_index(
+                        frames.len(),
+                        ov.and_then(|o| o.linear_stage_range),
+                        lin_ratio,
+                    )
+                }
+            }
+            LayerPlaybackMode::StageAnim => {
+                let custom_match: Option<&LayerStageDef> = pick_custom_stage_index(
+                    ov,
+                    layer.stages.len(),
+                    metric_reading
+                        .as_ref()
+                        .map(|(_, r)| (r.ratio * 100.0).clamp(0.0, 100.0)),
+                    eff_metric.is_none() || eval.is_forced_shown,
+                )
+                .map(|idx| &layer.stages[idx]);
+
+                let has_custom_stages = ov
+                    .and_then(|o| o.custom_stages.as_deref())
+                    .is_some_and(|s| !s.is_empty());
+                let lin_stage_range = ov.and_then(|o| o.linear_pct_range);
+                let lin_stage_bounds = ov.and_then(|o| o.linear_stage_range);
+
+                let chosen_stage: Option<&LayerStageDef> = if has_custom_stages {
+                    custom_match
+                } else if (lin_stage_range.is_some() || lin_stage_bounds.is_some())
+                    && !layer.stages.is_empty()
+                {
+                    if let Some((_, r)) = metric_reading.as_ref() {
+                        let pct = (r.ratio * 100.0).clamp(0.0, 100.0);
+                        let r_lin = remap_linear_ratio(
+                            pct,
+                            lin_stage_range,
+                            (r.ratio as f32).clamp(0.0, 1.0),
+                        );
+                        let idx =
+                            lerp_stage_index(layer.stages.len(), lin_stage_bounds, r_lin);
+                        Some(&layer.stages[idx])
+                    } else if eff_metric.is_none() || eval.is_forced_shown {
+                        let idx =
+                            lerp_stage_index(layer.stages.len(), lin_stage_bounds, 0.0);
+                        Some(&layer.stages[idx])
+                    } else {
+                        None
+                    }
+                } else if !layer.stages.is_empty() {
+                    let custom_mins = ov.and_then(|o| o.stage_min_values.as_deref());
+                    let eff_stage_min = |idx: usize, st: &LayerStageDef| -> f64 {
+                        if let Some(v) = custom_mins.and_then(|arr| arr.get(idx).copied()) {
+                            v
+                        } else if use_norm && layer.level_range[1] > layer.level_range[0] {
+                            (normalized_range(st.min_value, layer.level_range) * 100.0) as f64
+                        } else {
+                            st.min_value
+                        }
+                    };
+                    let matched = eff_val.and_then(|val| {
+                        layer
+                            .stages
+                            .iter()
+                            .enumerate()
+                            .filter(|(idx, st)| val >= eff_stage_min(*idx, st))
+                            .max_by(|(ia, a), (ib, b)| {
+                                eff_stage_min(*ia, a).total_cmp(&eff_stage_min(*ib, b))
+                            })
+                            .map(|(_, st)| st)
+                    });
+                    match matched {
+                        Some(st) => Some(st),
+                        None if eval.is_forced_shown || eff_metric.is_none() => layer
+                            .stages
+                            .iter()
+                            .enumerate()
+                            .min_by(|(ia, a), (ib, b)| {
+                                eff_stage_min(*ia, a).total_cmp(&eff_stage_min(*ib, b))
+                            })
+                            .map(|(_, st)| st),
+                        None => None,
+                    }
+                } else {
+                    None
+                };
+                if !layer.stages.is_empty() && chosen_stage.is_none() {
+                    return None;
+                }
+                if let Some(st) = chosen_stage {
+                    if st.frame_count == 0 || st.frame_start >= frames.len() {
+                        return None;
+                    }
+                }
+                let (start, end, stage_fps) = match chosen_stage {
+                    Some(st) => {
+                        let s = st.frame_start.min(frames.len().saturating_sub(1));
+                        let e = (s + st.frame_count).min(frames.len());
+                        (s, e, st.fps.filter(|v| *v > 0.0))
+                    }
+                    None => (0, frames.len(), None),
+                };
+                let slice = &frames[start..end];
+                if slice.is_empty() {
+                    return None;
+                }
+                let chosen = if let Some(fps) = stage_fps {
+                    let frame_ms = 1000.0 / (fps.clamp(0.5, 20.0) as f64);
+                    let total_cycle = frame_ms * (slice.len() as f64);
+                    let entry = self.layer_elapsed_ms.entry(clock_key.clone()).or_insert(0.0);
+                    *entry = (*entry + (dt_ms as f64)) % total_cycle.max(1.0);
+                    ((*entry / frame_ms) as usize).min(slice.len() - 1)
+                } else {
+                    let total_cycle: u32 = slice.iter().map(|(_, ms)| (*ms).max(80)).sum();
+                    let entry = self.layer_elapsed_ms.entry(clock_key.clone()).or_insert(0.0);
+                    *entry = (*entry + (dt_ms as f64)) % (total_cycle.max(1) as f64);
+                    let mut rem = *entry;
+                    let mut idx_found = 0usize;
+                    for (idx, (_, ms)) in slice.iter().enumerate() {
+                        let d = (*ms).max(80) as f64;
+                        if rem < d {
+                            idx_found = idx;
+                            break;
+                        }
+                        rem -= d;
+                    }
+                    idx_found
+                };
+                start + chosen
+            }
+            LayerPlaybackMode::Loop | LayerPlaybackMode::Speed => {
+                let speed_ratio = if layer.playback == LayerPlaybackMode::Speed {
+                    if let Some(stops) = ov
+                        .and_then(|o| o.speed_stops.as_deref())
+                        .filter(|s| !s.is_empty())
+                    {
+                        eval_speed_stops(stops, (ratio as f64) * 100.0)
+                    } else {
+                        lin_ratio
+                    }
+                } else {
+                    lin_ratio
+                };
+                let target_fps_opt = if layer.playback == LayerPlaybackMode::Speed {
+                    ov.and_then(|o| o.fps_range)
+                        .or(layer.fps_range)
+                        .map(|fps_pair| {
+                            let lo = fps_pair[0].clamp(0.5, 10.0);
+                            let hi = fps_pair[1].clamp(lo, 10.0);
+                            (lo + (hi - lo) * speed_ratio).clamp(0.5, 10.0)
+                        })
+                } else {
+                    None
+                };
+
+                if let Some(target_fps) = target_fps_opt {
+                    let frame_ms = 1000.0 / (target_fps as f64);
+                    let total_cycle = frame_ms * (frames.len() as f64);
+                    let entry =
+                        self.layer_elapsed_ms.entry(clock_key.clone()).or_insert(0.0);
+                    *entry = (*entry + (dt_ms as f64)) % total_cycle.max(1.0);
+                    ((*entry / frame_ms) as usize).min(frames.len() - 1)
+                } else {
+                    let mult = if layer.playback == LayerPlaybackMode::Speed {
+                        let spd = ov.and_then(|o| o.speed_range).unwrap_or(layer.speed_range);
+                        let lo = spd[0].max(0.2);
+                        let hi = spd[1].max(lo);
+                        (lo + (hi - lo) * speed_ratio) as f64
+                    } else {
+                        1.0
+                    };
+                    let total_cycle: u32 = frames.iter().map(|(_, ms)| (*ms).max(80)).sum();
+                    let entry = self.layer_elapsed_ms.entry(clock_key.clone()).or_insert(0.0);
+                    *entry = (*entry + (dt_ms as f64) * mult) % (total_cycle.max(1) as f64);
+                    let mut rem = *entry;
+                    let mut chosen = 0usize;
+                    for (idx, (_, ms)) in frames.iter().enumerate() {
+                        let d = (*ms).max(80) as f64;
+                        if rem < d {
+                            chosen = idx;
+                            break;
+                        }
+                        rem -= d;
+                    }
+                    chosen
+                }
+            }
+        }
+        };
+        Some(frame_idx)
     }
 
     pub fn render_scene(
@@ -900,6 +1276,8 @@ impl SceneRuntime {
         snapshot: Option<&TelemetrySnapshot>,
         dt_ms: u64,
     ) -> SceneFrameResult {
+        self.advance_clock(dt_ms as f64);
+        let mut frame_indices: HashMap<String, usize> = HashMap::new();
         let mut forced_show: HashSet<String> = HashSet::new();
         let mut forced_hide: HashSet<String> = HashSet::new();
         let mut override_tint: Option<TintPalette> = None;
@@ -965,7 +1343,7 @@ impl SceneRuntime {
             }
             if let Some(target_id) = clean_target_layer_id(layer.target_layer_id.as_deref()) {
                 let ov = overrides.and_then(|o| o.layer_overrides.get(&layer.id));
-                if let Some(eval) = eval_layer_visibility(layer, ov, snapshot, &forced_show, &forced_hide) {
+                if let Some(eval) = eval_layer_visibility(layer, ov, snapshot, &forced_show, &forced_hide, false) {
                     targeted_tints.entry(target_id).or_default().push((layer, ov, eval));
                 }
             }
@@ -976,7 +1354,7 @@ impl SceneRuntime {
 
         for layer in sorted_layers {
             let ov = overrides.and_then(|o| o.layer_overrides.get(&layer.id));
-            let Some(eval) = eval_layer_visibility(layer, ov, snapshot, &forced_show, &forced_hide) else {
+            let Some(eval) = eval_layer_visibility(layer, ov, snapshot, &forced_show, &forced_hide, false) else {
                 continue;
             };
 
@@ -997,237 +1375,10 @@ impl SceneRuntime {
                 continue;
             }
 
-            let eff_metric = eval.eff_metric;
-            let use_norm = eval.use_norm;
-            let metric_reading = eval.metric_reading;
-            let eff_val = eval.eff_val;
-
-            let ratio = metric_reading
-                .as_ref()
-                .map(|(_, reading)| {
-                    if use_norm {
-                        (reading.ratio as f32).clamp(0.0, 1.0)
-                    } else {
-                        normalized_range(reading.value, layer.level_range)
-                    }
-                })
-                .unwrap_or(0.0);
-
-            let lin_ratio = remap_linear_ratio(
-                (ratio as f64) * 100.0,
-                ov.and_then(|o| o.linear_pct_range),
-                ratio,
-            );
-
-            let frame_idx = if eval.metric_unavailable {
-                match (self.policy, layer.playback) {
-                    // Hidden, or a gauge whose height would look like a reading: not drawn.
-                    (UnavailablePolicy::Hide, _)
-                    | (UnavailablePolicy::Static, LayerPlaybackMode::LevelFrame) => continue,
-                    // Frame animations stop on their first frame.
-                    (UnavailablePolicy::Static, _) => 0,
-                }
-            } else {
-            match layer.playback {
-                LayerPlaybackMode::LevelFrame => {
-                    if frames.len() == 1 {
-                        0
-                    } else if let Some(idx) = pick_custom_stage_index(
-                        ov,
-                        frames.len(),
-                        metric_reading
-                            .as_ref()
-                            .map(|(_, r)| (r.ratio * 100.0).clamp(0.0, 100.0)),
-                        true,
-                    ) {
-                        idx
-                    } else {
-                        lerp_stage_index(
-                            frames.len(),
-                            ov.and_then(|o| o.linear_stage_range),
-                            lin_ratio,
-                        )
-                    }
-                }
-                LayerPlaybackMode::StageAnim => {
-                    let custom_match: Option<&LayerStageDef> = pick_custom_stage_index(
-                        ov,
-                        layer.stages.len(),
-                        metric_reading
-                            .as_ref()
-                            .map(|(_, r)| (r.ratio * 100.0).clamp(0.0, 100.0)),
-                        eff_metric.is_none() || eval.is_forced_shown,
-                    )
-                    .map(|idx| &layer.stages[idx]);
-
-                    let has_custom_stages = ov
-                        .and_then(|o| o.custom_stages.as_deref())
-                        .is_some_and(|s| !s.is_empty());
-                    let lin_stage_range = ov.and_then(|o| o.linear_pct_range);
-                    let lin_stage_bounds = ov.and_then(|o| o.linear_stage_range);
-
-                    let chosen_stage: Option<&LayerStageDef> = if has_custom_stages {
-                        custom_match
-                    } else if (lin_stage_range.is_some() || lin_stage_bounds.is_some())
-                        && !layer.stages.is_empty()
-                    {
-                        if let Some((_, r)) = metric_reading.as_ref() {
-                            let pct = (r.ratio * 100.0).clamp(0.0, 100.0);
-                            let r_lin = remap_linear_ratio(
-                                pct,
-                                lin_stage_range,
-                                (r.ratio as f32).clamp(0.0, 1.0),
-                            );
-                            let idx =
-                                lerp_stage_index(layer.stages.len(), lin_stage_bounds, r_lin);
-                            Some(&layer.stages[idx])
-                        } else if eff_metric.is_none() || eval.is_forced_shown {
-                            let idx =
-                                lerp_stage_index(layer.stages.len(), lin_stage_bounds, 0.0);
-                            Some(&layer.stages[idx])
-                        } else {
-                            None
-                        }
-                    } else if !layer.stages.is_empty() {
-                        let custom_mins = ov.and_then(|o| o.stage_min_values.as_deref());
-                        let eff_stage_min = |idx: usize, st: &LayerStageDef| -> f64 {
-                            if let Some(v) = custom_mins.and_then(|arr| arr.get(idx).copied()) {
-                                v
-                            } else if use_norm && layer.level_range[1] > layer.level_range[0] {
-                                (normalized_range(st.min_value, layer.level_range) * 100.0) as f64
-                            } else {
-                                st.min_value
-                            }
-                        };
-                        let matched = eff_val.and_then(|val| {
-                            layer
-                                .stages
-                                .iter()
-                                .enumerate()
-                                .filter(|(idx, st)| val >= eff_stage_min(*idx, st))
-                                .max_by(|(ia, a), (ib, b)| {
-                                    eff_stage_min(*ia, a).total_cmp(&eff_stage_min(*ib, b))
-                                })
-                                .map(|(_, st)| st)
-                        });
-                        match matched {
-                            Some(st) => Some(st),
-                            None if eval.is_forced_shown || eff_metric.is_none() => layer
-                                .stages
-                                .iter()
-                                .enumerate()
-                                .min_by(|(ia, a), (ib, b)| {
-                                    eff_stage_min(*ia, a).total_cmp(&eff_stage_min(*ib, b))
-                                })
-                                .map(|(_, st)| st),
-                            None => None,
-                        }
-                    } else {
-                        None
-                    };
-                    if !layer.stages.is_empty() && chosen_stage.is_none() {
-                        continue;
-                    }
-                    if let Some(st) = chosen_stage {
-                        if st.frame_count == 0 || st.frame_start >= frames.len() {
-                            continue;
-                        }
-                    }
-                    let (start, end, stage_fps) = match chosen_stage {
-                        Some(st) => {
-                            let s = st.frame_start.min(frames.len().saturating_sub(1));
-                            let e = (s + st.frame_count).min(frames.len());
-                            (s, e, st.fps.filter(|v| *v > 0.0))
-                        }
-                        None => (0, frames.len(), None),
-                    };
-                    let slice = &frames[start..end];
-                    if slice.is_empty() {
-                        continue;
-                    }
-                    let chosen = if let Some(fps) = stage_fps {
-                        let frame_ms = 1000.0 / (fps.clamp(0.5, 20.0) as f64);
-                        let total_cycle = frame_ms * (slice.len() as f64);
-                        let entry = self.layer_elapsed_ms.entry(layer.id.clone()).or_insert(0.0);
-                        *entry = (*entry + (dt_ms as f64)) % total_cycle.max(1.0);
-                        ((*entry / frame_ms) as usize).min(slice.len() - 1)
-                    } else {
-                        let total_cycle: u32 = slice.iter().map(|(_, ms)| (*ms).max(80)).sum();
-                        let entry = self.layer_elapsed_ms.entry(layer.id.clone()).or_insert(0.0);
-                        *entry = (*entry + (dt_ms as f64)) % (total_cycle.max(1) as f64);
-                        let mut rem = *entry;
-                        let mut idx_found = 0usize;
-                        for (idx, (_, ms)) in slice.iter().enumerate() {
-                            let d = (*ms).max(80) as f64;
-                            if rem < d {
-                                idx_found = idx;
-                                break;
-                            }
-                            rem -= d;
-                        }
-                        idx_found
-                    };
-                    start + chosen
-                }
-                LayerPlaybackMode::Loop | LayerPlaybackMode::Speed => {
-                    let speed_ratio = if layer.playback == LayerPlaybackMode::Speed {
-                        if let Some(stops) = ov
-                            .and_then(|o| o.speed_stops.as_deref())
-                            .filter(|s| !s.is_empty())
-                        {
-                            eval_speed_stops(stops, (ratio as f64) * 100.0)
-                        } else {
-                            lin_ratio
-                        }
-                    } else {
-                        lin_ratio
-                    };
-                    let target_fps_opt = if layer.playback == LayerPlaybackMode::Speed {
-                        ov.and_then(|o| o.fps_range)
-                            .or(layer.fps_range)
-                            .map(|fps_pair| {
-                                let lo = fps_pair[0].clamp(0.5, 10.0);
-                                let hi = fps_pair[1].clamp(lo, 10.0);
-                                (lo + (hi - lo) * speed_ratio).clamp(0.5, 10.0)
-                            })
-                    } else {
-                        None
-                    };
-
-                    if let Some(target_fps) = target_fps_opt {
-                        let frame_ms = 1000.0 / (target_fps as f64);
-                        let total_cycle = frame_ms * (frames.len() as f64);
-                        let entry =
-                            self.layer_elapsed_ms.entry(layer.id.clone()).or_insert(0.0);
-                        *entry = (*entry + (dt_ms as f64)) % total_cycle.max(1.0);
-                        ((*entry / frame_ms) as usize).min(frames.len() - 1)
-                    } else {
-                        let mult = if layer.playback == LayerPlaybackMode::Speed {
-                            let spd = ov.and_then(|o| o.speed_range).unwrap_or(layer.speed_range);
-                            let lo = spd[0].max(0.2);
-                            let hi = spd[1].max(lo);
-                            (lo + (hi - lo) * speed_ratio) as f64
-                        } else {
-                            1.0
-                        };
-                        let total_cycle: u32 = frames.iter().map(|(_, ms)| (*ms).max(80)).sum();
-                        let entry = self.layer_elapsed_ms.entry(layer.id.clone()).or_insert(0.0);
-                        *entry = (*entry + (dt_ms as f64) * mult) % (total_cycle.max(1) as f64);
-                        let mut rem = *entry;
-                        let mut chosen = 0usize;
-                        for (idx, (_, ms)) in frames.iter().enumerate() {
-                            let d = (*ms).max(80) as f64;
-                            if rem < d {
-                                chosen = idx;
-                                break;
-                            }
-                            rem -= d;
-                        }
-                        chosen
-                    }
-                }
-            }
+            let Some(frame_idx) = self.layer_frame_index(layer, frames, ov, &eval) else {
+                continue;
             };
+            frame_indices.insert(layer.id.clone(), frame_idx % frames.len());
 
             let (ref raw_frame, _) = frames[frame_idx % frames.len()];
 
@@ -1304,6 +1455,7 @@ impl SceneRuntime {
         }
 
         SceneFrameResult {
+            layer_frame_indices: frame_indices,
             image: canvas,
             is_alert: composite_alert,
             is_hot,
@@ -1363,6 +1515,7 @@ mod tests {
                     name: "Hero".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 0,
                     y: 0,
@@ -1392,6 +1545,7 @@ mod tests {
                     name: "Sweat".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 40,
                     y: 4,
@@ -1424,6 +1578,7 @@ mod tests {
                     name: "Fire".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 8,
                     y: 8,
@@ -1484,7 +1639,7 @@ mod tests {
         );
         layer_frames.insert("fire".into(), vec![(solid_img(8, 8, [255, 70, 20, 255]), 200)]);
 
-        let loaded = LoadedScene { def, layer_frames };
+        let loaded = LoadedScene::new(def, layer_frames);
         let mut rt = SceneRuntime::default();
 
         // Low load: sweat hidden, fire hidden
@@ -1547,6 +1702,7 @@ mod tests {
                     name: "Sweat Stages".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 0,
                     y: 0,
@@ -1603,6 +1759,7 @@ mod tests {
                     name: "Fade In".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 10,
                     y: 0,
@@ -1632,6 +1789,7 @@ mod tests {
                     name: "Fade Out".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 20,
                     y: 0,
@@ -1674,7 +1832,7 @@ mod tests {
         layer_frames.insert("fade_in".into(), vec![(solid_img(4, 4, [10, 220, 80, 255]), 200)]);
         layer_frames.insert("fade_out".into(), vec![(solid_img(4, 4, [200, 200, 40, 255]), 200)]);
 
-        let loaded = LoadedScene { def, layer_frames };
+        let loaded = LoadedScene::new(def, layer_frames);
         let mut rt = SceneRuntime::default();
 
         // Below lowest threshold (temp=40 < 50): sweat_stages hidden; mem=20 -> fade_in alpha=0, fade_out alpha=255
@@ -1757,6 +1915,7 @@ mod tests {
                     name: "Custom".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 0,
                     y: 0,
@@ -1786,6 +1945,7 @@ mod tests {
                     name: "Inherited Builtin".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 4,
                     y: 0,
@@ -1826,7 +1986,7 @@ mod tests {
             "inherited_builtin".into(),
             vec![(solid_img(2, 2, [100, 100, 100, 255]), 200)],
         );
-        let loaded = LoadedScene { def: roundtrip, layer_frames };
+        let loaded = LoadedScene::new(roundtrip, layer_frames);
         let mut rt = SceneRuntime::default();
 
         // cpu=60 -> custom_layer matches stop(60) = #0000ff @ 0.5; inherited_builtin (<80) has 0 tint
@@ -1844,6 +2004,7 @@ mod tests {
                 name: "Pinwheel".into(),
                 kind: SceneLayerKind::Sprite,
                 target_layer_id: None,
+                animation: None,
                 enabled: true,
                 x: 0,
                 y: 0,
@@ -1881,10 +2042,7 @@ mod tests {
                 (solid_img(4, 4, [250, 180, 20, 255]), 200),
             ],
         );
-        let loaded_fan = LoadedScene {
-            def: fan_def,
-            layer_frames: fan_frames,
-        };
+        let loaded_fan = LoadedScene::new(fan_def, fan_frames);
         let mut fan_rt = SceneRuntime::default();
         // With temp.cpu=90 (ratio ~0.818 -> speed ~3.36x), dt=80ms advances ~269ms -> enters frame 1!
         let fan_out = fan_rt.render_scene(&loaded_fan, None, Some(&make_snap(20.0, 50.0, 90.0)), 80);
@@ -1957,6 +2115,7 @@ mod tests {
                     name: "Hero".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 0,
                     y: 0,
@@ -1997,6 +2156,7 @@ mod tests {
                     name: "Glass".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 8,
                     y: 0,
@@ -2040,10 +2200,7 @@ mod tests {
         let mut layer_frames = HashMap::new();
         layer_frames.insert("hero".into(), vec![(solid_img(4, 4, [100, 120, 140, 255]), 200)]);
         layer_frames.insert("glass".into(), vec![(solid_img(4, 4, [120, 180, 220, 255]), 200)]);
-        let loaded = LoadedScene {
-            def: def.clone(),
-            layer_frames: layer_frames.clone(),
-        };
+        let loaded = LoadedScene::new(def.clone(), layer_frames.clone());
         let mut rt = SceneRuntime::default();
         // temp_cpu = 90 -> hero becomes pure red, glass stays untouched
         let out = rt.render_scene(&loaded, None, Some(&make_snap(20.0, 50.0, 90.0)), 0);
@@ -2058,6 +2215,7 @@ mod tests {
             name: "Global Tint".into(),
             kind: SceneLayerKind::Tint,
             target_layer_id: Some("__all__".into()),
+            animation: None,
             enabled: true,
             x: 0,
             y: 0,
@@ -2094,10 +2252,7 @@ mod tests {
             opacity_output_range: [0.2, 1.0],
         });
         assert!(validate_scene_def(&def_global).is_ok());
-        let loaded_global = LoadedScene {
-            def: def_global,
-            layer_frames,
-        };
+        let loaded_global = LoadedScene::new(def_global, layer_frames);
         let mut rt2 = SceneRuntime::default();
         // z_index order: hero(0) -> global_tint(1) tints hero to green -> glass(2) drawn later stays [120, 180, 220, 255]
         let out2 = rt2.render_scene(&loaded_global, None, Some(&make_snap(20.0, 100.0, 40.0)), 0);
@@ -2117,6 +2272,7 @@ mod tests {
                     name: "Spinner".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 0,
                     y: 0,
@@ -2146,6 +2302,7 @@ mod tests {
                     name: "Staged".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 4,
                     y: 0,
@@ -2184,6 +2341,7 @@ mod tests {
                     name: "Meter".into(),
                     kind: SceneLayerKind::Sprite,
                     target_layer_id: None,
+                    animation: None,
                     enabled: true,
                     x: 8,
                     y: 0,
@@ -2232,7 +2390,7 @@ mod tests {
             (solid_img(2, 2, [0, 255, 0, 255]), 200),
             (solid_img(2, 2, [255, 0, 0, 255]), 200),
         ]);
-        let loaded = LoadedScene { def, layer_frames };
+        let loaded = LoadedScene::new(def, layer_frames);
 
         let mut ov = ScenePackOverride::default();
         ov.layer_overrides.insert("spinner".into(), SceneLayerOverride {
@@ -2345,7 +2503,7 @@ mod tests {
                 (solid_img(4, 4, [250, 180, 20, 255]), 200),
             ],
         );
-        LoadedScene { def, layer_frames: frames }
+        LoadedScene::new(def, frames)
     }
 
     #[test]
@@ -2378,4 +2536,149 @@ mod tests {
         assert_eq!(out.image.get_pixel(0, 0)[3], 0);
     }
 
+    // ---- tray layers share clocks with desktop layers ---------------------------------------
+
+    fn anim_scene() -> LoadedScene {
+        let def: SceneDef = serde_json::from_str(
+            r#"{"width":32,"height":32,"layers":[
+              {"id":"hero","name":"hero","animation":"spin","frames":[],"metric":"cpu.usage",
+               "playback":"speed","fps_range":[2.8,10.0]},
+              {"id":"hero_mem","name":"hero mem","animation":"spin","frames":[],"metric":"mem.usage",
+               "playback":"speed","fps_range":[2.8,10.0]}
+            ]}"#,
+        )
+        .unwrap();
+        let mut frames = HashMap::new();
+        let mk = |n: u8| (solid_img(4, 4, [n * 10, 100, 200, 255]), 160u32);
+        frames.insert("hero".to_string(), (0..12).map(mk).collect::<Vec<_>>());
+        frames.insert("hero_mem".to_string(), (0..12).map(mk).collect::<Vec<_>>());
+        LoadedScene::new(def, frames)
+    }
+
+    fn tray_with(metrics: &[(&str, &str)]) -> crate::tray_scene::LoadedTray {
+        use crate::tray_scene::{ComposerLayerInput, LoadedTray, TrayComposer, TrayLayerDef};
+        let anim: AnimationDef = serde_json::from_str(
+            r#"{"name":"spin","playback":"speed","fps_range":[2.8,10.0],"frames":["f.png"]}"#,
+        )
+        .unwrap();
+        let img = solid_img(4, 4, [9, 9, 9, 255]);
+        let mut layers = Vec::new();
+        let mut frames = HashMap::new();
+        for (i, (id, metric)) in metrics.iter().enumerate() {
+            let def = TrayLayerDef {
+                id: id.to_string(),
+                name: String::new(),
+                animation: "spin".into(),
+                metric: Some(metric.to_string()),
+                x: 0,
+                y: 0,
+                scale: 1.0,
+                z_index: i as i32,
+                opacity: 1.0,
+                enabled: true,
+                visible_gte: None,
+                visible_lte: None,
+            };
+            let mut layer = def.to_layer(&anim);
+            layer.frames = vec![];
+            frames.insert(layer.id.clone(), (0..12).map(|n| (solid_img(4, 4, [n * 10, 1, 1, 255]), 160u32)).collect());
+            layers.push(layer);
+        }
+        let inputs: Vec<ComposerLayerInput> = (0..layers.len())
+            .map(|_| ComposerLayerInput { anim_key: "spin", x: 0, y: 0, scale: 1.0, opacity: 1.0, frames: vec![vec![&img]] })
+            .collect();
+        let composer = TrayComposer::build(&inputs, 16, &mut crate::frame_sizes::SizedFrameCache::default());
+        LoadedTray { layers, frames, composer }
+    }
+
+    #[test]
+    fn tray_and_desktop_layers_with_same_animation_and_metric_show_the_same_frame() {
+        let scene = anim_scene();
+        let tray = tray_with(&[("star", "cpu.usage"), ("other", "mem.usage")]);
+        for (cpu, mem, step) in [(0.0, 90.0, 100.0), (60.0, 10.0, 100.0), (100.0, 30.0, 37.0), (80.0, 80.0, 250.0)] {
+            let snap = make_snap(cpu, mem, 50.0);
+            let mut rt = SceneRuntime::default();
+            for n in 0..100 {
+                rt.advance_clock(step);
+                // Alternate evaluation order: the result must not depend on who goes first.
+                let (picks, pet) = if n % 2 == 0 {
+                    let t = rt.tray_layer_frames(&tray, None, Some(&snap));
+                    (t, rt.render_scene(&scene, None, Some(&snap), 0))
+                } else {
+                    let p = rt.render_scene(&scene, None, Some(&snap), 0);
+                    (rt.tray_layer_frames(&tray, None, Some(&snap)), p)
+                };
+                assert_eq!(picks[0], pet.layer_frame_indices.get("hero").copied(), "cpu layer, step {n}");
+                assert_eq!(picks[1], pet.layer_frame_indices.get("hero_mem").copied(), "mem layer, step {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn different_metric_gives_an_independent_clock() {
+        let tray = tray_with(&[("a", "cpu.usage"), ("b", "mem.usage")]);
+        let snap = make_snap(100.0, 0.0, 50.0);
+        let mut rt = SceneRuntime::default();
+        let mut diverged = false;
+        for _ in 0..30 {
+            rt.advance_clock(100.0);
+            let p = rt.tray_layer_frames(&tray, None, Some(&snap));
+            diverged |= p[0] != p[1];
+        }
+        assert!(diverged, "10 fps vs 2.8 fps layers must drift apart");
+    }
+
+    #[test]
+    fn tray_clock_runs_without_the_desktop_sprite() {
+        let scene = anim_scene();
+        let tray = tray_with(&[("star", "cpu.usage")]);
+        let snap = make_snap(100.0, 0.0, 50.0);
+        let mut tray_only = SceneRuntime::default();
+        let mut full = SceneRuntime::default();
+        for _ in 0..40 {
+            tray_only.advance_clock(100.0);
+            let t = tray_only.tray_layer_frames(&tray, None, Some(&snap));
+            let f = full.render_scene(&scene, None, Some(&snap), 100);
+            assert_eq!(t[0], f.layer_frame_indices.get("hero").copied());
+        }
+        // 4 s at 10 fps over 12 frames.
+        assert_eq!(tray_only.tray_layer_frames(&tray, None, Some(&snap))[0], Some(40 % 12));
+    }
+
+    #[test]
+    fn tray_layer_follows_unavailable_policy_enabled_flag_and_first_snapshot() {
+        let tray = tray_with(&[("star", "cpu.usage")]);
+        let mut rt = SceneRuntime::default();
+        assert_eq!(rt.tray_layer_frames(&tray, None, None), vec![Some(0)]);
+
+        let mut snap = make_snap(50.0, 40.0, 50.0);
+        snap.metrics.get_mut("cpu.usage").unwrap().available = false;
+        rt.advance_clock(300.0);
+        assert_eq!(rt.tray_layer_frames(&tray, None, Some(&snap)), vec![None]);
+        rt.set_policy(UnavailablePolicy::Static);
+        rt.advance_clock(300.0);
+        assert_eq!(rt.tray_layer_frames(&tray, None, Some(&snap)), vec![Some(0)]);
+
+        let mut ov = ScenePackOverride::default();
+        ov.layer_overrides.insert("tray:star".into(), SceneLayerOverride { enabled: Some(false), ..Default::default() });
+        let ok = make_snap(50.0, 40.0, 50.0);
+        assert_eq!(rt.tray_layer_frames(&tray, Some(&ov), Some(&ok)), vec![None]);
+    }
+
+    #[test]
+    fn tray_layer_metric_override_rebinds_the_layer() {
+        let tray = tray_with(&[("star", "cpu.usage")]);
+        let snap = make_snap(100.0, 0.0, 50.0);
+        let mut ov = ScenePackOverride::default();
+        ov.layer_overrides.insert(
+            "tray:star".into(),
+            SceneLayerOverride { metric: Some(Some("mem.usage".into())), ..Default::default() },
+        );
+        let (mut a, mut b) = (SceneRuntime::default(), SceneRuntime::default());
+        a.advance_clock(1000.0);
+        b.advance_clock(1000.0);
+        let fast = a.tray_layer_frames(&tray, None, Some(&snap))[0];
+        let slow = b.tray_layer_frames(&tray, Some(&ov), Some(&snap))[0];
+        assert_ne!(fast, slow, "cpu 100% (10 fps) vs mem 0% (2.8 fps) after 1 s");
+    }
 }

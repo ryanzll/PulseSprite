@@ -163,7 +163,7 @@ const DAILY_BALANCED: BindingProfile = {
   pinned_state: "calm",
   pinned_fill_level: 4,
   tray_bindings: {
-    body_anim: { metric: "cpu.usage", driver: "rate", levels: [30, 70], fps_range: [0.5, 4.0] },
+    body_anim: { metric: "cpu.usage", driver: "rate", levels: [30, 70], fps_range: [1.4, 5.0] },
     mood_tint: { enabled: true, metric: "temp.cpu", levels: [65, 80] },
     fill_gauge: { style: "backdrop", metric: "mem.usage", color: "#7c8cf8", range: [0, 100] }
   },
@@ -178,7 +178,7 @@ const GAMING_AI: BindingProfile = {
   pinned_state: "active",
   pinned_fill_level: 5,
   tray_bindings: {
-    body_anim: { metric: "gpu.usage", driver: "rate", levels: [25, 70], fps_range: [0.8, 4.0] },
+    body_anim: { metric: "gpu.usage", driver: "rate", levels: [25, 70], fps_range: [1.6, 5.0] },
     mood_tint: { enabled: true, metric: "temp.gpu", levels: [65, 82] },
     fill_gauge: { style: "backdrop", metric: "fan.cpu", color: "#a78bfa", range: [800, 3500] }
   },
@@ -193,7 +193,7 @@ const QUIET_OFFICE: BindingProfile = {
   pinned_state: "calm",
   pinned_fill_level: 6,
   tray_bindings: {
-    body_anim: { metric: "cpu.usage", driver: "rate", levels: [40, 80], fps_range: [0.5, 2.0] },
+    body_anim: { metric: "cpu.usage", driver: "rate", levels: [40, 80], fps_range: [0.8, 2.5] },
     mood_tint: { enabled: true, metric: "temp.cpu", levels: [75, 88] },
     fill_gauge: { style: "backdrop", metric: "battery.level", color: "#34d399", range: [0, 100] }
   },

@@ -106,8 +106,17 @@
               </div>
 
               <div class="rule-list">
-                <!-- 通道 1：动作跟随 -->
-                <div class="rule-row-card">
+                <!-- 托盘图层：每个图层播放一个动画，这里只选择驱动它的指标 -->
+                <div class="rule-row-card" id="tray-layers-card">
+                  <div class="rule-row-main">
+                    <span class="rule-row-name" data-i18n="tray.layersTitle">托盘图层</span>
+                  </div>
+                  <div class="subline" id="tray-layers-note" data-i18n="tray.layersNote">动画速度由动画本身决定，这里只选择驱动图层的硬件指标</div>
+                  <div id="tray-layers-list" class="rule-list"></div>
+                </div>
+
+                <!-- 旧的动作跟随通道（已被托盘图层取代，始终隐藏） -->
+                <div class="rule-row-card hidden" id="tray-body-row">
                   <div class="rule-row-main">
                     <span class="rule-row-name" data-i18n="tray.bodyMetric">动作跟随</span>
                     <select id="simple-body-metric"></select>

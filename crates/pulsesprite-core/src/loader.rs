@@ -1,6 +1,10 @@
 use crate::compositor::{decode_rgba8_png, LazyTrayCache, RgbaImage};
 use crate::manifest::{parse_manifest_json, PackManifestV2};
+use crate::scene::AnimationDef;
+use crate::tray_scene::TrayLayerDef;
+use crate::frame_sizes::SizedFrameCache;
 use crate::scene::LoadedScene;
+use crate::tray_scene::{ComposerLayerInput, LoadedTray, TrayComposer};
 use flate2::read::DeflateDecoder;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
@@ -19,6 +23,9 @@ pub struct PackSummary {
     pub has_pet: bool,
     #[serde(default)]
     pub has_scene: bool,
+    /// The pack defines tray layers (otherwise the tray shows the app icon).
+    #[serde(default)]
+    pub has_tray_layers: bool,
 }
 
 pub struct LoadedPackV2 {
@@ -30,6 +37,9 @@ pub struct LoadedPackV2 {
     pub cache: LazyTrayCache,
     pub pet_cache: LazyTrayCache,
     pub scene: Option<LoadedScene>,
+    /// Animated tray layers, composited into the tray icon. `None` when the pack defines no tray
+    /// layers; the tray then shows the app icon (`cache` holds that single static frame).
+    pub tray: Option<LoadedTray>,
 }
 
 trait PackFileSource {
@@ -233,6 +243,7 @@ pub fn inspect_pack_summary(path: &Path) -> Result<PackSummary, String> {
         String::from_utf8(manifest_bytes).map_err(|e| format!("manifest not UTF-8: {e}"))?;
     let manifest = parse_manifest_json(&manifest_str)?;
     let has_scene = manifest.scene.is_some();
+    let has_tray_layers = !manifest.tray.layers.is_empty();
     Ok(PackSummary {
         id: manifest.id,
         name: manifest.name,
@@ -242,6 +253,7 @@ pub fn inspect_pack_summary(path: &Path) -> Result<PackSummary, String> {
         path: path.to_path_buf(),
         has_pet: manifest.capabilities.has_pet || has_scene,
         has_scene,
+        has_tray_layers,
     })
 }
 
@@ -287,69 +299,43 @@ pub fn scan_available_packs(roots: &[PathBuf]) -> Vec<PackSummary> {
     packs
 }
 
-fn load_size_assets<S: PackFileSource + ?Sized>(
-    src: &S,
-    manifest: &PackManifestV2,
-    size_px: u32,
-) -> Result<(
-    usize,
-    HashMap<String, Vec<(RgbaImage, u32)>>,
-    HashMap<String, Vec<RgbaImage>>,
-    HashMap<String, String>,
-), String> {
-    let mut raw_count = 0usize;
-    let mut raw_states: HashMap<String, Vec<(RgbaImage, u32)>> = HashMap::new();
-
-    for (state_name, state_def) in &manifest.tray.states {
-        let mut list = Vec::with_capacity(state_def.frames.len());
-        for frame in &state_def.frames {
-            let fname = frame.file();
-            let candidates = vec![
-                format!("tray/{size_px}/base/{fname}"),
-                format!("tray/{size_px}/{fname}"),
-                format!("{size_px}/base/{fname}"),
-            ];
-            let img = read_png_from_candidates(src, &candidates)?;
-            raw_count += 1;
-            list.push((img, frame.duration_ms()));
-        }
-        raw_states.insert(state_name.clone(), list);
-    }
-
-    let mut raw_props: HashMap<String, Vec<RgbaImage>> = HashMap::new();
-    let mut prop_aliases: HashMap<String, String> = HashMap::new();
-
-    for (prop_name, prop_def) in &manifest.tray.props {
-        if let Some(source_id) = &prop_def.source {
-            if source_id.starts_with("builtin:") && prop_def.frames.is_empty() {
-                prop_aliases.insert(prop_name.clone(), source_id.clone());
-                continue;
-            }
-        }
-        if prop_def.frames.is_empty() {
-            continue;
-        }
-        let mut imgs = Vec::with_capacity(prop_def.frames.len());
-        for fname in &prop_def.frames {
-            let candidates = vec![
-                format!("tray/{size_px}/props/{fname}"),
-                format!("tray/props/{size_px}/{fname}"),
-                format!("{size_px}/props/{fname}"),
-            ];
-            let img = read_png_from_candidates(src, &candidates)?;
-            raw_count += 1;
-            imgs.push(img);
-        }
-        raw_props.insert(prop_name.clone(), imgs);
-    }
-
-    Ok((raw_count, raw_states, raw_props, prop_aliases))
+struct LoadedAnimation {
+    /// Base image and duration per frame.
+    frames: Vec<(RgbaImage, u32)>,
+    /// Extra size variants per frame (index-aligned with `frames`).
+    variants: Vec<Vec<RgbaImage>>,
 }
 
+fn load_animation<S: PackFileSource + ?Sized>(
+    src: &S,
+    id: &str,
+    anim: &AnimationDef,
+) -> Result<LoadedAnimation, String> {
+    let dir = anim.resolved_dir(id);
+    let mut frames = Vec::with_capacity(anim.frames.len());
+    let mut variants = Vec::with_capacity(anim.frames.len());
+    for frame in &anim.frames {
+        let base = read_png_from_candidates(src, &[format!("{dir}/{}", frame.file())])
+            .map_err(|e| format!("animation '{id}': {e}"))?;
+        let mut extra = Vec::new();
+        for (_, name) in frame.size_variants() {
+            extra.push(
+                read_png_from_candidates(src, &[format!("{dir}/{name}")])
+                    .map_err(|e| format!("animation '{id}': {e}"))?,
+            );
+        }
+        frames.push((base, frame.duration_ms()));
+        variants.push(extra);
+    }
+    Ok(LoadedAnimation { frames, variants })
+}
+
+/// Loads a pack. `fallback_img` is the app icon, shown in the tray when the pack has no tray
+/// layers. `preferred_src` is unused (frames are scaled to `target_px` from the best variant).
 pub fn load_pack_from_path(
     path: &Path,
     target_px: u32,
-    preferred_src: u32,
+    _preferred_src: u32,
     needs_pad: bool,
     fallback_img: RgbaImage,
 ) -> Result<LoadedPackV2, String> {
@@ -359,102 +345,90 @@ pub fn load_pack_from_path(
         String::from_utf8(manifest_bytes).map_err(|e| format!("manifest not UTF-8: {e}"))?;
     let manifest = parse_manifest_json(&manifest_str)?;
 
-    let src_size = if manifest.tray.sizes.contains(&preferred_src) {
-        preferred_src
-    } else if manifest.tray.sizes.contains(&32) {
-        32
-    } else {
-        *manifest
-            .tray
-            .sizes
-            .first()
-            .ok_or_else(|| "manifest.tray.sizes empty".to_string())?
-    };
+    // Every animation used by a scene layer or tray layer is loaded once.
+    let mut used: BTreeSet<&str> = BTreeSet::new();
+    if let Some(scene) = &manifest.scene {
+        used.extend(scene.layers.iter().filter_map(|l| l.animation.as_deref()));
+    }
+    used.extend(manifest.tray.layers.iter().map(|l| l.animation.as_str()));
+    let mut anims: HashMap<String, LoadedAnimation> = HashMap::new();
+    let mut loaded_raw_frames = 0usize;
+    for id in used {
+        let def = &manifest.animations[id];
+        let la = load_animation(src.as_ref(), id, def)?;
+        loaded_raw_frames += la.frames.len();
+        anims.insert(id.to_string(), la);
+    }
 
-    let (loaded_raw_frames, raw_states, raw_props, prop_aliases) =
-        load_size_assets(src.as_ref(), &manifest, src_size)?;
-
-    let pet_src_size = manifest
-        .tray
-        .sizes
-        .iter()
-        .copied()
-        .max()
-        .unwrap_or(src_size);
-
-    let pet_cache = if pet_src_size != src_size {
-        if let Ok((_, pet_states, pet_props, pet_aliases)) =
-            load_size_assets(src.as_ref(), &manifest, pet_src_size)
-        {
-            LazyTrayCache::new(
-                pet_src_size,
-                pet_src_size,
-                false,
-                pet_states,
-                pet_props,
-                pet_aliases,
-                fallback_img.clone(),
-            )
-        } else {
-            LazyTrayCache::new(
-                src_size,
-                src_size,
-                false,
-                raw_states.clone(),
-                raw_props.clone(),
-                prop_aliases.clone(),
-                fallback_img.clone(),
-            )
-        }
-    } else {
-        LazyTrayCache::new(
-            src_size,
-            src_size,
-            false,
-            raw_states.clone(),
-            raw_props.clone(),
-            prop_aliases.clone(),
-            fallback_img.clone(),
-        )
-    };
-
-    let cache = LazyTrayCache::new(
-        target_px,
-        src_size,
-        needs_pad,
-        raw_states,
-        raw_props,
-        prop_aliases,
-        fallback_img,
-    );
-
-    let scene = if let Some(ref scene_def) = manifest.scene {
+    let scene = manifest.scene.as_ref().map(|scene_def| {
         let mut upgraded_def = scene_def.clone();
         crate::scene::upgrade_embedded_layer_tints(&mut upgraded_def);
-        let mut layer_frames = HashMap::with_capacity(upgraded_def.layers.len());
+        let mut layer_frames = HashMap::new();
         for layer in &upgraded_def.layers {
-            if layer.kind == crate::SceneLayerKind::Tint {
-                continue;
+            if let Some(a) = layer.animation.as_deref().and_then(|id| anims.get(id)) {
+                layer_frames.insert(layer.id.clone(), a.frames.clone());
             }
-            let mut frames = Vec::with_capacity(layer.frames.len());
-            for frame in &layer.frames {
-                let fname = frame.file();
-                let candidates = vec![
-                    format!("scene/layers/{}/{fname}", layer.id),
-                    format!("scene/{fname}"),
-                ];
-                let img = read_png_from_candidates(src.as_ref(), &candidates)?;
-                frames.push((img, frame.duration_ms()));
-            }
-            layer_frames.insert(layer.id.clone(), frames);
         }
-        Some(LoadedScene {
-            def: upgraded_def,
-            layer_frames,
-        })
-    } else {
+        LoadedScene::new(upgraded_def, layer_frames)
+    });
+
+    let tray = if manifest.tray.layers.is_empty() {
         None
+    } else {
+        let mut defs: Vec<&TrayLayerDef> = manifest.tray.layers.iter().collect();
+        defs.sort_by_key(|l| l.z_index);
+        let mut layers = Vec::new();
+        let mut frames = HashMap::new();
+        let mut owned: Vec<(String, Vec<Vec<&RgbaImage>>, &TrayLayerDef)> = Vec::new();
+        for def in defs {
+            let anim = &manifest.animations[&def.animation];
+            let la = &anims[&def.animation];
+            let layer = def.to_layer(anim);
+            frames.insert(layer.id.clone(), la.frames.clone());
+            layers.push(layer);
+            let variants: Vec<Vec<&RgbaImage>> = la
+                .frames
+                .iter()
+                .zip(&la.variants)
+                .map(|((base, _), extra)| std::iter::once(base).chain(extra.iter()).collect())
+                .collect();
+            owned.push((def.animation.clone(), variants, def));
+        }
+        let inputs: Vec<ComposerLayerInput<'_>> = owned
+            .iter()
+            .map(|(key, variants, def)| ComposerLayerInput {
+                anim_key: key,
+                x: def.x,
+                y: def.y,
+                scale: def.scale,
+                opacity: def.opacity,
+                frames: variants.clone(),
+            })
+            .collect();
+        let mut sized = SizedFrameCache::default();
+        let composer = TrayComposer::build(&inputs, target_px, &mut sized);
+        Some(LoadedTray { layers, frames, composer })
     };
+
+    // The legacy frame cache only ever holds the app icon (packs without tray layers).
+    let cache = LazyTrayCache::new(
+        target_px,
+        fallback_img.width,
+        needs_pad,
+        HashMap::new(),
+        HashMap::new(),
+        HashMap::new(),
+        fallback_img.clone(),
+    );
+    let pet_cache = LazyTrayCache::new(
+        fallback_img.width,
+        fallback_img.width,
+        false,
+        HashMap::new(),
+        HashMap::new(),
+        HashMap::new(),
+        fallback_img,
+    );
 
     Ok(LoadedPackV2 {
         manifest,
@@ -465,42 +439,30 @@ pub fn load_pack_from_path(
         cache,
         pet_cache,
         scene,
+        tray,
     })
 }
 
 pub fn build_fallback_pack(target_px: u32, fallback_img: RgbaImage) -> LoadedPackV2 {
     let manifest = parse_manifest_json(
-        r#"{
-          "schema_version": 2,
-          "id": "fallback",
-          "name": "Embedded Fallback",
-          "tray": {
-            "sizes": [32],
-            "states": { "calm": { "frames": ["fallback.png"] } },
-            "props": {}
-          }
-        }"#,
+        r#"{"schema_version": 2, "id": "fallback", "name": "Embedded Fallback"}"#,
     )
     .expect("built-in fallback manifest valid");
-
-    let mut raw_states = HashMap::new();
-    raw_states.insert("calm".to_string(), vec![(fallback_img.clone(), 500)]);
 
     let pet_cache = LazyTrayCache::new(
         fallback_img.width,
         fallback_img.width,
         false,
-        raw_states.clone(),
+        HashMap::new(),
         HashMap::new(),
         HashMap::new(),
         fallback_img.clone(),
     );
-
     let cache = LazyTrayCache::new(
         target_px,
         fallback_img.width,
         fallback_img.width != target_px,
-        raw_states,
+        HashMap::new(),
         HashMap::new(),
         HashMap::new(),
         fallback_img,
@@ -515,6 +477,7 @@ pub fn build_fallback_pack(target_px: u32, fallback_img: RgbaImage) -> LoadedPac
         cache,
         pet_cache,
         scene: None,
+        tray: None,
     }
 }
 
@@ -596,94 +559,80 @@ mod tests {
         out
     }
 
+    const HERO_PNG: &[u8] =
+        include_bytes!("../../../assets/packs/sprite_aqua_star/scene/layers/hero_star/frame_01.png");
+
+    const ZIP_PACK_MANIFEST: &[u8] = br#"{
+      "schema_version": 2,
+      "id": "zip_test_pack",
+      "name": "Zip Test Pack",
+      "animations": {
+        "spin": { "name": "Spin", "playback": "speed", "fps_range": [2.0, 8.0],
+                  "frames": [{ "file": "a1.png", "ms": 400 }] }
+      },
+      "tray": { "layers": [ { "id": "main", "animation": "spin", "metric": "cpu.usage" } ] },
+      "scene": { "width": 128, "height": 64, "layers": [
+        { "id": "sprite_a", "name": "Left Sprite", "animation": "spin", "metric": "cpu.usage" } ] }
+    }"#;
+
     #[test]
-    fn extracts_stored_and_deflated_zip_packs_with_top_folder() {
-        let png_bytes = include_bytes!("../../../assets/packs/sprite_aqua_star/tray/16/base/calm_01.png");
-        let manifest = br#"{
-          "schema_version": 2,
-          "id": "zip_test_pack",
-          "name": "Zip Test Pack",
-          "tray": {
-            "sizes": [16],
-            "states": { "calm": { "frames": [{ "file": "calm_01.png", "ms": 900 }] } },
-            "props": { "mem_bar": { "source": "builtin:mem_bar", "driver": "level" } }
-          }
-        }"#;
-
+    fn loads_zip_pack_with_animation_scene_and_tray_layers() {
         let zip_bytes = build_test_zip(&[
-            ("zip_test_pack/manifest.json", manifest, true),
-            ("zip_test_pack/tray/16/base/calm_01.png", png_bytes, false),
+            ("zip_test_pack/manifest.json", ZIP_PACK_MANIFEST, true),
+            ("zip_test_pack/scene/animations/spin/a1.png", HERO_PNG, false),
         ]);
-
-        let tmp = std::env::temp_dir().join("pulsesprite_zip_test_pack.zip");
+        let tmp = std::env::temp_dir().join("pulsesprite_anim_zip_test.zip");
         fs::write(&tmp, zip_bytes).unwrap();
-        let fallback = RgbaImage::new_transparent(16, 16);
-        let mut loaded = load_pack_from_path(&tmp, 16, 16, false, fallback).expect("zip pack loads");
+        let loaded = load_pack_from_path(&tmp, 16, 16, false, RgbaImage::new_transparent(16, 16))
+            .expect("animation zip loads");
         let _ = fs::remove_file(&tmp);
 
         assert_eq!(loaded.source_kind, "zip");
-        assert_eq!(loaded.manifest.id, "zip_test_pack");
-        let frames_none = loaded
-            .cache
-            .get_or_composite("calm", MoodTintLevel::Warm, crate::bindings::FillStyle::None, 0, "#36d7cf");
-        assert_eq!(frames_none.len(), 1);
-        assert_eq!(frames_none[0].duration_ms, 900);
-        let frames_wave = loaded
-            .cache
-            .get_or_composite("calm", MoodTintLevel::Warm, crate::bindings::FillStyle::Backdrop, 4, "#36d7cf");
-        assert_eq!(frames_wave.len(), 4);
-        assert_eq!(frames_wave[0].duration_ms, 500);
-        assert!(loaded.scene.is_none());
+        let scene = loaded.scene.as_ref().expect("scene");
+        assert_eq!(scene.def.width, 128);
+        assert_eq!(scene.layer_frames["sprite_a"].len(), 1);
+        let tray = loaded.tray.as_ref().expect("tray layers");
+        assert_eq!(tray.layers.len(), 1);
+        assert_eq!(tray.layers[0].id, "tray:main");
+        assert_eq!(tray.frames["tray:main"].len(), 1);
+        assert_eq!(tray.composer.size(), 16);
     }
 
     #[test]
-    fn loads_zip_pack_with_multi_layer_scene_and_tray_assets() {
-        let png_bytes = include_bytes!("../../../assets/packs/sprite_aqua_star/tray/32/base/calm_01.png");
-        let manifest = br#"{
-          "schema_version": 2,
-          "id": "scene_zip_test",
-          "name": "Scene Zip Test",
-          "tray": {
-            "sizes": [16, 32],
-            "states": { "calm": { "frames": [{ "file": "calm_01.png", "ms": 800 }] } },
-            "props": {}
-          },
-          "scene": {
-            "width": 128,
-            "height": 64,
-            "layers": [
-              {
-                "id": "sprite_a",
-                "name": "Left Sprite",
-                "x": 0,
-                "y": 0,
-                "frames": [{ "file": "a1.png", "ms": 400 }],
-                "metric": "cpu.usage",
-                "playback": "speed"
-              }
-            ],
-            "composite_rules": []
-          }
-        }"#;
-
-        let zip_bytes = build_test_zip(&[
-            ("scene_zip_test/manifest.json", manifest, true),
-            ("scene_zip_test/tray/16/base/calm_01.png", png_bytes, false),
-            ("scene_zip_test/tray/32/base/calm_01.png", png_bytes, false),
-            ("scene_zip_test/scene/layers/sprite_a/a1.png", png_bytes, false),
-        ]);
-
-        let tmp = std::env::temp_dir().join("pulsesprite_scene_zip_test.zip");
+    fn missing_animation_frame_is_a_load_error() {
+        let zip_bytes = build_test_zip(&[("p/manifest.json", ZIP_PACK_MANIFEST, true)]);
+        let tmp = std::env::temp_dir().join("pulsesprite_anim_missing_test.zip");
         fs::write(&tmp, zip_bytes).unwrap();
-        let fallback = RgbaImage::new_transparent(16, 16);
-        let loaded = load_pack_from_path(&tmp, 16, 16, false, fallback).expect("scene zip loads");
+        let err = load_pack_from_path(&tmp, 16, 16, false, RgbaImage::new_transparent(16, 16))
+            .err()
+            .expect("must fail");
+        let _ = fs::remove_file(&tmp);
+        assert!(err.contains("animation 'spin'"), "{err}");
+    }
+
+    #[test]
+    fn pack_without_tray_layers_shows_the_app_icon_without_overlays() {
+        let manifest = br#"{"schema_version":2,"id":"no_tray","name":"No Tray"}"#;
+        let zip_bytes = build_test_zip(&[("no_tray/manifest.json", manifest, false)]);
+        let tmp = std::env::temp_dir().join("pulsesprite_no_tray_test.zip");
+        fs::write(&tmp, zip_bytes).unwrap();
+        let mut icon = RgbaImage::new_transparent(16, 16);
+        icon.set_pixel(3, 3, [200, 10, 10, 255]);
+        let mut loaded = load_pack_from_path(&tmp, 16, 16, false, icon.clone()).expect("loads");
         let _ = fs::remove_file(&tmp);
 
-        assert_eq!(loaded.loaded_raw_frames, 1);
-        let scene = loaded.scene.expect("loaded.scene should be Some");
-        assert_eq!(scene.def.width, 128);
-        assert_eq!(scene.def.height, 64);
-        assert_eq!(scene.layer_frames["sprite_a"].len(), 1);
+        assert!(loaded.tray.is_none());
+        assert!(loaded.scene.is_none());
+        // Fill gauge and mood tint are not applied: the frame is the plain app icon.
+        let frames = loaded.cache.get_or_composite(
+            "calm",
+            MoodTintLevel::Hot,
+            crate::bindings::FillStyle::Backdrop,
+            6,
+            "#36d7cf",
+        );
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].rgba, icon.rgba);
     }
 
     #[test]
@@ -729,5 +678,100 @@ mod tests {
         let frame = rt.render_scene(scene, None, None, 100);
         assert_eq!(frame.image.width, 64);
         assert_eq!(frame.image.height, 64);
+
+        // The tray plays the same 12-frame star animation as the desktop sprite.
+        let tray = loaded.tray.as_ref().expect("aqua star defines a tray layer");
+        assert_eq!(tray.layers.len(), 1);
+        assert_eq!(tray.frames["tray:star"].len(), 12);
+        assert_eq!(tray.layers[0].animation.as_deref(), Some("star_spin"));
+        assert_eq!(
+            tray.layers[0].frames.len(),
+            scene.layer_frames["hero_star"].len(),
+            "same frames as the desktop layer"
+        );
+    }
+
+    /// `cargo test -p pulsesprite-core dump_tray_icons -- --ignored` writes the aqua star tray icon
+    /// (frames 1-3 at 16/24/32 px, plus 8x enlarged copies) to `/tmp/ps_tray_dump` for inspection.
+    #[test]
+    #[ignore]
+    fn dump_tray_icons_for_inspection() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/sprite_aqua_star");
+        let out = PathBuf::from("/tmp/ps_tray_dump");
+        fs::create_dir_all(&out).unwrap();
+        let write = |name: &str, img: &RgbaImage| {
+            let file = fs::File::create(out.join(name)).unwrap();
+            let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.width, img.height);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(&img.rgba).unwrap();
+        };
+        for px in [16u32, 24, 32] {
+            let mut loaded =
+                load_pack_from_path(&root, px, px, false, RgbaImage::new_transparent(32, 32)).unwrap();
+            let tray = loaded.tray.as_mut().unwrap();
+            for f in 0..3usize {
+                let img = tray.composer.compose(&[Some(f)]).clone();
+                write(&format!("tray_{px}px_frame{}.png", f + 1), &img);
+                write(&format!("tray_{px}px_frame{}_x8.png", f + 1), &crate::scale_nearest(&img, px * 8));
+            }
+        }
+    }
+
+    /// Composed tray frame of the aqua star after the resolver's mood tint at `temp_c`.
+    fn tinted_tray_frame(temp_c: f64) -> RgbaImage {
+        use crate::bindings::preset_daily_balanced;
+        use crate::resolver::BindingResolver;
+        use pulsesprite_telemetry::{RawTelemetrySample, TelemetrySnapshot};
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/sprite_aqua_star");
+        let mut loaded = load_pack_from_path(&root, 32, 32, false, RgbaImage::new_transparent(32, 32)).unwrap();
+        let profile = loaded.manifest.default_bindings.clone().unwrap_or_else(preset_daily_balanced);
+        let mut resolver = BindingResolver::new(profile);
+        let snap = TelemetrySnapshot::from_raw(RawTelemetrySample {
+            timestamp: 1,
+            platform: "macos".into(),
+            cpu_usage: Some((50.0, "t".into())),
+            memory: Some((5000.0, 10_000.0, 50.0, "t".into())),
+            temp_cpu_c: Some((temp_c, "t".into())),
+            ..Default::default()
+        });
+        let vis = resolver.process_telemetry(&snap, 0);
+        let body = loaded.tray.as_mut().unwrap().composer.compose(&[Some(0)]).clone();
+        crate::tint_and_fill_body(
+            &body,
+            vis.mood_tint,
+            vis.tint_color.as_deref(),
+            (vis.tint_strength * 100.0).round() as u8,
+            crate::bindings::FillStyle::None,
+            0,
+            "#36d7cf",
+            0,
+        )
+    }
+
+    #[test]
+    fn hot_cpu_temperature_tints_the_composed_tray_star() {
+        let cool = tinted_tray_frame(50.0);
+        let hot = tinted_tray_frame(85.0);
+        let red_sum = |i: &RgbaImage| i.rgba.chunks(4).filter(|p| p[3] > 0).map(|p| p[0] as u32).sum::<u32>();
+        let blue_sum = |i: &RgbaImage| i.rgba.chunks(4).filter(|p| p[3] > 0).map(|p| p[2] as u32).sum::<u32>();
+        assert_ne!(cool, hot, "temperature must change the tray image");
+        assert!(red_sum(&hot) > red_sum(&cool));
+        assert!(blue_sum(&hot) < blue_sum(&cool));
+    }
+
+    #[test]
+    #[ignore]
+    fn dump_tint_comparison() {
+        let out = PathBuf::from("/tmp/ps_tray_dump");
+        fs::create_dir_all(&out).unwrap();
+        for (name, t) in [("tint_50", 50.0), ("tint_85", 85.0)] {
+            let img = crate::scale_nearest(&tinted_tray_frame(t), 256);
+            let file = fs::File::create(out.join(format!("{name}.png"))).unwrap();
+            let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.width, img.height);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(&img.rgba).unwrap();
+        }
     }
 }

@@ -747,27 +747,67 @@ impl LazyTrayCache {
     }
 }
 
-pub struct FrameScheduler;
+/// Applies the tray overlays to a composed tray body: mood tint (or custom tint) and the
+/// animated fill gauge. `wave_phase` selects the water-wave frame (0..4).
+#[allow(clippy::too_many_arguments)]
+pub fn tint_and_fill_body(
+    body: &RgbaImage,
+    mood: MoodTintLevel,
+    custom_tint_hex: Option<&str>,
+    custom_tint_pct: u8,
+    fill_style: FillStyle,
+    fill_level: u8,
+    fill_color: &str,
+    wave_phase: usize,
+) -> RgbaImage {
+    let level = if fill_style == FillStyle::None { 0 } else { fill_level.min(8) };
+    let color = normalize_hex_color(fill_color);
+    let tinted = match custom_tint_hex.filter(|_| custom_tint_pct > 0) {
+        Some(hex) => apply_custom_tint_rgb(body, &normalize_hex_color(hex), custom_tint_pct.min(100) as f32 / 100.0),
+        None => apply_mood_tint(body, mood),
+    };
+    apply_tray_fill_animated(&tinted, fill_style, level, &color, if level > 0 { wave_phase % 4 } else { 0 })
+}
 
-impl FrameScheduler {
-    /// Computes the next frame display delay in milliseconds honoring per-frame durations
-    /// while strictly enforcing the <= 10.0 fps anti-flicker ceiling (avg >= 100ms/frame).
-    pub fn effective_delay_ms(
-        frames: &[TrayFrame],
-        frame_idx: usize,
-        speed_multiplier: f64,
-    ) -> u64 {
-        if frames.is_empty() {
-            return 500;
+/// Minimum time between two tray icon updates (the 10 fps anti-flicker ceiling).
+pub const TRAY_REFRESH_INTERVAL_MS: u64 = 100;
+
+/// Time-based tray frame selection, mirroring how the desktop scene picks frames:
+/// the animation phase advances by `elapsed * fps` frames, so `fps` is real frames per second.
+/// When `fps` is higher than the tray refresh rate, the frames in between are skipped and the
+/// rotation speed stays correct.
+#[derive(Debug, Clone, Default)]
+pub struct TrayFrameClock {
+    phase: f64,
+}
+
+impl TrayFrameClock {
+    pub fn reset(&mut self) {
+        self.phase = 0.0;
+    }
+
+    /// Frame index for the current phase in a loop of `len` frames.
+    pub fn index(&self, len: usize) -> usize {
+        if len <= 1 {
+            0
+        } else {
+            (self.phase as usize) % len
         }
-        let sum_ms: f64 = frames.iter().map(|f| f.duration_ms as f64).sum();
-        let avg_ms = (sum_ms / frames.len() as f64).max(1.0);
-        let requested_speed = speed_multiplier.clamp(0.25, 5.0);
-        // Hard <= 10.0 fps average ceiling -> avg_ms / effective_speed >= 100ms
-        let max_safe_speed = (avg_ms / 100.0).max(0.25);
-        let effective_speed = requested_speed.min(max_safe_speed);
-        let cur_ms = frames[frame_idx % frames.len()].duration_ms as f64;
-        (cur_ms / effective_speed).round().clamp(80.0, 3000.0) as u64
+    }
+
+    /// Advances the phase by `dt_ms` at `fps` frames per second and returns the new frame index.
+    /// A non-positive `fps` freezes the animation on its current frame.
+    pub fn advance(&mut self, dt_ms: f64, fps: f64, len: usize) -> usize {
+        if len <= 1 {
+            self.phase = 0.0;
+            return 0;
+        }
+        if fps > 0.0 && dt_ms > 0.0 {
+            self.phase = (self.phase + dt_ms / 1000.0 * fps) % len as f64;
+        } else {
+            self.phase %= len as f64;
+        }
+        self.index(len)
     }
 }
 
@@ -871,34 +911,54 @@ mod tests {
     }
 
     #[test]
-    fn scheduler_caps_average_rate_at_10fps() {
-        let frames = vec![
-            TrayFrame {
-                width: 16,
-                height: 16,
-                rgba: vec![],
-                duration_ms: 800,
-            },
-            TrayFrame {
-                width: 16,
-                height: 16,
-                rgba: vec![],
-                duration_ms: 200,
-            },
-        ];
-        // avg_ms = 500; max_safe_speed = 500/100 = 5.0; even if requested=6.0, average >= 100ms
-        let d0 = FrameScheduler::effective_delay_ms(&frames, 0, 6.0);
-        let d1 = FrameScheduler::effective_delay_ms(&frames, 1, 6.0);
-        assert!((d0 + d1) / 2 >= 100);
+    fn tray_clock_selects_frame_from_elapsed_time() {
+        // 6 frames at 2 fps: 1.25 s elapsed -> frame 2.
+        let mut clock = TrayFrameClock::default();
+        let mut idx = 0;
+        for _ in 0..25 {
+            idx = clock.advance(50.0, 2.0, 6);
+        }
+        assert_eq!(idx, 2);
+        // Wraps around after a full rotation (3 s).
+        let mut clock = TrayFrameClock::default();
+        assert_eq!(clock.advance(3000.0, 2.0, 6), 0);
+        assert_eq!(clock.advance(1250.0, 2.0, 6), 2);
+    }
 
-        let fast_frames = vec![TrayFrame {
-            width: 16,
-            height: 16,
-            rgba: vec![],
-            duration_ms: 100,
-        }];
-        let df = FrameScheduler::effective_delay_ms(&fast_frames, 0, 3.0);
-        assert_eq!(df, 100);
+    #[test]
+    fn tray_clock_skips_frames_when_fps_exceeds_refresh_rate() {
+        // 20 fps sampled at the 100 ms refresh interval -> two frames per tick.
+        let mut clock = TrayFrameClock::default();
+        let dt = TRAY_REFRESH_INTERVAL_MS as f64;
+        let seq: Vec<usize> = (0..4).map(|_| clock.advance(dt, 20.0, 6)).collect();
+        assert_eq!(seq, vec![2, 4, 0, 2]);
+    }
+
+    #[test]
+    fn tray_clock_is_stable_below_frame_rate_and_freezes_at_zero_fps() {
+        let mut clock = TrayFrameClock::default();
+        let dt = TRAY_REFRESH_INTERVAL_MS as f64;
+        // 1.4 fps: the frame changes roughly every 714 ms, not on every tick.
+        let seq: Vec<usize> = (0..70).map(|_| clock.advance(dt, 1.4, 6)).collect();
+        let changes = seq.windows(2).filter(|w| w[0] != w[1]).count();
+        assert!((8..=11).contains(&changes), "changes = {changes}");
+        let mut frozen = TrayFrameClock::default();
+        assert_eq!(frozen.advance(5000.0, 0.0, 6), 0);
+    }
+
+    #[test]
+    fn tray_rotation_period_matches_scene_with_half_the_frames_and_fps() {
+        // Scene: 12 frames at fps f; tray: 6 frames at f / 2. Both rotate in 12 / f seconds.
+        for f in [2.8_f64, 5.0, 7.2, 10.0] {
+            let scene_period_ms = 12.0 / f * 1000.0;
+            let mut clock = TrayFrameClock::default();
+            // Stop just short of the period to avoid float wrap ambiguity, then cross it.
+            let before = clock.advance(scene_period_ms - 1.0, f / 2.0, 6);
+            assert_eq!(before, 5, "at {f} fps");
+            assert_eq!(clock.advance(2.0, f / 2.0, 6), 0, "at {f} fps");
+            let half = clock.advance(scene_period_ms / 2.0, f / 2.0, 6);
+            assert_eq!(half, 3, "at {f} fps");
+        }
     }
 
     #[test]

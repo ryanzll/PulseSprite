@@ -25,7 +25,7 @@ import { applyTrayFill, compositeTrayCombo } from "../core/previewCompositor.ts"
 import {
   PreviewResolver,
   computeRatio,
-  effectiveFrameDelayMs,
+  trayFrameDelayMs,
   type SimSnapshotMap
 } from "../core/resolverPreview.ts";
 import {
@@ -434,10 +434,10 @@ describe("PulseSprite Studio core pipeline", () => {
     assert.equal(rPin.fillStyle, "body");
     assert.equal(rPin.fillLevel, 6);
 
-    // 5. Anti-flicker <= 4.0 fps ceiling
-    const d0 = effectiveFrameDelayMs([1600, 200], 0, 4.0);
-    const d1 = effectiveFrameDelayMs([1600, 200], 1, 4.0);
-    assert.ok((d0 + d1) / 2 >= 250);
+    // 5. target fps is real frames per second; refresh is capped at 10 fps
+    assert.equal(trayFrameDelayMs(2), 500);
+    assert.equal(trayFrameDelayMs(5), 200);
+    assert.equal(trayFrameDelayMs(20), 100);
 
     // 6. Compositor: backdrop animates waves at full 20px size, body preserves dark outlines & creates frosted rim + hollow cavity, hot+hot no double-red
     const baked = bakePixelSafeTrayStates(getLv0StarterTemplates()[0].base16);

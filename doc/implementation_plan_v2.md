@@ -174,7 +174,7 @@ flowchart LR
   "default_bindings": {
     "tray_mode": "AUTO_PARALLEL",
     "tray_bindings": {
-      "body_anim": { "metric": "cpu.usage", "driver": "rate", "levels": [30, 70], "fps_range": [0.5, 4.0] },
+      "body_anim": { "metric": "cpu.usage", "driver": "rate", "levels": [30, 70], "fps_range": [1.4, 5.0] },
       "mood_tint": { "metric": "temp.cpu",  "fallback": "cpu.usage", "levels": [65, 80] },
       "held_prop": { "metric": "mem.usage", "prop": "mem_bar", "driver": "level", "levels": [50, 80, 92] }
     },

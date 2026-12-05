@@ -7,6 +7,418 @@
     "has_tray": true,
     "has_pet": true
   },
+  "animations": {
+    "waterline_levels": {
+      "name": "水位线",
+      "dir": "scene/layers/waterline",
+      "playback": "stage_anim",
+      "speed_range": [
+        0.6,
+        3
+      ],
+      "level_range": [
+        0,
+        100
+      ],
+      "stages": [
+        {
+          "name": "水位 0%",
+          "min_value": 0,
+          "frame_start": 0,
+          "frame_count": 4,
+          "fps": 5
+        },
+        {
+          "name": "水位 10%",
+          "min_value": 10,
+          "frame_start": 4,
+          "frame_count": 4,
+          "fps": 5
+        },
+        {
+          "name": "水位 20%",
+          "min_value": 20,
+          "frame_start": 8,
+          "frame_count": 4,
+          "fps": 5
+        },
+        {
+          "name": "水位 30%",
+          "min_value": 30,
+          "frame_start": 12,
+          "frame_count": 4,
+          "fps": 5
+        },
+        {
+          "name": "水位 40%",
+          "min_value": 40,
+          "frame_start": 16,
+          "frame_count": 4,
+          "fps": 5
+        },
+        {
+          "name": "水位 50%",
+          "min_value": 50,
+          "frame_start": 20,
+          "frame_count": 4,
+          "fps": 5
+        },
+        {
+          "name": "水位 60%",
+          "min_value": 60,
+          "frame_start": 24,
+          "frame_count": 4,
+          "fps": 5
+        },
+        {
+          "name": "水位 70%",
+          "min_value": 70,
+          "frame_start": 28,
+          "frame_count": 4,
+          "fps": 5
+        },
+        {
+          "name": "水位 80%",
+          "min_value": 80,
+          "frame_start": 32,
+          "frame_count": 4,
+          "fps": 7
+        },
+        {
+          "name": "水位 90%",
+          "min_value": 90,
+          "frame_start": 36,
+          "frame_count": 4,
+          "fps": 7
+        },
+        {
+          "name": "水位 100%",
+          "min_value": 100,
+          "frame_start": 40,
+          "frame_count": 4,
+          "fps": 7
+        }
+      ],
+      "frames": [
+        {
+          "file": "frame_01.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_02.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_03.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_04.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_05.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_06.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_07.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_08.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_09.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_10.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_11.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_12.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_13.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_14.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_15.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_16.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_17.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_18.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_19.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_20.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_21.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_22.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_23.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_24.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_25.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_26.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_27.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_28.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_29.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_30.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_31.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_32.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_33.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_34.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_35.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_36.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_37.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_38.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_39.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_40.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_41.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_42.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_43.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_44.png",
+          "ms": 160
+        }
+      ]
+    },
+    "star_spin": {
+      "name": "星核旋转",
+      "dir": "scene/layers/hero_star",
+      "playback": "speed",
+      "speed_range": [
+        0.45,
+        3.8
+      ],
+      "fps_range": [
+        2.8,
+        10.0
+      ],
+      "level_range": [
+        0,
+        100
+      ],
+      "stages": [],
+      "frames": [
+        {
+          "file": "frame_01.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_02.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_03.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_04.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_05.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_06.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_07.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_08.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_09.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_10.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_11.png",
+          "ms": 160
+        },
+        {
+          "file": "frame_12.png",
+          "ms": 160
+        }
+      ]
+    },
+    "pinwheel_spin": {
+      "name": "散热风车",
+      "dir": "scene/layers/prop_pinwheel",
+      "playback": "speed",
+      "speed_range": [
+        0.45,
+        4.2
+      ],
+      "fps_range": [
+        2.8,
+        10.0
+      ],
+      "level_range": [
+        0,
+        4000
+      ],
+      "stages": [],
+      "frames": [
+        {
+          "file": "frame_01.png",
+          "ms": 150
+        },
+        {
+          "file": "frame_02.png",
+          "ms": 150
+        },
+        {
+          "file": "frame_03.png",
+          "ms": 150
+        },
+        {
+          "file": "frame_04.png",
+          "ms": 150
+        },
+        {
+          "file": "frame_05.png",
+          "ms": 150
+        },
+        {
+          "file": "frame_06.png",
+          "ms": 150
+        },
+        {
+          "file": "frame_07.png",
+          "ms": 150
+        },
+        {
+          "file": "frame_08.png",
+          "ms": 150
+        }
+      ]
+    },
+    "glass_frame": {
+      "name": "玻璃外壳",
+      "dir": "scene/layers/glass_frame",
+      "playback": "loop",
+      "speed_range": [
+        0.6,
+        3
+      ],
+      "level_range": [
+        0,
+        100
+      ],
+      "stages": [],
+      "frames": [
+        {
+          "file": "frame_01.png",
+          "ms": 1000
+        }
+      ]
+    }
+  },
   "tray": {
     "sizes": [
       16,
@@ -14,182 +426,19 @@
       32
     ],
     "macos_template": false,
-    "states": {
-      "calm": {
-        "frames": [
-          {
-            "file": "calm_01.png",
-            "ms": 420
-          },
-          {
-            "file": "calm_02.png",
-            "ms": 420
-          },
-          {
-            "file": "calm_03.png",
-            "ms": 420
-          },
-          {
-            "file": "calm_04.png",
-            "ms": 420
-          },
-          {
-            "file": "calm_05.png",
-            "ms": 420
-          },
-          {
-            "file": "calm_06.png",
-            "ms": 420
-          }
-        ]
-      },
-      "active": {
-        "frames": [
-          {
-            "file": "active_01.png",
-            "ms": 320
-          },
-          {
-            "file": "active_02.png",
-            "ms": 320
-          },
-          {
-            "file": "active_03.png",
-            "ms": 320
-          },
-          {
-            "file": "active_04.png",
-            "ms": 320
-          },
-          {
-            "file": "active_05.png",
-            "ms": 320
-          },
-          {
-            "file": "active_06.png",
-            "ms": 320
-          }
-        ]
-      },
-      "intense": {
-        "frames": [
-          {
-            "file": "intense_01.png",
-            "ms": 250
-          },
-          {
-            "file": "intense_02.png",
-            "ms": 250
-          },
-          {
-            "file": "intense_03.png",
-            "ms": 250
-          },
-          {
-            "file": "intense_04.png",
-            "ms": 250
-          },
-          {
-            "file": "intense_05.png",
-            "ms": 250
-          },
-          {
-            "file": "intense_06.png",
-            "ms": 250
-          }
-        ]
-      },
-      "hot": {
-        "frames": [
-          {
-            "file": "hot_01.png",
-            "ms": 280
-          },
-          {
-            "file": "hot_02.png",
-            "ms": 280
-          },
-          {
-            "file": "hot_03.png",
-            "ms": 280
-          },
-          {
-            "file": "hot_04.png",
-            "ms": 280
-          },
-          {
-            "file": "hot_05.png",
-            "ms": 280
-          },
-          {
-            "file": "hot_06.png",
-            "ms": 280
-          }
-        ]
-      },
-      "fan": {
-        "frames": [
-          {
-            "file": "fan_01.png",
-            "ms": 250
-          },
-          {
-            "file": "fan_02.png",
-            "ms": 250
-          },
-          {
-            "file": "fan_03.png",
-            "ms": 250
-          },
-          {
-            "file": "fan_04.png",
-            "ms": 250
-          },
-          {
-            "file": "fan_05.png",
-            "ms": 250
-          },
-          {
-            "file": "fan_06.png",
-            "ms": 250
-          }
-        ]
+    "layers": [
+      {
+        "id": "star",
+        "name": "星核",
+        "animation": "star_spin",
+        "metric": "cpu.usage",
+        "x": 9,
+        "y": 9,
+        "scale": 1,
+        "z_index": 1,
+        "opacity": 1
       }
-    },
-    "props": {
-      "none": {
-        "source": "builtin:none",
-        "driver": "none"
-      },
-      "mem_bar": {
-        "source": "builtin:mem_bar",
-        "driver": "level"
-      },
-      "windmill": {
-        "source": "builtin:windmill",
-        "driver": "rate"
-      },
-      "thermometer": {
-        "source": "builtin:thermometer",
-        "driver": "level"
-      },
-      "battery": {
-        "source": "builtin:battery",
-        "driver": "level"
-      },
-      "bolt": {
-        "source": "builtin:bolt",
-        "driver": "rate"
-      },
-      "disk": {
-        "source": "builtin:disk",
-        "driver": "rate"
-      },
-      "alert": {
-        "source": "builtin:alert",
-        "driver": "level"
-      }
-    }
+    ]
   },
   "scene": {
     "width": 64,
@@ -204,194 +453,7 @@
         "scale": 1,
         "z_index": 0,
         "opacity": 1,
-        "frames": [
-          {
-            "file": "frame_01.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_02.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_03.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_04.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_05.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_06.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_07.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_08.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_09.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_10.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_11.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_12.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_13.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_14.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_15.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_16.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_17.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_18.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_19.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_20.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_21.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_22.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_23.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_24.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_25.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_26.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_27.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_28.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_29.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_30.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_31.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_32.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_33.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_34.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_35.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_36.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_37.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_38.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_39.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_40.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_41.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_42.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_43.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_44.png",
-            "ms": 160
-          }
-        ],
         "metric": "mem.usage",
-        "playback": "stage_anim",
-        "speed_range": [
-          0.6,
-          3
-        ],
-        "level_range": [
-          0,
-          100
-        ],
         "visible_gte": null,
         "visible_lte": null,
         "only_when_composite": false,
@@ -402,85 +464,6 @@
           85
         ],
         "tint_stops": [],
-        "stages": [
-          {
-            "name": "水位 0%",
-            "min_value": 0,
-            "frame_start": 0,
-            "frame_count": 4,
-            "fps": 5
-          },
-          {
-            "name": "水位 10%",
-            "min_value": 10,
-            "frame_start": 4,
-            "frame_count": 4,
-            "fps": 5
-          },
-          {
-            "name": "水位 20%",
-            "min_value": 20,
-            "frame_start": 8,
-            "frame_count": 4,
-            "fps": 5
-          },
-          {
-            "name": "水位 30%",
-            "min_value": 30,
-            "frame_start": 12,
-            "frame_count": 4,
-            "fps": 5
-          },
-          {
-            "name": "水位 40%",
-            "min_value": 40,
-            "frame_start": 16,
-            "frame_count": 4,
-            "fps": 5
-          },
-          {
-            "name": "水位 50%",
-            "min_value": 50,
-            "frame_start": 20,
-            "frame_count": 4,
-            "fps": 5
-          },
-          {
-            "name": "水位 60%",
-            "min_value": 60,
-            "frame_start": 24,
-            "frame_count": 4,
-            "fps": 5
-          },
-          {
-            "name": "水位 70%",
-            "min_value": 70,
-            "frame_start": 28,
-            "frame_count": 4,
-            "fps": 5
-          },
-          {
-            "name": "水位 80%",
-            "min_value": 80,
-            "frame_start": 32,
-            "frame_count": 4,
-            "fps": 7
-          },
-          {
-            "name": "水位 90%",
-            "min_value": 90,
-            "frame_start": 36,
-            "frame_count": 4,
-            "fps": 7
-          },
-          {
-            "name": "水位 100%",
-            "min_value": 100,
-            "frame_start": 40,
-            "frame_count": 4,
-            "fps": 7
-          }
-        ],
         "opacity_metric": null,
         "opacity_metric_range": [
           0,
@@ -489,7 +472,8 @@
         "opacity_output_range": [
           0.2,
           1
-        ]
+        ],
+        "animation": "waterline_levels"
       },
       {
         "id": "hero_star",
@@ -501,70 +485,7 @@
         "scale": 1,
         "z_index": 1,
         "opacity": 1,
-        "frames": [
-          {
-            "file": "frame_01.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_02.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_03.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_04.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_05.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_06.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_07.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_08.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_09.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_10.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_11.png",
-            "ms": 160
-          },
-          {
-            "file": "frame_12.png",
-            "ms": 160
-          }
-        ],
         "metric": "cpu.usage",
-        "playback": "speed",
-        "speed_range": [
-          0.45,
-          3.8
-        ],
-        "fps_range": [
-          2.8,
-          10.0
-        ],
-        "level_range": [
-          0,
-          100
-        ],
         "visible_gte": null,
         "visible_lte": null,
         "only_when_composite": false,
@@ -575,7 +496,6 @@
           85
         ],
         "tint_stops": [],
-        "stages": [],
         "opacity_metric": null,
         "opacity_metric_range": [
           0,
@@ -584,7 +504,8 @@
         "opacity_output_range": [
           0.2,
           1
-        ]
+        ],
+        "animation": "star_spin"
       },
       {
         "id": "hero_tint",
@@ -659,54 +580,7 @@
         "scale": 1,
         "z_index": 2,
         "opacity": 1,
-        "frames": [
-          {
-            "file": "frame_01.png",
-            "ms": 150
-          },
-          {
-            "file": "frame_02.png",
-            "ms": 150
-          },
-          {
-            "file": "frame_03.png",
-            "ms": 150
-          },
-          {
-            "file": "frame_04.png",
-            "ms": 150
-          },
-          {
-            "file": "frame_05.png",
-            "ms": 150
-          },
-          {
-            "file": "frame_06.png",
-            "ms": 150
-          },
-          {
-            "file": "frame_07.png",
-            "ms": 150
-          },
-          {
-            "file": "frame_08.png",
-            "ms": 150
-          }
-        ],
         "metric": "fan.cpu",
-        "playback": "speed",
-        "speed_range": [
-          0.45,
-          4.2
-        ],
-        "fps_range": [
-          2.8,
-          10.0
-        ],
-        "level_range": [
-          0,
-          4000
-        ],
         "visible_gte": null,
         "visible_lte": null,
         "only_when_composite": false,
@@ -717,7 +591,6 @@
           85
         ],
         "tint_stops": [],
-        "stages": [],
         "opacity_metric": null,
         "opacity_metric_range": [
           0,
@@ -726,7 +599,8 @@
         "opacity_output_range": [
           0.2,
           1
-        ]
+        ],
+        "animation": "pinwheel_spin"
       },
       {
         "id": "glass_frame",
@@ -737,22 +611,7 @@
         "scale": 1,
         "z_index": 3,
         "opacity": 1,
-        "frames": [
-          {
-            "file": "frame_01.png",
-            "ms": 1000
-          }
-        ],
         "metric": null,
-        "playback": "loop",
-        "speed_range": [
-          0.6,
-          3
-        ],
-        "level_range": [
-          0,
-          100
-        ],
         "visible_gte": null,
         "visible_lte": null,
         "only_when_composite": false,
@@ -763,7 +622,6 @@
           85
         ],
         "tint_stops": [],
-        "stages": [],
         "opacity_metric": null,
         "opacity_metric_range": [
           0,
@@ -772,7 +630,8 @@
         "opacity_output_range": [
           0.2,
           1
-        ]
+        ],
+        "animation": "glass_frame"
       }
     ],
     "composite_rules": [
@@ -815,8 +674,8 @@
           70
         ],
         "fps_range": [
-          0.5,
-          4
+          1.4,
+          5
         ]
       },
       "mood_tint": {

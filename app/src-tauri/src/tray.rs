@@ -6,11 +6,12 @@ use crate::sensor_helper::{
     SensorRuntimeTracker,
 };
 use pulsesprite_core::{
-    apply_warning_badge, build_fallback_pack, collect_bound_metrics, unavailable_bound_metrics,
+    apply_warning_badge, build_fallback_pack, collect_bound_metrics_for_tray, unavailable_bound_metrics,
     UnavailableMetric, UnavailablePolicy, decode_rgba8_png, load_pack_from_path, render_pet_canvas,
     scan_available_packs, select_pet_metrics, BindingProfile, BindingResolver, FillStyle,
-    FrameScheduler, HysteresisChannel, LoadedPackV2, MoodTintLevel, PackSummary, PetRenderOptions,
-    ResolvedVisual, RgbaImage, ScenePackOverride, SceneRuntime, TrayFrame,
+    HysteresisChannel, LoadedPackV2, MoodTintLevel, PackSummary, PetRenderOptions,
+    ResolvedVisual, RgbaImage, ScenePackOverride, SceneRuntime, TrayFrame, TrayFrameClock,
+    tint_and_fill_body, STATE_STATIC_PREFIX,
 };
 use pulsesprite_telemetry::{
     probe_external_sensor_server, RawTelemetrySample, SensorBridgeConfig, TelemetrySnapshot,
@@ -29,6 +30,17 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Wry};
 use tauri_plugin_notification::NotificationExt;
+
+/// `PULSESPRITE_TRAY_TRACE=1` logs the tray and desktop-sprite frame index of the tray layer.
+fn trace_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("PULSESPRITE_TRAY_TRACE").is_some())
+}
+
+fn trace_clock_ms() -> u128 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis()
+}
 
 pub const MAIN_TRAY_ID: &str = "main-tray";
 pub const SETTINGS_WINDOW_LABEL: &str = "settings";
@@ -303,6 +315,8 @@ pub struct AppSharedState {
     pub paused: Mutex<bool>,
     pub active_visual: Mutex<ResolvedVisual>,
     pub frame_index: Mutex<usize>,
+    /// Time-based tray animation phase (see `TrayFrameClock`) and the time of its last tick.
+    pub tray_clock: Mutex<(TrayFrameClock, Option<Instant>)>,
     pub snapshot: Mutex<Option<TelemetrySnapshot>>,
     pub last_real_snapshot: Mutex<Option<TelemetrySnapshot>>,
     pub last_pet_frame: Mutex<Option<RgbaImage>>,
@@ -311,6 +325,8 @@ pub struct AppSharedState {
     pub ui_tx: Mutex<Option<Sender<TrayUiUpdate>>>,
     pub pet_window: Mutex<Option<PetWindowHandle>>,
     pub scene_runtime: Mutex<SceneRuntime>,
+    /// Frame shown by each tray layer at the last tray update (`None` = layer not drawn).
+    pub scene_tray_picks: Mutex<Vec<Option<usize>>>,
     pub last_scene_tick: Mutex<Instant>,
     pub active_composites: Mutex<Vec<String>>,
     pub sensor_tracker: Mutex<SensorRuntimeTracker>,
@@ -380,7 +396,6 @@ impl AppSharedState {
                 fill_ratio: 0.5,
                 fill_color: "#36d7cf".to_string(),
                 target_fps: bench.fps,
-                speed_multiplier: (bench.fps / 2.0).clamp(0.25, 5.0),
                 status_desc: format!("Bench固定: {}", bench.state),
                 visual_switched: true,
                 tint_color: None,
@@ -398,8 +413,7 @@ impl AppSharedState {
                 fill_level: 0,
                 fill_ratio: 0.0,
                 fill_color: config.binding_profile.tray_bindings.fill_gauge.color.clone(),
-                target_fps: 1.5,
-                speed_multiplier: 0.75,
+                target_fps: 1.4,
                 status_desc: "初始化".to_string(),
                 visual_switched: true,
                 body_unavailable: false,
@@ -428,6 +442,7 @@ impl AppSharedState {
             paused: Mutex::new(paused),
             active_visual: Mutex::new(initial_visual),
             frame_index: Mutex::new(0),
+            tray_clock: Mutex::new((TrayFrameClock::default(), None)),
             snapshot: Mutex::new(None),
             last_real_snapshot: Mutex::new(None),
             last_pet_frame: Mutex::new(None),
@@ -436,6 +451,7 @@ impl AppSharedState {
             ui_tx: Mutex::new(None),
             pet_window: Mutex::new(None),
             scene_runtime: Mutex::new(scene_runtime),
+            scene_tray_picks: Mutex::new(Vec::new()),
             last_scene_tick: Mutex::new(Instant::now()),
             active_composites: Mutex::new(Vec::new()),
             sensor_tracker: Mutex::new(SensorRuntimeTracker::default()),
@@ -548,7 +564,12 @@ impl AppSharedState {
         combo
     }
 
-    pub fn current_tray_icon_and_delay(&self, advance: bool) -> (Image<'static>, u64) {
+    /// The pack defines tray layers (animated tray body). Otherwise the tray is the app icon.
+    pub fn scene_tray_active(&self) -> bool {
+        self.pack.lock().unwrap().tray.is_some()
+    }
+
+    fn current_combo(&self) -> (ResolvedVisual, CachedCombo) {
         let vis = self.active_visual.lock().unwrap().clone();
         let strength_pct = (vis.tint_strength * 100.0).round().clamp(0.0, 100.0) as u8;
         let combo = self.get_or_build_combo(
@@ -560,15 +581,11 @@ impl AppSharedState {
             vis.fill_level,
             &vis.fill_color,
         );
-        let len = combo.images.len().max(1);
-        let mut idx_guard = self.frame_index.lock().unwrap();
-        if advance {
-            *idx_guard = (*idx_guard + 1) % len;
-        } else {
-            *idx_guard %= len;
-        }
-        let idx = *idx_guard;
-        let img = if self.unavailable.lock().unwrap().is_empty() {
+        (vis, combo)
+    }
+
+    fn render_tray_frame(&self, combo: &CachedCombo, idx: usize) -> Image<'static> {
+        if self.unavailable.lock().unwrap().is_empty() {
             combo.images[idx].clone()
         } else {
             let f = &combo.frames[idx];
@@ -578,13 +595,169 @@ impl AppSharedState {
                 rgba: f.rgba.clone(),
             });
             Image::new_owned(badged.rgba, badged.width, badged.height)
-        };
-        let delay_ms = if self.bench.fixed_visual {
-            (1000.0 / self.bench.fps.max(0.1)).round().max(100.0) as u64
+        }
+    }
+
+    /// The tray icon for the current frame index (no animation advance).
+    pub fn current_tray_icon(&self) -> Image<'static> {
+        if self.scene_tray_active() {
+            let picks = self.scene_tray_picks.lock().unwrap().clone();
+            return self.render_scene_tray(&picks);
+        }
+        let (_, combo) = self.current_combo();
+        let len = combo.images.len().max(1);
+        let mut idx_guard = self.frame_index.lock().unwrap();
+        *idx_guard %= len;
+        self.render_tray_frame(&combo, *idx_guard)
+    }
+
+    /// Advances the tray animation by the wall-clock time since the previous tick.
+    /// Frames are chosen from elapsed time x target fps; returns the new icon only when the
+    /// frame index actually changed.
+    pub fn tick_tray_icon(&self) -> Option<Image<'static>> {
+        if self.scene_tray_active() {
+            return self.tick_scene_tray_icon();
+        }
+        let (vis, combo) = self.current_combo();
+        let len = combo.images.len().max(1);
+        // The static unavailable policy stays frozen on frame 0.
+        let fps = if vis.state.starts_with(STATE_STATIC_PREFIX) {
+            0.0
+        } else if self.bench.fixed_visual {
+            self.bench.fps
         } else {
-            FrameScheduler::effective_delay_ms(&combo.frames, idx, vis.speed_multiplier)
+            vis.target_fps
         };
-        (img, delay_ms)
+        let idx = {
+            let mut guard = self.tray_clock.lock().unwrap();
+            let now = Instant::now();
+            // Clamp so a long pause / sleep does not fast-forward the animation.
+            let dt_ms = guard
+                .1
+                .map(|t| now.duration_since(t).as_secs_f64() * 1000.0)
+                .unwrap_or(0.0)
+                .min(500.0);
+            guard.1 = Some(now);
+            if fps <= 0.0 {
+                guard.0.reset();
+            }
+            guard.0.advance(dt_ms, fps, len)
+        };
+        let mut idx_guard = self.frame_index.lock().unwrap();
+        if *idx_guard == idx {
+            return None;
+        }
+        *idx_guard = idx;
+        drop(idx_guard);
+        Some(self.render_tray_frame(&combo, idx))
+    }
+
+    /// Moves the shared scene clock to now. The desktop sprite and the scene-driven tray both read
+    /// frames from the same clock, so they stay in lockstep and the clock keeps running when the
+    /// desktop sprite window is off. Paused time is not counted.
+    fn advance_scene_clock(&self) {
+        let paused = *self.paused.lock().unwrap();
+        let now = Instant::now();
+        let dt_ms = {
+            let mut last = self.last_scene_tick.lock().unwrap();
+            let dt = now.duration_since(*last).as_secs_f64() * 1000.0;
+            *last = now;
+            dt.clamp(0.0, 500.0)
+        };
+        if !paused {
+            self.scene_runtime.lock().unwrap().advance_clock(dt_ms);
+        }
+    }
+
+    /// Frame of every tray layer, or `None` when the pack has no tray layers.
+    fn scene_tray_frames(&self) -> Option<Vec<Option<usize>>> {
+        let pack = self.pack.lock().unwrap();
+        let tray = pack.tray.as_ref()?;
+        let overrides = self
+            .config
+            .lock()
+            .unwrap()
+            .scene_overrides
+            .get(&pack.manifest.id)
+            .cloned();
+        let snap = self.snapshot.lock().unwrap().clone();
+        let mut rt = self.scene_runtime.lock().unwrap();
+        Some(rt.tray_layer_frames(tray, overrides.as_ref(), snap.as_ref()))
+    }
+
+    /// Composes the tray layers showing `picks`, applies the tray overlays (mood tint, fill gauge)
+    /// and the unavailable-metric badge.
+    fn render_scene_tray(&self, picks: &[Option<usize>]) -> Image<'static> {
+        let img = self.render_scene_tray_rgba(picks);
+        Image::new_owned(img.rgba, img.width, img.height)
+    }
+
+    fn render_scene_tray_rgba(&self, picks: &[Option<usize>]) -> RgbaImage {
+        let vis = self.active_visual.lock().unwrap().clone();
+        let strength_pct = (vis.tint_strength * 100.0).round().clamp(0.0, 100.0) as u8;
+        let mut pack = self.pack.lock().unwrap();
+        let Some(tray) = pack.tray.as_mut() else {
+            return RgbaImage::new_transparent(1, 1);
+        };
+        let body = tray.composer.compose(picks).clone();
+        let phase = picks.iter().flatten().next().copied().unwrap_or(0);
+        let mut img = tint_and_fill_body(
+            &body,
+            vis.mood_tint,
+            vis.tint_color.as_deref(),
+            strength_pct,
+            vis.fill_style,
+            vis.fill_level,
+            &vis.fill_color,
+            phase,
+        );
+        if !self.unavailable.lock().unwrap().is_empty() {
+            img = apply_warning_badge(&img);
+        }
+        img
+    }
+
+    /// The icon the tray currently shows (same composition as the real tray icon).
+    pub fn current_tray_rgba(&self) -> RgbaImage {
+        if self.scene_tray_active() {
+            let picks = self.scene_tray_picks.lock().unwrap().clone();
+            return self.render_scene_tray_rgba(&picks);
+        }
+        let (_, combo) = self.current_combo();
+        let idx = *self.frame_index.lock().unwrap() % combo.frames.len().max(1);
+        let f = &combo.frames[idx];
+        let img = RgbaImage { width: f.width, height: f.height, rgba: f.rgba.clone() };
+        if self.unavailable.lock().unwrap().is_empty() {
+            img
+        } else {
+            apply_warning_badge(&img)
+        }
+    }
+
+    fn tick_scene_tray_icon(&self) -> Option<Image<'static>> {
+        self.advance_scene_clock();
+        let picks = self.scene_tray_frames()?;
+        if trace_enabled() {
+            let vis = self.active_visual.lock().unwrap();
+            eprintln!(
+                "[tray-trace] t={}ms tray={:?} mood={:?} tint={:?}@{:.2} fill={:?}/{}",
+                trace_clock_ms(),
+                picks,
+                vis.mood_tint,
+                vis.tint_color,
+                vis.tint_strength,
+                vis.fill_style,
+                vis.fill_level
+            );
+        }
+        {
+            let mut last = self.scene_tray_picks.lock().unwrap();
+            if *last == picks {
+                return None;
+            }
+            *last = picks.clone();
+        }
+        Some(self.render_scene_tray(&picks))
     }
 
     fn send_ui_update(&self, msg: TrayUiUpdate) {
@@ -698,14 +871,6 @@ impl AppSharedState {
         if let Some(handle) = guard.as_ref() {
             handle.send(cmd);
         }
-    }
-
-    pub fn is_scene_pet_active(&self) -> bool {
-        let pet_enabled = self.config.lock().unwrap().pet.enabled;
-        if !pet_enabled {
-            return false;
-        }
-        self.pack.lock().unwrap().scene.is_some()
     }
 
     pub fn save_scene_override(&self, pack_id: String, override_cfg: ScenePackOverride) {
@@ -851,51 +1016,32 @@ impl AppSharedState {
             let cfg = self.config.lock().unwrap();
             (cfg.pet.clone(), cfg.scene_overrides.clone())
         };
-        let paused = *self.paused.lock().unwrap();
+        if tick_scene {
+            self.advance_scene_clock();
+        }
 
-        let vis = self.active_visual.lock().unwrap().clone();
-        let fidx = *self.frame_index.lock().unwrap();
         let profile = self.resolver.lock().unwrap().profile().clone();
         let snap_opt = self.snapshot.lock().unwrap().clone();
 
         let (scene_canvas, _scene_alert, _scene_hot, active_comp) = {
-            let mut pack = self.pack.lock().unwrap();
+            let pack = self.pack.lock().unwrap();
             let pack_id = pack.manifest.id.clone();
             if let Some(ref loaded_scene) = pack.scene {
-                let dt_ms = if tick_scene && !paused {
-                    let mut last = self.last_scene_tick.lock().unwrap();
-                    let now = Instant::now();
-                    let elapsed = now.duration_since(*last).as_millis() as u64;
-                    *last = now;
-                    elapsed.clamp(0, 500)
-                } else {
-                    0
-                };
                 let ov = all_overrides.get(&pack_id);
                 let mut rt = self.scene_runtime.lock().unwrap();
-                let res = rt.render_scene(loaded_scene, ov, snap_opt.as_ref(), dt_ms);
+                // Time is fed through `advance_scene_clock`; the render only reads it.
+                let res = rt.render_scene(loaded_scene, ov, snap_opt.as_ref(), 0);
+                if trace_enabled() {
+                    eprintln!(
+                        "[tray-trace] t={}ms pet={:?}",
+                        trace_clock_ms(),
+                        res.layer_frame_indices
+                    );
+                }
                 (res.image, res.is_alert, res.is_hot, res.active_composites)
             } else {
-                let strength_pct = (vis.tint_strength * 100.0).round().clamp(0.0, 100.0) as u8;
-                let frames = pack.pet_cache.get_or_composite_tinted(
-                    &vis.state,
-                    vis.mood_tint,
-                    vis.tint_color.as_deref(),
-                    strength_pct,
-                    vis.fill_style,
-                    vis.fill_level,
-                    &vis.fill_color,
-                );
-                let img = if frames.is_empty() {
-                    RgbaImage::new_transparent(32, 32)
-                } else {
-                    let f = &frames[fidx % frames.len()];
-                    RgbaImage {
-                        width: f.width,
-                        height: f.height,
-                        rgba: f.rgba.clone(),
-                    }
-                };
+                // A pack without scene layers has nothing to draw for the desktop sprite.
+                let img = RgbaImage::new_transparent(32, 32);
                 (img, false, false, Vec::new())
             }
         };
@@ -1019,12 +1165,29 @@ impl AppSharedState {
         };
         let bound = {
             let pack = self.pack.lock().unwrap();
+            let tray_metrics: Vec<String> = pack
+                .tray
+                .as_ref()
+                .map(|t| {
+                    t.layers
+                        .iter()
+                        .filter_map(|l| {
+                            let ov = overrides.as_ref().and_then(|o| o.layer_overrides.get(&l.id));
+                            if !ov.and_then(|o| o.enabled).unwrap_or(l.enabled) {
+                                return None;
+                            }
+                            ov.and_then(|o| o.metric.as_ref().map(|m| m.clone()))
+                                .unwrap_or_else(|| l.metric.clone())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             let scene = if pet_enabled {
                 pack.scene.as_ref().map(|s| (&s.def, overrides.as_ref()))
             } else {
                 None
             };
-            collect_bound_metrics(&profile, scene)
+            collect_bound_metrics_for_tray(&profile, scene, Some(&tray_metrics))
         };
         let next = unavailable_bound_metrics(Some(snap), &bound);
 
@@ -1050,7 +1213,7 @@ impl AppSharedState {
         };
         self.send_ui_update(TrayUiUpdate::SetUnavailableMenu(menu_text));
         // Redraw the tray icon so the badge appears / disappears immediately.
-        let (icon, _) = self.current_tray_icon_and_delay(false);
+        let icon = self.current_tray_icon();
         self.dispatch_tray_icon(icon);
 
         let keys: BTreeSet<String> = next.iter().map(|u| u.metric.clone()).collect();
@@ -1110,8 +1273,7 @@ impl AppSharedState {
             let switched = resolved.visual_switched;
             *self.active_visual.lock().unwrap() = resolved;
             if switched {
-                *self.frame_index.lock().unwrap() = 0;
-                let (icon, _) = self.current_tray_icon_and_delay(false);
+                let icon = self.current_tray_icon();
                 self.dispatch_tray_icon(icon);
             }
         }
@@ -1280,11 +1442,14 @@ impl AppSharedState {
             path: loaded.pack_path.clone(),
             has_pet: loaded.manifest.capabilities.has_pet || has_scene,
             has_scene,
+            has_tray_layers: loaded.tray.is_some(),
         };
 
         *self.pack.lock().unwrap() = loaded;
+        self.scene_tray_picks.lock().unwrap().clear();
         self.image_cache.lock().unwrap().clear();
         *self.frame_index.lock().unwrap() = 0;
+        self.tray_clock.lock().unwrap().0.reset();
         self.scene_runtime.lock().unwrap().reset();
 
         {
@@ -1294,7 +1459,7 @@ impl AppSharedState {
         }
         self.save_config_if_normal();
 
-        let (icon, _) = self.current_tray_icon_and_delay(false);
+        let icon = self.current_tray_icon();
         self.dispatch_tray_icon(icon);
         self.render_and_dispatch_pet_frame();
         self.write_bench_info(app, None);
@@ -1507,7 +1672,7 @@ pub fn build_tray(app: &AppHandle, shared: Arc<AppSharedState>) -> tauri::Result
         quit: item_quit.clone(),
     });
 
-    let (initial_icon, _) = shared.current_tray_icon_and_delay(false);
+    let initial_icon = shared.current_tray_icon();
 
     let shared_menu = Arc::clone(&shared);
     let shared_click = Arc::clone(&shared);

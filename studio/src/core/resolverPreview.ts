@@ -24,7 +24,6 @@ export interface PreviewResolved {
   fillRatio: number;
   fillColor: string;
   targetFps: number;
-  speedMultiplier: number;
   statusDesc: string;
   visualSwitched: boolean;
 }
@@ -78,14 +77,14 @@ export class PreviewResolver {
     if (!m) {
       return {
         state: "calm",
-        fps: Math.min(4, Math.max(0.5, b.fps_range[0])),
+        fps: Math.min(10, Math.max(0.5, b.fps_range[0])),
         desc: `${b.metric}: N/A`
       };
     }
     const state: TrayStateName =
       m.reading.value >= b.levels[1] ? "intense" : m.reading.value >= b.levels[0] ? "active" : "calm";
-    const lo = Math.min(4, Math.max(0.5, b.fps_range[0]));
-    const hi = Math.min(4, Math.max(lo, b.fps_range[1]));
+    const lo = Math.min(10, Math.max(0.5, b.fps_range[0]));
+    const hi = Math.min(10, Math.max(lo, b.fps_range[1]));
     const fps = lo + Math.min(1, Math.max(0, m.reading.ratio)) * (hi - lo);
     return { state, fps, desc: `${m.key} ${Math.round(m.reading.value)}${m.reading.unit}` };
   }
@@ -177,7 +176,6 @@ export class PreviewResolver {
       statusDesc = f.style === "none" ? b.desc : `${b.desc} | 水位 ${f.desc}`;
     }
 
-    const speedMultiplier = Math.min(2.0, Math.max(0.25, targetFps / 2.0));
     const visualKey = `${state}|${moodTint}|${fillStyle}|${fillLevel}|${fillColor}`;
     const visualSwitched = visualKey !== this.lastVisualKey;
     this.lastVisualKey = visualKey;
@@ -190,23 +188,17 @@ export class PreviewResolver {
       fillRatio,
       fillColor,
       targetFps,
-      speedMultiplier,
       statusDesc,
       visualSwitched
     };
   }
 }
 
-export function effectiveFrameDelayMs(
-  durationsMs: number[],
-  frameIdx: number,
-  speedMultiplier: number
-): number {
-  if (durationsMs.length === 0) return 500;
-  const avgMs = durationsMs.reduce((a, b) => a + b, 0) / durationsMs.length;
-  const reqSpeed = Math.min(4.0, Math.max(0.25, speedMultiplier));
-  const maxSafeSpeed = Math.max(0.25, avgMs / 250.0);
-  const effectiveSpeed = Math.min(reqSpeed, maxSafeSpeed);
-  const curMs = durationsMs[frameIdx % durationsMs.length];
-  return Math.min(3000, Math.max(120, Math.round(curMs / effectiveSpeed)));
+/** Tray icon refresh ceiling (10 fps). */
+export const TRAY_REFRESH_INTERVAL_MS = 100;
+
+/** Delay between frames: `targetFps` is real frames per second, refreshed at most every 100 ms. */
+export function trayFrameDelayMs(targetFps: number): number {
+  if (!(targetFps > 0)) return 500;
+  return Math.max(TRAY_REFRESH_INTERVAL_MS, Math.round(1000 / targetFps));
 }

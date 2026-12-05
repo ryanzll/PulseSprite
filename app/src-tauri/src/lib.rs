@@ -14,6 +14,7 @@ use pulsesprite_core::{
     extract_zip_entries, load_pack_from_path, parse_manifest_json, preset_daily_balanced,
     BindingProfile, FillStyle, HysteresisChannel, MoodTintLevel, PackSummary, ResolvedVisual,
     RgbaImage, SceneDef, ScenePackOverride, UnavailableMetric, UnavailablePolicy,
+    TRAY_REFRESH_INTERVAL_MS,
 };
 use pulsesprite_telemetry::{probe_external_sensor_server, TelemetryCollector, TelemetrySnapshot};
 use pet_window::{PetWindowCommand, PetWindowEvent, PetWindowHandle, PetWindowInit};
@@ -49,6 +50,18 @@ struct ActivePackInfo {
     scene_def: Option<SceneDef>,
     states: Vec<String>,
     pack_props: Vec<String>,
+    /// Tray layers (id is the per-layer override key, `tray:<id>`).
+    tray_layers: Vec<TrayLayerInfo>,
+}
+
+#[derive(Serialize)]
+struct TrayLayerInfo {
+    id: String,
+    name: String,
+    animation: String,
+    animation_name: String,
+    metric: Option<String>,
+    enabled: bool,
 }
 
 #[derive(Serialize)]
@@ -116,8 +129,35 @@ async fn get_full_state(shared: State<'_, Arc<AppSharedState>>) -> Result<FullSt
             has_default_bindings: pack.manifest.default_bindings.is_some(),
             has_scene: pack.scene.is_some(),
             scene_def: pack.scene.as_ref().map(|s| s.def.clone()),
-            states: pack.manifest.tray.states.keys().cloned().collect(),
-            pack_props: pack.manifest.tray.props.keys().cloned().collect(),
+            states: Vec::new(),
+            pack_props: Vec::new(),
+            tray_layers: pack
+                .tray
+                .as_ref()
+                .map(|t| {
+                    t.layers
+                        .iter()
+                        .map(|l| {
+                            let anim = l.animation.clone().unwrap_or_default();
+                            let anim_name = pack
+                                .manifest
+                                .animations
+                                .get(&anim)
+                                .map(|a| a.name.clone())
+                                .filter(|n| !n.is_empty())
+                                .unwrap_or_else(|| anim.clone());
+                            TrayLayerInfo {
+                                id: l.id.clone(),
+                                name: l.name.clone(),
+                                animation: anim,
+                                animation_name: anim_name,
+                                metric: l.metric.clone(),
+                                enabled: l.enabled,
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     };
     let available_packs = shared.available_packs.lock().unwrap().clone();
@@ -219,6 +259,24 @@ async fn reload_packs(
     shared: State<'_, Arc<AppSharedState>>,
 ) -> Result<PackSummary, String> {
     shared.rescan_and_reload(&app, None)
+}
+
+#[derive(Serialize)]
+struct TrayPreviewDto {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+/// The icon last sent to the tray, for the Settings preview (single source of truth).
+#[tauri::command]
+async fn get_tray_preview_frame(shared: State<'_, Arc<AppSharedState>>) -> Result<TrayPreviewDto, String> {
+    let img = shared.current_tray_rgba();
+    Ok(TrayPreviewDto {
+        width: img.width,
+        height: img.height,
+        rgba: img.rgba,
+    })
 }
 
 #[tauri::command]
@@ -819,39 +877,28 @@ fn parse_cli_config() -> BenchConfig {
 }
 
 fn spawn_background_workers(app: AppHandle, shared: Arc<AppSharedState>) {
-    // 1. Animation loop: scene pet ticks at up to 10fps smooth blit while tray honors FrameScheduler <=10fps ceiling
+    // 1. Animation loop: the tray picks its frame from elapsed time x target fps and is refreshed
+    // at most once per TRAY_REFRESH_INTERVAL_MS (10 fps ceiling); the scene pet shares the cadence.
     let shared_anim = Arc::clone(&shared);
-    thread::spawn(move || {
-        let mut tray_elapsed_ms: u64 = 0;
-        loop {
-            if *shared_anim.paused.lock().unwrap() {
-                tray_elapsed_ms = 0;
-                thread::sleep(Duration::from_millis(250));
-                continue;
-            }
-
-            let is_scene_pet = shared_anim.is_scene_pet_active();
-            let (_, tray_delay) = shared_anim.current_tray_icon_and_delay(false);
-            let step_ms = if is_scene_pet {
-                100.min(tray_delay.max(80))
-            } else {
-                tray_delay
-            };
-
-            thread::sleep(Duration::from_millis(step_ms));
-
-            if *shared_anim.paused.lock().unwrap() {
-                continue;
-            }
-
-            tray_elapsed_ms += step_ms;
-            if !is_scene_pet || tray_elapsed_ms >= tray_delay {
-                tray_elapsed_ms = 0;
-                let (next_icon, _) = shared_anim.current_tray_icon_and_delay(true);
-                shared_anim.dispatch_tray_icon(next_icon);
-            }
-            shared_anim.render_and_dispatch_pet_frame();
+    thread::spawn(move || loop {
+        if *shared_anim.paused.lock().unwrap() {
+            // Forget the last tick so the pause is not counted as animation time.
+            shared_anim.tray_clock.lock().unwrap().1 = None;
+            *shared_anim.last_scene_tick.lock().unwrap() = Instant::now();
+            thread::sleep(Duration::from_millis(250));
+            continue;
         }
+
+        thread::sleep(Duration::from_millis(TRAY_REFRESH_INTERVAL_MS));
+
+        if *shared_anim.paused.lock().unwrap() {
+            continue;
+        }
+
+        if let Some(next_icon) = shared_anim.tick_tray_icon() {
+            shared_anim.dispatch_tray_icon(next_icon);
+        }
+        shared_anim.render_and_dispatch_pet_frame();
     });
 
     // 2. Real hardware / simulation telemetry thread (1s cadence)
@@ -1085,6 +1132,7 @@ pub fn run() {
             select_pack,
             reload_packs,
             get_pack_preview_frames,
+            get_tray_preview_frame,
             get_pet_preview_frame,
             set_simulation,
             open_packs_folder,

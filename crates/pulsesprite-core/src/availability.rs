@@ -68,6 +68,18 @@ pub fn collect_bound_metrics(
     profile: &BindingProfile,
     scene: Option<(&SceneDef, Option<&ScenePackOverride>)>,
 ) -> BTreeMap<String, usize> {
+    collect_bound_metrics_for_tray(profile, scene, None)
+}
+
+/// Like [`collect_bound_metrics`] for animation-based packs: `tray_layer_metrics` are the metrics
+/// of the enabled tray layers (with overrides applied). When given, the tray body-speed binding is
+/// not used (the layers are bound instead); mood tint and fill gauge still count when the pack has
+/// tray layers, and nothing of the tray bindings counts when it has none.
+pub fn collect_bound_metrics_for_tray(
+    profile: &BindingProfile,
+    scene: Option<(&SceneDef, Option<&ScenePackOverride>)>,
+    tray_layer_metrics: Option<&[String]>,
+) -> BTreeMap<String, usize> {
     let mut out: BTreeMap<String, usize> = BTreeMap::new();
     let mut add = |m: &str| {
         let m = m.trim();
@@ -76,9 +88,19 @@ pub fn collect_bound_metrics(
         }
     };
 
-    if profile.tray_mode != TrayMode::Pinned {
+    // `None`: legacy accounting (body speed + mood + fill). `Some(layers)`: the tray body is made of
+    // tray layers; with no layer the tray is just the app icon, so no tray binding is drawn.
+    let tray_has_overlays = tray_layer_metrics.map_or(true, |m| !m.is_empty());
+    if let Some(metrics) = tray_layer_metrics {
+        for m in metrics {
+            add(m);
+        }
+    }
+    if tray_has_overlays && profile.tray_mode != TrayMode::Pinned {
         let tb = &profile.tray_bindings;
-        add(&tb.body_anim.metric);
+        if tray_layer_metrics.is_none() {
+            add(&tb.body_anim.metric);
+        }
         if tb.mood_tint.enabled && tb.fill_gauge.style != FillStyle::Body {
             add(&tb.mood_tint.metric);
         }

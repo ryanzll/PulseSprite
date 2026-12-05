@@ -1046,51 +1046,38 @@
     ctx4.drawImage(offscreenCanvas, 0, 0, c4.width, c4.height);
   }
 
-  function scheduleNextPreviewTick() {
-    if (previewTimer) clearTimeout(previewTimer);
-    if (!previewFrames.length || (stateCache && stateCache.paused)) return;
-    const f = previewFrames[previewIdx % previewFrames.length];
-    const speed = stateCache && stateCache.resolved ? stateCache.resolved.speed_multiplier : 1.0;
-    const avg = previewFrames.reduce((a, b) => a + b.duration_ms, 0) / previewFrames.length;
-    const safeSpeed = Math.min(Math.max(speed, 0.25), Math.max(avg / 100, 0.25));
-    const delay = Math.min(3000, Math.max(80, Math.round(f.duration_ms / safeSpeed)));
-    previewTimer = setTimeout(() => {
-      previewIdx = (previewIdx + 1) % previewFrames.length;
+  // The preview shows exactly the icon the backend last sent to the tray (composed tray layers,
+  // mood tint, fill gauge and badge), so it can never diverge from the real tray.
+  function scheduleNextPreviewTick() {}
+
+  let trayPreviewInFlight = false;
+  async function pollTrayPreview() {
+    if (trayPreviewInFlight) return;
+    trayPreviewInFlight = true;
+    try {
+      const dto = await invoke("get_tray_preview_frame");
+      if (!dto || !dto.width || !dto.height) return;
+      previewWidth = dto.width;
+      previewHeight = dto.height;
+      previewFrames = [{ rgba: dto.rgba, duration_ms: 100 }];
+      previewIdx = 0;
+      const pxBadge = document.getElementById("tray-px-badge");
+      if (pxBadge) pxBadge.textContent = previewWidth + "px";
       drawPreviewFrame();
-      scheduleNextPreviewTick();
-    }, delay);
+    } catch (err) {
+      console.error("pollTrayPreview failed:", err);
+    } finally {
+      trayPreviewInFlight = false;
+    }
   }
 
-  async function ensurePreviewFrames(res, packId) {
-    const fillStyle = res.fill_style || "backdrop";
-    const fillLevel = res.fill_level ?? 0;
-    const fillColor = normalizeHexColor(res.fill_color || "#36d7cf");
-    const tintColor = res.tint_color ? normalizeHexColor(res.tint_color) : "";
-    const tintStrengthPct = Math.max(0, Math.min(100, Math.round((res.tint_strength || 0) * 100)));
-    const key =
-      packId + "|" + res.state + "|" + res.mood_tint + "|" +
-      tintColor + "|" + tintStrengthPct + "|" +
-      fillStyle + "|" + fillLevel + "|" + fillColor;
-    if (key === previewKey) return;
-    previewKey = key;
-    const data = await invoke("get_pack_preview_frames", {
-      state: res.state,
-      mood: res.mood_tint,
-      tintColor: tintColor || null,
-      tintStrengthPct,
-      fillStyle,
-      fillLevel,
-      fillColor
-    });
-    if (key !== previewKey) return;
-    previewWidth = data.width;
-    previewHeight = data.height;
-    previewFrames = data.frames || [];
-    previewIdx = 0;
-    const pxBadge = document.getElementById("tray-px-badge");
-    if (pxBadge) pxBadge.textContent = previewWidth + "px";
-    drawPreviewFrame();
-    scheduleNextPreviewTick();
+  async function ensurePreviewFrames() {
+    if (!previewTimer) {
+      previewTimer = setInterval(() => {
+        if (activeTab === "sprite" && activeSurface === "tray") void pollTrayPreview();
+      }, 100);
+    }
+    await pollTrayPreview();
   }
 
   async function pollPetPreview() {
@@ -1731,6 +1718,7 @@
     const hasScene = Boolean(data.active_pack && data.active_pack.has_scene && data.active_pack.scene_def);
     document.getElementById("pet-sync-note-card").classList.toggle("hidden", hasScene);
     renderSceneBindingsCard(data);
+    renderTrayLayersCard(data);
   }
 
   function buildSceneOverrideDraft(data) {
@@ -1768,6 +1756,96 @@
       }
       toast.textContent = t("toast.saveFailed", { err: String(err) });
     }
+  }
+
+  // Tray layers: each plays a pack animation (speed lives in the animation); the user picks the
+  // metric that drives it. Persisted as a per-layer override keyed `tray:<id>`.
+  let lastTrayLayersSig = "";
+  function renderTrayLayersCard(data, force = false) {
+    const layers = (data.active_pack && data.active_pack.tray_layers) || [];
+    const hasLayers = layers.length > 0;
+    document.getElementById("tray-layers-card").classList.remove("hidden");
+    const note = document.getElementById("tray-layers-note");
+    note.textContent = hasLayers ? t("tray.layersNote") : t("tray.noLayers");
+    const wrap = document.getElementById("tray-layers-list");
+    const ov = buildSceneOverrideDraft(data);
+    const sig =
+      I18N.getLang() + "|" + data.active_pack.id + "|" + JSON.stringify(layers) + "|" +
+      JSON.stringify(ov.layer_overrides) + "|" + unavailableSig();
+    if (!force && sig === lastTrayLayersSig) return;
+    if (!force && isActivelyTypingInput(wrap)) return;
+    lastTrayLayersSig = sig;
+    wrap.innerHTML = "";
+    const packId = data.active_pack.id;
+    for (const layer of layers) {
+      const key = layer.id; // already the runtime id `tray:<id>`
+      const lov = ov.layer_overrides[key] || {};
+      const effEnabled = lov.enabled !== undefined && lov.enabled !== null ? lov.enabled : layer.enabled;
+      const effMetric = resolveOverrideMetric(lov.metric, layer.metric);
+
+      const card = document.createElement("div");
+      card.className = "rule-row-card";
+      const row = document.createElement("div");
+      row.className = "rule-row-main";
+
+      const enLbl = document.createElement("label");
+      enLbl.className = "inline-check rule-row-name";
+      const enChk = document.createElement("input");
+      enChk.type = "checkbox";
+      enChk.checked = Boolean(effEnabled);
+      enChk.onchange = () => {
+        const next = buildSceneOverrideDraft(stateCache);
+        next.layer_overrides[key] = Object.assign({}, next.layer_overrides[key], { enabled: enChk.checked });
+        void pushTrayLayerOverride(packId, next);
+      };
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = layer.name || layer.id;
+      enLbl.append(enChk, nameSpan);
+
+      const mSel = document.createElement("select");
+      const constOpt = document.createElement("option");
+      constOpt.value = "__none__";
+      constOpt.textContent = t("scene.layerMetricNone");
+      mSel.appendChild(constOpt);
+      for (const m of METRIC_OPTIONS) {
+        const o = document.createElement("option");
+        o.value = m.key;
+        o.textContent = t("scene.layerMetricFollow", { metric: I18N.metricShortLabel(m.key) });
+        markMetricOption(o, m.key, m.key === effMetric);
+        mSel.appendChild(o);
+      }
+      if (effMetric && !Array.from(mSel.options).some((o) => o.value === effMetric)) {
+        const extra = document.createElement("option");
+        extra.value = effMetric;
+        extra.textContent = t("scene.layerMetricFollow", { metric: I18N.metricShortLabel(effMetric) });
+        mSel.appendChild(extra);
+      }
+      mSel.value = effMetric || "__none__";
+      flagMetricSelect(mSel, effMetric);
+      mSel.onchange = () => {
+        const next = buildSceneOverrideDraft(stateCache);
+        next.layer_overrides[key] = Object.assign({}, next.layer_overrides[key], {
+          metric: mSel.value || "__none__",
+          use_normalized: true
+        });
+        void pushTrayLayerOverride(packId, next);
+      };
+
+      const tag = document.createElement("span");
+      tag.className = "muted-tag";
+      tag.textContent = t("tray.layerAnimation", { name: layer.animation_name });
+      row.append(enLbl, mSel, tag);
+      card.appendChild(row);
+      wrap.appendChild(card);
+    }
+  }
+
+  async function pushTrayLayerOverride(packId, next) {
+    await pushSceneOverride(packId, next, t("toast.trayLayerSaved"));
+    const toast = document.getElementById("tray-save-toast");
+    if (toast) toast.textContent = t("toast.trayLayerSaved");
+    lastTrayLayersSig = "";
+    if (stateCache) renderTrayLayersCard(stateCache, true);
   }
 
   function renderSceneBindingsCard(data, force = false) {

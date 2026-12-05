@@ -21,7 +21,7 @@ import {
 import {
   PreviewResolver,
   computeRatio,
-  effectiveFrameDelayMs,
+  trayFrameDelayMs,
   type PreviewResolved,
   type SimSnapshotMap
 } from "./core/resolverPreview.ts";
@@ -770,7 +770,6 @@ function getActiveVisualTuple(): {
   fillStyle: FillStyle;
   fillLevel: number;
   fillColor: string;
-  speedMultiplier: number;
   desc: string;
   targetFps: number;
 } {
@@ -781,7 +780,6 @@ function getActiveVisualTuple(): {
       fillStyle: manualFillStyle,
       fillLevel: manualFillLevel,
       fillColor: manualFillColor,
-      speedMultiplier: 1.0,
       desc: t("tray.manualDesc", {
         state: manualState,
         fillStyle: manualFillStyle,
@@ -796,7 +794,6 @@ function getActiveVisualTuple(): {
     fillStyle: lastResolved.fillStyle,
     fillLevel: lastResolved.fillLevel,
     fillColor: lastResolved.fillColor,
-    speedMultiplier: lastResolved.speedMultiplier,
     desc: localizeResolverDesc(lastResolved.statusDesc),
     targetFps: lastResolved.targetFps
   };
@@ -814,11 +811,7 @@ function drawCurrentPreviewFrame(): void {
   const zoomScale = displaySize <= 20 ? 6 : 4;
   drawZoomCanvas(el<HTMLCanvasElement>("canvas-zoom-6x"), frame.image, zoomScale, showZoomGrid);
 
-  const delayMs = effectiveFrameDelayMs(
-    currentCompositedFrames.map((f) => f.ms),
-    idx,
-    vis.speedMultiplier
-  );
+  const delayMs = trayFrameDelayMs(vis.targetFps);
   el("zoom-px-label").textContent = String(displaySize);
   const fillInfo =
     vis.fillStyle === "none"
@@ -827,7 +820,6 @@ function drawCurrentPreviewFrame(): void {
   el("out-combo").textContent = `${vis.state} / ${vis.mood} / ${fillInfo}`;
   el("out-timing").textContent = t("tray.timingLine", {
     fps: vis.targetFps.toFixed(1),
-    speed: vis.speedMultiplier.toFixed(2),
     delay: delayMs,
     idx: idx + 1,
     total: currentCompositedFrames.length
@@ -842,11 +834,7 @@ function scheduleNextAnimTick(): void {
   }
   if (!isPlaying || currentCompositedFrames.length === 0) return;
   const vis = getActiveVisualTuple();
-  const delayMs = effectiveFrameDelayMs(
-    currentCompositedFrames.map((f) => f.ms),
-    previewFrameIdx,
-    vis.speedMultiplier
-  );
+  const delayMs = trayFrameDelayMs(vis.targetFps);
   animTimerId = window.setTimeout(() => {
     previewFrameIdx = (previewFrameIdx + 1) % Math.max(1, currentCompositedFrames.length);
     drawCurrentPreviewFrame();
@@ -1463,11 +1451,11 @@ function bindEvents(): void {
     onBindingProfileEdited();
   });
   wireInput("body-fps0", (v) => {
-    bindingProfile.tray_bindings.body_anim.fps_range[0] = Math.min(4, Math.max(0.5, parseFloat(v) || 0.5));
+    bindingProfile.tray_bindings.body_anim.fps_range[0] = Math.min(10, Math.max(0.5, parseFloat(v) || 0.5));
     onBindingProfileEdited();
   });
   wireInput("body-fps1", (v) => {
-    bindingProfile.tray_bindings.body_anim.fps_range[1] = Math.min(4, Math.max(0.5, parseFloat(v) || 4.0));
+    bindingProfile.tray_bindings.body_anim.fps_range[1] = Math.min(10, Math.max(0.5, parseFloat(v) || 5.0));
     onBindingProfileEdited();
   });
 

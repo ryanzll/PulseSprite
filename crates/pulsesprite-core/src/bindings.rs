@@ -184,7 +184,7 @@ fn default_body_levels() -> [f64; 2] {
     [30.0, 70.0]
 }
 fn default_fps_range() -> [f64; 2] {
-    [0.5, 4.0]
+    [1.4, 5.0]
 }
 fn default_temp_levels() -> [f64; 2] {
     [65.0, 80.0]
@@ -298,7 +298,7 @@ pub fn preset_daily_balanced() -> BindingProfile {
                 metric: "cpu.usage".to_string(),
                 driver: PropDriver::Rate,
                 levels: [30.0, 70.0],
-                fps_range: [0.5, 4.0],
+                fps_range: [1.4, 5.0],
                 stages: Vec::new(),
                 linear_range: None,
                 linear_states: None,
@@ -338,7 +338,7 @@ pub fn preset_gaming_ai() -> BindingProfile {
                 metric: "gpu.usage".to_string(),
                 driver: PropDriver::Rate,
                 levels: [25.0, 70.0],
-                fps_range: [0.8, 4.0],
+                fps_range: [1.6, 5.0],
                 stages: Vec::new(),
                 linear_range: None,
                 linear_states: None,
@@ -378,7 +378,7 @@ pub fn preset_quiet_office() -> BindingProfile {
                 metric: "cpu.usage".to_string(),
                 driver: PropDriver::Rate,
                 levels: [40.0, 80.0],
-                fps_range: [0.5, 2.0],
+                fps_range: [0.8, 2.5],
                 stages: Vec::new(),
                 linear_range: None,
                 linear_states: None,

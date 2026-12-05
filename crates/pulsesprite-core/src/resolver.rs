@@ -26,7 +26,6 @@ pub struct ResolvedVisual {
     pub fill_ratio: f64,
     pub fill_color: String,
     pub target_fps: f64,
-    pub speed_multiplier: f64,
     pub status_desc: String,
     pub visual_switched: bool,
     /// The body animation's metric cannot be read (drawn per the unavailable policy).
@@ -49,7 +48,6 @@ impl Default for ResolvedVisual {
             fill_ratio: 0.0,
             fill_color: "#36d7cf".to_string(),
             target_fps: 2.0,
-            speed_multiplier: 1.0,
             status_desc: "初始化".to_string(),
             visual_switched: true,
             body_unavailable: false,
@@ -375,7 +373,6 @@ impl BindingResolver {
                 }
             };
 
-        let speed_multiplier = (target_fps / 2.0).clamp(0.25, 5.0);
         let key = (
             state.clone(),
             mood_tint,
@@ -401,7 +398,6 @@ impl BindingResolver {
             fill_ratio,
             fill_color,
             target_fps,
-            speed_multiplier,
             status_desc,
             visual_switched,
             body_unavailable,

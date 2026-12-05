@@ -31,9 +31,9 @@ One tray icon over a simulated workload; the blue waterline behind it is memory 
 
 | Animation | Hardware state | Built-in behavior |
 | :--- | :--- | :--- |
-| Body loop speed | CPU load | ~2.4 fps below 30%, ~3.1 fps at 30–70%, ~4.0 fps above 70% |
+| Tray body | CPU load | tray layer playing the same 12-frame star animation as the desktop sprite (`cpu.usage`, 2.8–10 fps; same animation + same metric = same frame). Layers and their metrics are set under "Tray layers" in Settings |
 | Background waterline | Memory usage | 0–8 fill levels drawn behind the icon |
-| Hot coloring / hot frames | CPU temperature | warm tint at 65–80 °C; orange-red frames at ≥ 80 °C (via alerts or bindings) |
+| Hot coloring | CPU temperature | warm tint at 65–80 °C (tray mood tint binding) |
 
 ## Why PulseSprite
 
