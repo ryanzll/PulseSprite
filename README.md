@@ -85,7 +85,7 @@ cargo build --release --workspace --offline
 # Regenerate the built-in `sprite_aqua_star` character pack
 node tools\generators\generate_star_aqua_pack.mjs
 
-# Package both portable Windows clients (bundled runtime + lite) and the offline Studio
+# Package both portable Windows clients (with-runtime + without-runtime) and the offline Studio
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build\build_windows_release.ps1
 ```
 

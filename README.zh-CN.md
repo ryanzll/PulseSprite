@@ -85,7 +85,7 @@ cargo build --release --workspace --offline
 # 重新生成内置「星核水境 (sprite_aqua_star)」角色包
 node tools\generators\generate_star_aqua_pack.mjs
 
-# 打包两个 Windows 便携客户端（含运行时版 + lite 版）与离线 Studio
+# 打包两个 Windows 便携客户端（with-runtime 版 + without-runtime 版）与离线 Studio
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build\build_windows_release.ps1
 ```
 
