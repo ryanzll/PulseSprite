@@ -2,17 +2,20 @@
 
 First public release: a cross-platform desktop system-status sprite for Windows and macOS, with a tray animation, a transparent floating sprite, and optional fan/temperature sensors.
 
-## Downloads (Windows x64)
+## Downloads
 
 | File | Size | .NET required | Notes |
 | :--- | ---: | :--- | :--- |
 | `PulseSprite-v0.2.0-win64-portable-with-runtime.zip` | 36.09 MB | No — bundled | Recommended default. The sensor helper carries the .NET runtime inside its exe. |
 | `PulseSprite-v0.2.0-win64-portable-without-runtime.zip` | 4.10 MB | **Yes — .NET 10 Runtime** | Smaller download. Requires [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64). The app checks once at startup and shows a download prompt if it is missing. |
-| `SHA256SUMS.txt` | 239 B | — | Checksums for the two client archives. |
+| `SHA256SUMS.txt` | 239 B | — | Checksums for the two Windows client archives. |
+| `PulseSprite-v0.2.0-macos-arm64.dmg` | 2.88 MB | — | macOS 11+, Apple Silicon (arm64). Ad-hoc signed, not notarized. |
 
 Studio is not included in this release; see the known issue below.
 
 Both Windows clients are complete and standalone: unzip and run `PulseSprite.exe`. No installer is used.
+
+macOS: open the dmg and drag PulseSprite to Applications. It runs as a menu-bar app (no Dock icon).
 
 ## Install
 
@@ -35,12 +38,14 @@ For the lite package, install .NET 10 Runtime first. .NET 8/9 does not satisfy t
 
 - **Studio is not included in this release.** Studio still writes the legacy `tray.states` manifest; the client now only loads the `animations` + `tray.layers` schema. Packs exported from Studio therefore load with 0 frames. Studio will be published again after its migration.
 - The Windows binaries are unsigned. Windows 11 Smart App Control may show a warning for unsigned executables. Verify the SHA-256 values above before running.
+- The macOS build is ad-hoc signed and not notarized, so Gatekeeper blocks the first launch. Right-click the app and choose Open, or run `xattr -dr com.apple.quarantine /Applications/PulseSprite.app`. Only an arm64 build is provided; Intel Macs need to build from source.
 
 ## Checksums
 
 ```
 D460EE4D70F8FC28EC4D21E2066E70AB0D58703056C2CC805AD0C8CE6C03B501  PulseSprite-v0.2.0-win64-portable-with-runtime.zip
 CC83BBC883677435279B1D96D96B0301C8738206D778F4E94512E558218FFF8F  PulseSprite-v0.2.0-win64-portable-without-runtime.zip
+5f8ec679bea0c991cf415533fb2e1ec606ac11ae78f2b5d0971ff2a23cea601d  PulseSprite-v0.2.0-macos-arm64.dmg
 ```
 
 ---
@@ -51,17 +56,20 @@ CC83BBC883677435279B1D96D96B0301C8738206D778F4E94512E558218FFF8F  PulseSprite-v0
 
 首个公开版本：Windows / macOS 桌面系统状态小精灵，支持托盘动画、透明悬浮桌宠，以及可选的风扇/温度传感器。
 
-## Windows 下载
+## 下载
 
 | 文件 | 大小 | 是否需要 .NET | 说明 |
 | :--- | ---: | :--- | :--- |
 | `PulseSprite-v0.2.0-win64-portable-with-runtime.zip` | 36.09 MB | 否，已打包 | 推荐默认版；传感器助手内嵌 .NET 运行时。 |
 | `PulseSprite-v0.2.0-win64-portable-without-runtime.zip` | 4.10 MB | **是，需 .NET 10 Runtime** | 体积更小；需安装 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)（x64）。启动时检测，缺失会弹窗给下载地址并退出。 |
-| `SHA256SUMS.txt` | 239 B | — | 两个客户端压缩包的校验值。 |
+| `SHA256SUMS.txt` | 239 B | — | 两个 Windows 客户端压缩包的校验值。 |
+| `PulseSprite-v0.2.0-macos-arm64.dmg` | 2.88 MB | — | macOS 11+，Apple Silicon (arm64)；ad-hoc 签名，未公证。 |
 
 本次不包含 Studio，原因见下方已知问题。
 
 两个 Windows 客户端都是完整独立包：解压后直接运行 `PulseSprite.exe`，无需安装程序。
+
+macOS：打开 dmg，将 PulseSprite 拖入“应用程序”。以菜单栏应用运行（无 Dock 图标）。
 
 ## 安装
 
@@ -76,3 +84,4 @@ lite 版请先安装 .NET 10 Runtime；.NET 8/9 不满足要求。若缺失，Pu
 
 - **本次不发布 Studio。** Studio 仍写入旧版 `tray.states` manifest，客户端只接受 `animations` + `tray.layers` 新格式，因此 Studio 导出的角色包加载后帧数为 0。Studio 迁移完成后会重新发布。
 - Windows 二进制未签名，Windows 11 智能应用控制可能提示风险；请先核对上方 SHA-256。
+- macOS 构建仅 ad-hoc 签名、未公证，首次启动会被 Gatekeeper 拦截：右键点击应用选择“打开”，或运行 `xattr -dr com.apple.quarantine /Applications/PulseSprite.app`。仅提供 arm64 构建，Intel Mac 请从源码构建。

@@ -104,6 +104,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build\build_windows_re
 
 ## macOS
 
+从 [GitHub Releases](https://github.com/ryanzll/PulseSprite/releases/latest) 下载 `PulseSprite-v0.2.0-macos-arm64.dmg`（约 3 MB，Apple Silicon，macOS 11+），打开后将 PulseSprite 拖入“应用程序”。应用仅做了 ad-hoc 签名（未公证），首次启动会被 Gatekeeper 拦截：右键点击应用选择“打开”，或运行 `xattr -dr com.apple.quarantine /Applications/PulseSprite.app`。SHA-256：`5f8ec679bea0c991cf415533fb2e1ec606ac11ae78f2b5d0971ff2a23cea601d`。本构建不支持 Intel Mac，请使用下方方式从源码构建。
+
+### 从源码构建
+
 需要 Xcode 命令行工具、Rust（`rustup`）与 Node.js。
 
 ```bash

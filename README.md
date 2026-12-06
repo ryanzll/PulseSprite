@@ -104,6 +104,10 @@ Studio is not included in this release yet: its exporter still writes the legacy
 
 ## macOS
 
+Download `PulseSprite-v0.2.0-macos-arm64.dmg` (~3 MB, Apple Silicon, macOS 11+) from [GitHub Releases](https://github.com/ryanzll/PulseSprite/releases/latest), open it and drag PulseSprite to Applications. The app is only ad-hoc signed (not notarized), so the first launch is blocked by Gatekeeper: right-click the app and choose Open, or run `xattr -dr com.apple.quarantine /Applications/PulseSprite.app`. SHA-256: `5f8ec679bea0c991cf415533fb2e1ec606ac11ae78f2b5d0971ff2a23cea601d`. Intel Macs are not covered by this build; build from source below.
+
+### Build from source
+
 Requires Xcode command-line tools, Rust (`rustup`) and Node.js.
 
 ```bash
