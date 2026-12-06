@@ -1,0 +1,78 @@
+# PulseSprite v0.2.0
+
+First public release: a cross-platform desktop system-status sprite for Windows and macOS, with a tray animation, a transparent floating sprite, and optional fan/temperature sensors.
+
+## Downloads (Windows x64)
+
+| File | Size | .NET required | Notes |
+| :--- | ---: | :--- | :--- |
+| `PulseSprite-v0.2.0-win64-portable.zip` | 36.09 MB | No — bundled | Recommended default. The sensor helper carries the .NET runtime inside its exe. |
+| `PulseSprite-v0.2.0-win64-portable-dotnet.zip` | 4.10 MB | **Yes — .NET 10 Runtime** | Smaller download. Requires [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64). The app checks once at startup and shows a download prompt if it is missing. |
+| `SHA256SUMS.txt` | 215 B | — | Checksums for the two client archives. |
+
+Studio is not included in this release; see the known issue below.
+
+Both Windows clients are complete and standalone: unzip and run `PulseSprite.exe`. No installer is used.
+
+## Install
+
+1. Download the Windows package that matches your machine.
+2. Unzip it to any folder.
+3. Run `PulseSprite.exe`. It starts in the system tray and shows the floating sprite.
+4. Right-click the tray icon for Settings, pause/resume, autostart, skin pack import and Quit.
+
+For the lite package, install .NET 10 Runtime first. .NET 8/9 does not satisfy the requirement. If it is missing, PulseSprite shows a top-most dialog with the download page and exits without starting the tray or sprite.
+
+## Verification
+
+- Rust workspace tests, lite-feature tests and Studio unit tests all pass.
+- Full and lite packages both load the bundled `sprite_aqua_star` pack (65 frames, scene enabled, 24 px tray icon at 150% DPI).
+- Single-instance mutex, settings WebView2 open/close, and unprivileged telemetry probe verified on Windows 11.
+- Lite missing-runtime path verified: dialog contains the download URL, dismissing it exits with code 2 and no UI is created.
+- 4 fps animated run: ~16 MB working set, 0.06% average CPU, no handle/GDI growth.
+
+## Known issues
+
+- **Studio is not included in this release.** Studio still writes the legacy `tray.states` manifest; the client now only loads the `animations` + `tray.layers` schema. Packs exported from Studio therefore load with 0 frames. Studio will be published again after its migration.
+- The Windows binaries are unsigned. Windows 11 Smart App Control may show a warning for unsigned executables. Verify the SHA-256 values above before running.
+
+## Checksums
+
+```
+87888D456BE82136490E3E32A2EB03CF82017C975590CE0F173B947B1AA58667  PulseSprite-v0.2.0-win64-portable.zip
+9605BD89E0D844F4BC25C90080A339F40B861DCB9785A2AD48F7F9DCFA38E401  PulseSprite-v0.2.0-win64-portable-dotnet.zip
+```
+
+---
+
+## 简体中文
+
+# PulseSprite v0.2.0
+
+首个公开版本：Windows / macOS 桌面系统状态小精灵，支持托盘动画、透明悬浮桌宠，以及可选的风扇/温度传感器。
+
+## Windows 下载
+
+| 文件 | 大小 | 是否需要 .NET | 说明 |
+| :--- | ---: | :--- | :--- |
+| `PulseSprite-v0.2.0-win64-portable.zip` | 36.09 MB | 否，已打包 | 推荐默认版；传感器助手内嵌 .NET 运行时。 |
+| `PulseSprite-v0.2.0-win64-portable-dotnet.zip` | 4.10 MB | **是，需 .NET 10 Runtime** | 体积更小；需安装 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)（x64）。启动时检测，缺失会弹窗给下载地址并退出。 |
+| `SHA256SUMS.txt` | 215 B | — | 两个客户端压缩包的校验值。 |
+
+本次不包含 Studio，原因见下方已知问题。
+
+两个 Windows 客户端都是完整独立包：解压后直接运行 `PulseSprite.exe`，无需安装程序。
+
+## 安装
+
+1. 按机器选择下载含运行时版或 lite 版。
+2. 解压到任意目录。
+3. 运行 `PulseSprite.exe`：托盘图标与悬浮桌宠会启动。
+4. 右键托盘图标可打开设置、暂停/恢复、开机自启、导入皮肤包和退出。
+
+lite 版请先安装 .NET 10 Runtime；.NET 8/9 不满足要求。若缺失，PulseSprite 会在启动时弹出置顶对话框（含下载地址），关闭后直接退出，不会创建托盘或悬浮窗。
+
+## 已知问题
+
+- **本次不发布 Studio。** Studio 仍写入旧版 `tray.states` manifest，客户端只接受 `animations` + `tray.layers` 新格式，因此 Studio 导出的角色包加载后帧数为 0。Studio 迁移完成后会重新发布。
+- Windows 二进制未签名，Windows 11 智能应用控制可能提示风险；请先核对上方 SHA-256。

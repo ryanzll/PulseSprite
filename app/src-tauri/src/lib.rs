@@ -4,6 +4,8 @@ mod config;
 mod i18n;
 mod pet_window;
 mod platform;
+#[cfg(all(windows, feature = "require-dotnet-runtime"))]
+mod runtime_check;
 mod sensor_helper;
 mod state;
 mod tray;
@@ -251,6 +253,12 @@ pub fn run() {
     } else {
         None
     };
+
+    // Windows lite build only: the bundled sensor helper is framework-dependent, so the
+    // app requires an installed .NET 10 runtime. Check once at startup, before any UI
+    // exists. The bundled-runtime build does not compile this module.
+    #[cfg(all(windows, feature = "require-dotnet-runtime"))]
+    runtime_check::enforce_runtime_or_exit(&bench);
 
     let is_bench = bench.fixed_visual || bench.info_out.is_some();
     let config = if is_bench {

@@ -17,6 +17,10 @@ pub struct BenchConfig {
     pub allow_multiple: bool,
     pub test_prop_switch: bool,
     pub dev_mode: bool,
+    /// Test hook: force the lite build's .NET runtime check to report "missing".
+    pub simulate_missing_dotnet: bool,
+    /// Test hook: with a missing runtime, exit silently instead of opening the prompt dialog.
+    pub runtime_check_exit: bool,
 }
 
 pub fn parse_cli_config() -> BenchConfig {
@@ -34,6 +38,8 @@ pub fn parse_cli_config() -> BenchConfig {
         allow_multiple: false,
         test_prop_switch: false,
         dev_mode: false,
+        simulate_missing_dotnet: false,
+        runtime_check_exit: false,
     };
 
     for arg in env::args().skip(1) {
@@ -71,6 +77,10 @@ pub fn parse_cli_config() -> BenchConfig {
             cfg.test_prop_switch = true;
         } else if arg == "--dev" {
             cfg.dev_mode = true;
+        } else if arg == "--simulate-missing-dotnet" {
+            cfg.simulate_missing_dotnet = true;
+        } else if arg == "--runtime-check-exit" {
+            cfg.runtime_check_exit = true;
         }
     }
 

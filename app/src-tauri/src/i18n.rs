@@ -69,6 +69,9 @@ pub struct NativeStrings {
     pub err_import_validate: &'static str,
     pub err_import_save: &'static str,
     pub err_no_default_bindings: &'static str,
+    /// Windows lite build only: shown at startup when .NET 10 is not installed.
+    #[allow(dead_code)]
+    pub runtime_missing_message: &'static str,
 }
 
 const ZH_CN: NativeStrings = NativeStrings {
@@ -104,6 +107,7 @@ const ZH_CN: NativeStrings = NativeStrings {
     err_import_validate: "角色包资源校验失败",
     err_import_save: "保存角色包失败",
     err_no_default_bindings: "当前角色包未包含 default_bindings 推荐连线",
+    runtime_missing_message: "风扇与温度传感器需要 .NET 10 Runtime（未检测到；.NET 8/9 不满足）。\r\n\r\n下载地址：\r\nhttps://dotnet.microsoft.com/download/dotnet/10.0\r\n（请选择 Windows x64 → .NET Runtime 10.0.x）\r\n\r\n是否现在用浏览器打开下载页面？安装完成后请重新启动 PulseSprite。",
 };
 
 const EN_US: NativeStrings = NativeStrings {
@@ -139,6 +143,7 @@ const EN_US: NativeStrings = NativeStrings {
     err_import_validate: "Pack asset validation failed",
     err_import_save: "Failed to save pack file",
     err_no_default_bindings: "Current pack does not include default_bindings",
+    runtime_missing_message: "Fan and temperature sensors require .NET 10 Runtime (not detected; .NET 8/9 is not enough).\r\n\r\nDownload:\r\nhttps://dotnet.microsoft.com/download/dotnet/10.0\r\n(Choose Windows x64 -> .NET Runtime 10.0.x)\r\n\r\nOpen the download page in your browser now? Restart PulseSprite after installing.",
 };
 
 /// Human-readable name for a metric key in notifications / tooltips.
@@ -249,6 +254,7 @@ mod tests {
             assert!(!s.menu_quit.is_empty());
             assert!(!s.pet_menu_settings.is_empty());
             assert!(!s.err_import_empty.is_empty());
+            assert!(!s.runtime_missing_message.is_empty());
         }
     }
 

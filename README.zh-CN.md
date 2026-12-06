@@ -85,9 +85,22 @@ cargo build --release --workspace --offline
 # 重新生成内置「星核水境 (sprite_aqua_star)」角色包
 node tools\generators\generate_star_aqua_pack.mjs
 
-# 打包 Windows 便携客户端 + 离线 Studio
+# 打包两个 Windows 便携客户端（含运行时版 + lite 版）与离线 Studio
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build\build_windows_release.ps1
 ```
+
+## Windows
+
+从 [GitHub Releases](https://github.com/ryanzll/PulseSprite/releases/latest) 下载 Windows 便携包。发布两个版本，客户端、角色包和传感器助手完全相同，差别只在助手所需的 .NET 运行时如何提供：
+
+| 包 | 下载大小 | 是否需要 .NET | 适用场景 |
+| :--- | ---: | :--- | :--- |
+| `PulseSprite-v0.2.0-win64-portable.zip` | 约 36 MB | 否，运行时已打包 | 推荐默认；任意 Windows 10/11 x64 解压即用 |
+| `PulseSprite-v0.2.0-win64-portable-dotnet.zip` | 约 4 MB | **是，需 .NET 10 Runtime** | 已安装（或愿意安装）[.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+
+两个版本都是完整的独立包：解压后运行 `PulseSprite.exe` 即可。lite 版会在启动时检查一次 `Microsoft.NETCore.App` 10.x；缺失时弹出带下载地址的对话框，并在启动托盘/悬浮窗之前退出。.NET 8/9 不满足要求。软件其他位置不再做运行时检查。
+
+本次暂不发布 Studio：当前 Studio 导出器仍写入旧版角色包 manifest，因此 Studio 导出的角色包暂时无法被当前客户端加载（客户端只接受 `animations` + `tray.layers` 新格式）。Studio 迁移完成后会重新发布。
 
 ## macOS
 

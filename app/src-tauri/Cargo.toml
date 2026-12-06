@@ -44,3 +44,10 @@ objc2-app-kit = "0.3"
 objc2-foundation = "0.3"
 dispatch2 = "0.3"
 libc = "0.2"
+
+[features]
+default = []
+# Windows lite build: the bundled sensor helper is framework-dependent, so the
+# app requires an installed .NET 10 runtime at startup. The default build bundles
+# the runtime inside the helper and does not enable this feature.
+require-dotnet-runtime = []

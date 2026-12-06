@@ -19,106 +19,95 @@ $stageRoot = Join-Path $env:TEMP ("pulsesprite_release_stage_" + $PID)
 
 try {
     $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+    if (Test-Path $stageRoot) { Remove-Item $stageRoot -Recurse -Force }
 
     if (-not $SkipTests) {
-        Write-Host "[1/5] Running Rust workspace unit tests (offline)..."
+        Write-Host "[1/6] Running Rust workspace unit tests (offline)..."
         & cargo test --workspace --offline
         if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit code $LASTEXITCODE" }
 
-        Write-Host "[2/5] Running Studio unit tests..."
+        Write-Host "[2/6] Running Rust unit tests for the lite build (require-dotnet-runtime)..."
+        & cargo test -p pulsesprite --features require-dotnet-runtime --offline
+        if ($LASTEXITCODE -ne 0) { throw "lite cargo test failed with exit code $LASTEXITCODE" }
+
+        Write-Host "[3/6] Running Studio unit tests..."
         & npm --prefix studio test
         if ($LASTEXITCODE -ne 0) { throw "npm test failed with exit code $LASTEXITCODE" }
     } else {
-        Write-Host "[1-2/5] Skipping unit tests (-SkipTests)."
+        Write-Host "[1-3/6] Skipping unit tests (-SkipTests)."
     }
 
-    Write-Host "[3/5] Building Rust release binaries, Sensor Helper & Studio production bundle..."
+    Write-Host "[4/6] Building full/lite clients, both Sensor Helper variants & Studio bundle..."
+    # Bundled-runtime client: the helper carries .NET inside its exe, so the app has no
+    # startup runtime check.
     & cargo build --release --workspace --offline
-    if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed with exit code $LASTEXITCODE" }
+    if ($LASTEXITCODE -ne 0) { throw "cargo build (full) failed with exit code $LASTEXITCODE" }
+    $fullExeBuild = Join-Path $RepoRoot "target\release\PulseSprite.exe"
+    if (-not (Test-Path $fullExeBuild)) { throw "Missing release binary: $fullExeBuild" }
+    $fullExeStage = Join-Path $stageRoot "exe-full"
+    New-Item -ItemType Directory -Force -Path $fullExeStage | Out-Null
+    Copy-Item $fullExeBuild (Join-Path $fullExeStage "PulseSprite.exe")
+
+    # Lite client: the helper is framework-dependent, so the app requires .NET 10 at
+    # startup (compiled in only for this feature).
+    & cargo build --release -p pulsesprite --features require-dotnet-runtime --offline
+    if ($LASTEXITCODE -ne 0) { throw "cargo build (lite) failed with exit code $LASTEXITCODE" }
+    $liteExeBuild = Join-Path $RepoRoot "target\release\PulseSprite.exe"
+    if (-not (Test-Path $liteExeBuild)) { throw "Missing lite release binary: $liteExeBuild" }
+    $liteExeStage = Join-Path $stageRoot "exe-lite"
+    New-Item -ItemType Directory -Force -Path $liteExeStage | Out-Null
+    Copy-Item $liteExeBuild (Join-Path $liteExeStage "PulseSprite.exe")
 
     $helperProj = Join-Path $RepoRoot "tools\sensor-helper\PulseSpriteSensorHelper.csproj"
     if (Test-Path $helperProj) {
-        & dotnet publish $helperProj -c Release -r win-x64
-        if ($LASTEXITCODE -ne 0) { throw "dotnet publish PulseSpriteSensorHelper failed with exit code $LASTEXITCODE" }
+        Write-Host "  Publishing bundled-runtime Sensor Helper..."
+        & dotnet publish $helperProj -c Release -r win-x64 -p:PublishSingleFile=true `
+            -o (Join-Path $stageRoot "helper-full")
+        if ($LASTEXITCODE -ne 0) { throw "dotnet publish (bundled helper) failed with exit code $LASTEXITCODE" }
+
+        Write-Host "  Publishing framework-dependent Sensor Helper (requires .NET 10)..."
+        & dotnet publish $helperProj -c Release -r win-x64 --self-contained false `
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=false `
+            -o (Join-Path $stageRoot "helper-lite")
+        if ($LASTEXITCODE -ne 0) { throw "dotnet publish (framework-dependent helper) failed with exit code $LASTEXITCODE" }
+    } else {
+        Write-Warning "Sensor Helper project not found; client packages will omit PulseSpriteSensorHelper.exe."
     }
 
     & npm --prefix studio run build
     if ($LASTEXITCODE -ne 0) { throw "npm run build failed with exit code $LASTEXITCODE" }
 
-    $exePath = Join-Path $RepoRoot "target\release\PulseSprite.exe"
-    if (-not (Test-Path $exePath)) { throw "Missing release binary: $exePath" }
-
-    $sigMode = "unsigned"
-    if ($SignPfxPath -or $SignCertThumbprint -or $SelfSignedTest) {
-        $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match '\\x64\\' } |
-            Select-Object -First 1 -ExpandProperty FullName
-        if (-not $signtool) {
-            throw "Windows SDK x64 signtool.exe not found"
-        }
-
-        if ($SignPfxPath) {
-            Write-Host "[4/5] Signing PulseSprite.exe with PFX certificate..."
-            $signArgs = @("sign", "/f", $SignPfxPath, "/fd", "SHA256", "/d", "PulseSprite")
-            if ($SignPfxPassword) { $signArgs += @("/p", $SignPfxPassword) }
-            if ($TimestampUrl) { $signArgs += @("/tr", $TimestampUrl, "/td", "SHA256") }
-            $signArgs += $exePath
-            & $signtool @signArgs
-            if ($LASTEXITCODE -ne 0) { throw "signtool PFX sign failed" }
-            & $signtool verify /pa /v $exePath
-            if ($LASTEXITCODE -ne 0) { throw "signtool verify failed" }
-            $sigMode = "pfx_production"
-        } elseif ($SignCertThumbprint) {
-            Write-Host "[4/5] Signing PulseSprite.exe with store certificate $SignCertThumbprint..."
-            $signArgs = @("sign", "/sha1", $SignCertThumbprint, "/fd", "SHA256", "/d", "PulseSprite")
-            if ($TimestampUrl) { $signArgs += @("/tr", $TimestampUrl, "/td", "SHA256") }
-            $signArgs += $exePath
-            & $signtool @signArgs
-            if ($LASTEXITCODE -ne 0) { throw "signtool store sign failed" }
-            & $signtool verify /pa /v $exePath
-            if ($LASTEXITCODE -ne 0) { throw "signtool verify failed" }
-            $sigMode = "store_production"
-        } elseif ($SelfSignedTest) {
-            Write-Warning "Using temporary local self-signed test cert (-SelfSignedTest). NOT trusted by Smart App Control for public release."
-            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=PulseSprite Local Test" -CertStoreLocation "Cert:\CurrentUser\My"
-            $tempCertThumbprint = $cert.Thumbprint
-            & $signtool sign /sha1 $tempCertThumbprint /fd SHA256 /d "PulseSprite Dev Test" $exePath
-            if ($LASTEXITCODE -ne 0) { throw "signtool self-signed test failed" }
-            $sigMode = "self_signed_test"
-        }
-    } else {
-        Write-Host "[4/5] No signing parameters provided; packaging unsigned binary (use -SignPfxPath or -SignCertThumbprint for release)."
-    }
-
-    Write-Host "[5/5] Staging decoupled Windows release packages in dist/windows/..."
+    Write-Host "[5/6] Staging Windows release packages in dist/windows/..."
     $distDir = Join-Path $RepoRoot "dist\windows"
     New-Item -ItemType Directory -Force -Path $distDir | Out-Null
 
-    if (Test-Path $stageRoot) { Remove-Item $stageRoot -Recurse -Force }
-    $clientStage = Join-Path $stageRoot "client"
+    $clientFullStage = Join-Path $stageRoot "client-full"
+    $clientLiteStage = Join-Path $stageRoot "client-lite"
     $studioStage = Join-Path $stageRoot "studio"
-    New-Item -ItemType Directory -Force -Path (Join-Path $clientStage "packs") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $clientFullStage "packs") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $clientLiteStage "packs") | Out-Null
     New-Item -ItemType Directory -Force -Path $studioStage | Out-Null
 
-    # 1. Portable Client Package (strictly excludes Studio)
-    Copy-Item $exePath (Join-Path $clientStage "PulseSprite.exe")
-    $helperExePath = Join-Path $RepoRoot "tools\sensor-helper\bin\Release\net10.0-windows\win-x64\publish\PulseSpriteSensorHelper.exe"
-    if (Test-Path $helperExePath) {
-        Copy-Item $helperExePath (Join-Path $clientStage "PulseSpriteSensorHelper.exe")
-    }
-    Copy-Item (Join-Path $RepoRoot "assets\packs\sprite_aqua_star") (Join-Path $clientStage "packs\sprite_aqua_star") -Recurse
+    # 1. Full portable client (bundled sensor runtime, no .NET required)
+    Copy-Item (Join-Path $fullExeStage "PulseSprite.exe") (Join-Path $clientFullStage "PulseSprite.exe")
+    $helperFullExe = Join-Path $stageRoot "helper-full\PulseSpriteSensorHelper.exe"
+    if (-not (Test-Path $helperFullExe)) { throw "Missing bundled helper: $helperFullExe" }
+    Copy-Item $helperFullExe (Join-Path $clientFullStage "PulseSpriteSensorHelper.exe")
+    Copy-Item (Join-Path $RepoRoot "assets\packs\sprite_aqua_star") (Join-Path $clientFullStage "packs\sprite_aqua_star") -Recurse
 
-    $readmeClientRaw = @"
-PulseSprite v$Version - Windows Portable Client
-===========================================
+    $readmeFull = @"
+PulseSprite v$Version - Windows Portable Client (bundled sensor runtime)
+======================================================================
 
 1. Double-click PulseSprite.exe to run in the Windows system tray (portable, no installer required).
 2. Right-click the tray icon to:
    - Open Settings (Simple Mode by default: live preview, 1-click presets, quick controls, .zip skin import; switch to Advanced Mode for custom rules & simulator)
    - Switch preset / toggle autostart (HKCU Run) / pause or resume / rescan packs / exit
 3. Fan & CPU Temperature Monitoring:
-   - Automatically detects running LibreHardwareMonitor (HTTP Web Server port 8085 / WMI) or HWiNFO64 (Shared Memory).
-   - Optionally enable the built-in PulseSpriteSensorHelper.exe (co-located in this folder, uses LibreHardwareMonitorLib + PawnIO, elevated only when chosen by the user).
+   - Bundled PulseSpriteSensorHelper.exe (co-located in this folder) includes the .NET runtime,
+     so no separate .NET installation is required.
+   - Also automatically detects a running LibreHardwareMonitor (HTTP Web Server port 8085 / WMI)
+     or HWiNFO64 (Shared Memory).
 4. Custom Skin Packs (.zip):
    - Import directly in Settings -> "Import Skin Pack (.zip)" or drop packs into:
      %LOCALAPPDATA%\PulseSprite\packs
@@ -127,13 +116,44 @@ PulseSprite v$Version - Windows Portable Client
 Third-Party Notices:
 - Built-in optional PulseSpriteSensorHelper uses LibreHardwareMonitorLib (MPL-2.0) and PawnIO (GPLv2 driver binary by namazso, signed).
 "@
-    Set-Content -Path (Join-Path $clientStage "README_WINDOWS.txt") -Value $readmeClientRaw -Encoding UTF8
+    Set-Content -Path (Join-Path $clientFullStage "README_WINDOWS.txt") -Value $readmeFull -Encoding UTF8
 
-    $clientZip = Join-Path $distDir "PulseSprite-v$Version-win64-portable.zip"
-    if (Test-Path $clientZip) { Remove-Item $clientZip -Force }
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($clientStage, $clientZip)
+    # 2. Lite portable client (framework-dependent sensor runtime; requires .NET 10)
+    Copy-Item (Join-Path $liteExeStage "PulseSprite.exe") (Join-Path $clientLiteStage "PulseSprite.exe")
+    $helperLiteExe = Join-Path $stageRoot "helper-lite\PulseSpriteSensorHelper.exe"
+    if (-not (Test-Path $helperLiteExe)) { throw "Missing framework-dependent helper: $helperLiteExe" }
+    Copy-Item $helperLiteExe (Join-Path $clientLiteStage "PulseSpriteSensorHelper.exe")
+    Copy-Item (Join-Path $RepoRoot "assets\packs\sprite_aqua_star") (Join-Path $clientLiteStage "packs\sprite_aqua_star") -Recurse
 
-    # 2. Decoupled Web Studio Offline Package
+    $readmeLite = @"
+PulseSprite v$Version - Windows Portable Client (requires .NET 10 Runtime)
+==========================================================================
+
+REQUIRED PREREQUISITE: .NET 10 Runtime (x64)
+  https://dotnet.microsoft.com/download/dotnet/10.0
+  Choose "Windows x64 -> .NET Runtime 10.0.x" and install it before launching.
+  .NET 8/9 does not satisfy the requirement. PulseSprite checks once at startup and,
+  when the runtime is missing, shows a dialog with the download page and exits.
+
+1. Double-click PulseSprite.exe to run in the Windows system tray (portable, no installer required).
+2. Right-click the tray icon to:
+   - Open Settings (Simple Mode by default: live preview, 1-click presets, quick controls, .zip skin import; switch to Advanced Mode for custom rules & simulator)
+   - Switch preset / toggle autostart (HKCU Run) / pause or resume / rescan packs / exit
+3. Fan & CPU Temperature Monitoring:
+   - Bundled PulseSpriteSensorHelper.exe (co-located in this folder) uses the installed .NET 10 runtime.
+   - Also automatically detects a running LibreHardwareMonitor (HTTP Web Server port 8085 / WMI)
+     or HWiNFO64 (Shared Memory).
+4. Custom Skin Packs (.zip):
+   - Import directly in Settings -> "Import Skin Pack (.zip)" or drop packs into:
+     %LOCALAPPDATA%\PulseSprite\packs
+5. PulseSprite Studio is distributed separately in PulseSprite-Studio-v$Version-web.zip.
+
+Third-Party Notices:
+- Built-in optional PulseSpriteSensorHelper uses LibreHardwareMonitorLib (MPL-2.0) and PawnIO (GPLv2 driver binary by namazso, signed).
+"@
+    Set-Content -Path (Join-Path $clientLiteStage "README_WINDOWS.txt") -Value $readmeLite -Encoding UTF8
+
+    # 3. Decoupled Web Studio Offline Package
     Copy-Item (Join-Path $RepoRoot "studio\dist\*") $studioStage -Recurse
     $startStudioPs1 = @'
 param(
@@ -224,29 +244,83 @@ PulseSprite Studio v$Version - Offline Web Package
     if (Test-Path $studioZip) { Remove-Item $studioZip -Force }
     [System.IO.Compression.ZipFile]::CreateFromDirectory($studioStage, $studioZip)
 
-    # 3. SHA256SUMS.txt
-    $hExe = (Get-FileHash $exePath -Algorithm SHA256).Hash
-    $hClient = (Get-FileHash $clientZip -Algorithm SHA256).Hash
+    # 4. Optional Authenticode signing of all shipped executables
+    $sigMode = "unsigned"
+    $signTargets = @(
+        (Join-Path $clientFullStage "PulseSprite.exe"),
+        (Join-Path $clientLiteStage "PulseSprite.exe"),
+        (Join-Path $clientFullStage "PulseSpriteSensorHelper.exe"),
+        (Join-Path $clientLiteStage "PulseSpriteSensorHelper.exe")
+    )
+    if ($SignPfxPath -or $SignCertThumbprint -or $SelfSignedTest) {
+        $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } |
+            Select-Object -First 1 -ExpandProperty FullName
+        if (-not $signtool) { throw "Windows SDK x64 signtool.exe not found" }
+
+        $signArgsBase = $null
+        if ($SignPfxPath) {
+            $signArgsBase = @("sign", "/f", $SignPfxPath, "/fd", "SHA256", "/d", "PulseSprite")
+            if ($SignPfxPassword) { $signArgsBase += @("/p", $SignPfxPassword) }
+            if ($TimestampUrl) { $signArgsBase += @("/tr", $TimestampUrl, "/td", "SHA256") }
+            $sigMode = "pfx_production"
+        } elseif ($SignCertThumbprint) {
+            $signArgsBase = @("sign", "/sha1", $SignCertThumbprint, "/fd", "SHA256", "/d", "PulseSprite")
+            if ($TimestampUrl) { $signArgsBase += @("/tr", $TimestampUrl, "/td", "SHA256") }
+            $sigMode = "store_production"
+        } elseif ($SelfSignedTest) {
+            Write-Warning "Using temporary local self-signed test cert (-SelfSignedTest). NOT trusted by Smart App Control for public release."
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=PulseSprite Local Test" -CertStoreLocation "Cert:\CurrentUser\My"
+            $tempCertThumbprint = $cert.Thumbprint
+            $signArgsBase = @("sign", "/sha1", $tempCertThumbprint, "/fd", "SHA256", "/d", "PulseSprite Dev Test")
+            $sigMode = "self_signed_test"
+        }
+
+        foreach ($target in $signTargets) {
+            & $signtool @signArgsBase $target
+            if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $target" }
+            if ($sigMode -ne "self_signed_test") {
+                & $signtool verify /pa /v $target
+                if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for $target" }
+            }
+        }
+    } else {
+        Write-Host "[6/6] No signing parameters provided; packaging unsigned binaries (use -SignPfxPath or -SignCertThumbprint for release)."
+    }
+
+    # Create the client archives after optional signing so they contain the final binaries.
+    $clientFullZip = Join-Path $distDir "PulseSprite-v$Version-win64-portable.zip"
+    if (Test-Path $clientFullZip) { Remove-Item $clientFullZip -Force }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($clientFullStage, $clientFullZip)
+
+    $clientLiteZip = Join-Path $distDir "PulseSprite-v$Version-win64-portable-dotnet.zip"
+    if (Test-Path $clientLiteZip) { Remove-Item $clientLiteZip -Force }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($clientLiteStage, $clientLiteZip)
+
+    # 5. SHA256SUMS.txt
+    $hClientFull = (Get-FileHash $clientFullZip -Algorithm SHA256).Hash
+    $hClientLite = (Get-FileHash $clientLiteZip -Algorithm SHA256).Hash
     $hStudio = (Get-FileHash $studioZip -Algorithm SHA256).Hash
 
     $sums = @(
-        "$hClient  PulseSprite-v$Version-win64-portable.zip",
-        "$hStudio  PulseSprite-Studio-v$Version-web.zip",
-        "$hExe  target/release/PulseSprite.exe"
+        "$hClientFull  PulseSprite-v$Version-win64-portable.zip",
+        "$hClientLite  PulseSprite-v$Version-win64-portable-dotnet.zip",
+        "$hStudio  PulseSprite-Studio-v$Version-web.zip"
     )
     Set-Content -Path (Join-Path $distDir "SHA256SUMS.txt") -Value ($sums -join "`r`n") -Encoding UTF8
 
     $summary = [ordered]@{
         version = $Version
         signing_mode = $sigMode
-        exe_bytes = (Get-Item $exePath).Length
-        client_zip = $clientZip
-        client_zip_bytes = (Get-Item $clientZip).Length
-        client_zip_sha256 = $hClient
+        full_client_zip = $clientFullZip
+        full_client_zip_bytes = (Get-Item $clientFullZip).Length
+        full_client_zip_sha256 = $hClientFull
+        lite_client_zip = $clientLiteZip
+        lite_client_zip_bytes = (Get-Item $clientLiteZip).Length
+        lite_client_zip_sha256 = $hClientLite
         studio_zip = $studioZip
         studio_zip_bytes = (Get-Item $studioZip).Length
         studio_zip_sha256 = $hStudio
-        exe_sha256 = $hExe
     }
     Write-Host ($summary | ConvertTo-Json -Depth 4)
 } finally {
