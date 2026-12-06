@@ -10,8 +10,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $DistDir = Join-Path $RepoRoot "dist\windows"
-$ClientZip = Join-Path $DistDir "PulseSprite-v$Version-win64-portable.zip"
-$ClientLiteZip = Join-Path $DistDir "PulseSprite-v$Version-win64-portable-dotnet.zip"
+$ClientZip = Join-Path $DistDir "PulseSprite-v$Version-win64-portable-with-runtime.zip"
+$ClientLiteZip = Join-Path $DistDir "PulseSprite-v$Version-win64-portable-without-runtime.zip"
 $StudioZip = Join-Path $DistDir "PulseSprite-Studio-v$Version-web.zip"
 $SumsFile = Join-Path $DistDir "SHA256SUMS.txt"
 
@@ -30,8 +30,8 @@ try {
 
     # 0. Verify SHA256SUMS & binary/package decoupling
     $sumLines = Get-Content $SumsFile
-    $expectedClient = ($sumLines | Where-Object { $_ -match "PulseSprite-v$Version-win64-portable\.zip$" } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
-    $expectedLite = ($sumLines | Where-Object { $_ -match "PulseSprite-v$Version-win64-portable-dotnet\.zip$" } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
+    $expectedClient = ($sumLines | Where-Object { $_ -match "PulseSprite-v$Version-win64-portable-with-runtime\.zip$" } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
+    $expectedLite = ($sumLines | Where-Object { $_ -match "PulseSprite-v$Version-win64-portable-without-runtime\.zip$" } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
     $expectedStudio = ($sumLines | Where-Object { $_ -match "PulseSprite-Studio-v$Version-web\.zip$" } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
     $actualClient = (Get-FileHash $ClientZip -Algorithm SHA256).Hash
     $actualLite = (Get-FileHash $ClientLiteZip -Algorithm SHA256).Hash

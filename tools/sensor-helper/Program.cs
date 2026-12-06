@@ -27,7 +27,6 @@ internal sealed class UpdateVisitor : IVisitor
 
 internal static class Program
 {
-    private const string MutexName = @"Global\PulseSprite_SensorHelper_V1";
     private const ushort DefaultPort = 28985;
 
     private sealed record FanEntry(string parent, string label, int rpm);
@@ -60,9 +59,17 @@ internal static class Program
             }
         }
 
-        using var mutex = new Mutex(true, MutexName, out bool createdNew);
-        if (!createdNew)
+        // Bind the loopback port before touching hardware. Port ownership is the single-instance
+        // lock: a stale helper that is stuck in hardware initialization does not hold the port,
+        // so a fresh helper can still serve /health and /shutdown.
+        var listener = new TcpListener(IPAddress.Loopback, port);
+        try
         {
+            listener.Start();
+        }
+        catch (SocketException)
+        {
+            // Another helper is already listening on this port.
             return 0;
         }
 
@@ -79,15 +86,6 @@ internal static class Program
             IsPsuEnabled = false,
         };
 
-        try
-        {
-            computer.Open();
-        }
-        catch
-        {
-            // Keep running so /health still responds even if hardware initialization is restricted.
-        }
-
         var visitor = new UpdateVisitor();
         byte[] initialBytes = Encoding.UTF8.GetBytes(
             JsonSerializer.Serialize(new SensorPayload(1, "PulseSpriteSensorHelper (PawnIO)", true, [], []))
@@ -96,9 +94,20 @@ internal static class Program
 
         using var cts = new CancellationTokenSource();
 
-        // Hardware polling task (1s cadence)
+        // Hardware polling task (1s cadence). Open() runs here, after the HTTP listener is
+        // already accepting requests: some systems take many seconds (or hang) in driver
+        // initialization, and /health must respond immediately either way.
         var pollTask = Task.Run(async () =>
         {
+            try
+            {
+                computer.Open();
+            }
+            catch
+            {
+                // Keep serving /health even when hardware initialization is restricted.
+            }
+
             while (!cts.IsCancellationRequested)
             {
                 try
@@ -164,9 +173,6 @@ internal static class Program
             }
         }, cts.Token);
 
-        // Minimal loopback HTTP server
-        var listener = new TcpListener(IPAddress.Loopback, port);
-        listener.Start();
         using var cancelReg = cts.Token.Register(() =>
         {
             try { listener.Stop(); } catch { }
@@ -196,7 +202,9 @@ internal static class Program
         finally
         {
             try { listener.Stop(); } catch { }
-            try { await Task.WhenAll(pollTask, watchdogTask); } catch { }
+            // Open()/Accept() may be stuck inside a driver; do not let a hung poll task keep
+            // the process alive after /shutdown or when the parent exits.
+            try { await Task.WhenAny(Task.WhenAll(pollTask, watchdogTask), Task.Delay(2000)); } catch { }
             try { computer.Close(); } catch { }
         }
 

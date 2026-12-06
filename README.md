@@ -95,10 +95,10 @@ Download the portable Windows packages from [GitHub Releases](https://github.com
 
 | Package | Download size | .NET required | Use when |
 | :--- | ---: | :--- | :--- |
-| `PulseSprite-v0.2.0-win64-portable.zip` | ~36 MB | No — runtime is bundled | Recommended default; works on any Windows 10/11 x64 machine |
-| `PulseSprite-v0.2.0-win64-portable-dotnet.zip` | ~4 MB | **Yes — .NET 10 Runtime** | You already have (or want to install) [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| `PulseSprite-v0.2.0-win64-portable-with-runtime.zip` | ~36 MB | No — runtime is bundled | Recommended default; works on any Windows 10/11 x64 machine |
+| `PulseSprite-v0.2.0-win64-portable-without-runtime.zip` | ~4 MB | **Yes — .NET 10 Runtime** | You already have (or want to install) [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
 
-Both builds are complete and standalone: unzip and run `PulseSprite.exe`. The lite build checks for `Microsoft.NETCore.App` 10.x once at startup; if it is missing, PulseSprite shows a dialog with the download page and exits without starting the tray or floating sprite. .NET 8/9 does not satisfy the requirement. No other part of the app checks the runtime again.
+Both builds are complete and standalone: unzip and run `PulseSprite.exe`. The without-runtime build checks for `Microsoft.NETCore.App` 10.x once at startup; if it is missing, PulseSprite shows a dialog with the download page and exits without starting the tray or floating sprite. .NET 8/9 does not satisfy the requirement. No other part of the app checks the runtime again.
 
 Studio is not included in this release yet: its exporter still writes the legacy pack manifest, so packs exported from it do not load in the current client (which only accepts the `animations` + `tray.layers` schema). Studio will be published again after that migration.
 

@@ -6,9 +6,9 @@ First public release: a cross-platform desktop system-status sprite for Windows 
 
 | File | Size | .NET required | Notes |
 | :--- | ---: | :--- | :--- |
-| `PulseSprite-v0.2.0-win64-portable.zip` | 36.09 MB | No — bundled | Recommended default. The sensor helper carries the .NET runtime inside its exe. |
-| `PulseSprite-v0.2.0-win64-portable-dotnet.zip` | 4.10 MB | **Yes — .NET 10 Runtime** | Smaller download. Requires [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64). The app checks once at startup and shows a download prompt if it is missing. |
-| `SHA256SUMS.txt` | 217 B | — | Checksums for the two client archives. |
+| `PulseSprite-v0.2.0-win64-portable-with-runtime.zip` | 36.09 MB | No — bundled | Recommended default. The sensor helper carries the .NET runtime inside its exe. |
+| `PulseSprite-v0.2.0-win64-portable-without-runtime.zip` | 4.10 MB | **Yes — .NET 10 Runtime** | Smaller download. Requires [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64). The app checks once at startup and shows a download prompt if it is missing. |
+| `SHA256SUMS.txt` | 239 B | — | Checksums for the two client archives. |
 
 Studio is not included in this release; see the known issue below.
 
@@ -39,8 +39,8 @@ For the lite package, install .NET 10 Runtime first. .NET 8/9 does not satisfy t
 ## Checksums
 
 ```
-87888D456BE82136490E3E32A2EB03CF82017C975590CE0F173B947B1AA58667  PulseSprite-v0.2.0-win64-portable.zip
-9605BD89E0D844F4BC25C90080A339F40B861DCB9785A2AD48F7F9DCFA38E401  PulseSprite-v0.2.0-win64-portable-dotnet.zip
+D460EE4D70F8FC28EC4D21E2066E70AB0D58703056C2CC805AD0C8CE6C03B501  PulseSprite-v0.2.0-win64-portable-with-runtime.zip
+CC83BBC883677435279B1D96D96B0301C8738206D778F4E94512E558218FFF8F  PulseSprite-v0.2.0-win64-portable-without-runtime.zip
 ```
 
 ---
@@ -55,9 +55,9 @@ For the lite package, install .NET 10 Runtime first. .NET 8/9 does not satisfy t
 
 | 文件 | 大小 | 是否需要 .NET | 说明 |
 | :--- | ---: | :--- | :--- |
-| `PulseSprite-v0.2.0-win64-portable.zip` | 36.09 MB | 否，已打包 | 推荐默认版；传感器助手内嵌 .NET 运行时。 |
-| `PulseSprite-v0.2.0-win64-portable-dotnet.zip` | 4.10 MB | **是，需 .NET 10 Runtime** | 体积更小；需安装 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)（x64）。启动时检测，缺失会弹窗给下载地址并退出。 |
-| `SHA256SUMS.txt` | 217 B | — | 两个客户端压缩包的校验值。 |
+| `PulseSprite-v0.2.0-win64-portable-with-runtime.zip` | 36.09 MB | 否，已打包 | 推荐默认版；传感器助手内嵌 .NET 运行时。 |
+| `PulseSprite-v0.2.0-win64-portable-without-runtime.zip` | 4.10 MB | **是，需 .NET 10 Runtime** | 体积更小；需安装 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)（x64）。启动时检测，缺失会弹窗给下载地址并退出。 |
+| `SHA256SUMS.txt` | 239 B | — | 两个客户端压缩包的校验值。 |
 
 本次不包含 Studio，原因见下方已知问题。
 

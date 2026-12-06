@@ -96,8 +96,8 @@ try {
     Copy-Item (Join-Path $RepoRoot "assets\packs\sprite_aqua_star") (Join-Path $clientFullStage "packs\sprite_aqua_star") -Recurse
 
     $readmeFull = @"
-PulseSprite v$Version - Windows Portable Client (bundled sensor runtime)
-======================================================================
+PulseSprite v$Version - Windows Portable Client (with runtime)
+============================================================
 
 1. Double-click PulseSprite.exe to run in the Windows system tray (portable, no installer required).
 2. Right-click the tray icon to:
@@ -126,8 +126,8 @@ Third-Party Notices:
     Copy-Item (Join-Path $RepoRoot "assets\packs\sprite_aqua_star") (Join-Path $clientLiteStage "packs\sprite_aqua_star") -Recurse
 
     $readmeLite = @"
-PulseSprite v$Version - Windows Portable Client (requires .NET 10 Runtime)
-==========================================================================
+PulseSprite v$Version - Windows Portable Client (without runtime; requires .NET 10)
+=================================================================================
 
 REQUIRED PREREQUISITE: .NET 10 Runtime (x64)
   https://dotnet.microsoft.com/download/dotnet/10.0
@@ -289,11 +289,11 @@ PulseSprite Studio v$Version - Offline Web Package
     }
 
     # Create the client archives after optional signing so they contain the final binaries.
-    $clientFullZip = Join-Path $distDir "PulseSprite-v$Version-win64-portable.zip"
+    $clientFullZip = Join-Path $distDir "PulseSprite-v$Version-win64-portable-with-runtime.zip"
     if (Test-Path $clientFullZip) { Remove-Item $clientFullZip -Force }
     [System.IO.Compression.ZipFile]::CreateFromDirectory($clientFullStage, $clientFullZip)
 
-    $clientLiteZip = Join-Path $distDir "PulseSprite-v$Version-win64-portable-dotnet.zip"
+    $clientLiteZip = Join-Path $distDir "PulseSprite-v$Version-win64-portable-without-runtime.zip"
     if (Test-Path $clientLiteZip) { Remove-Item $clientLiteZip -Force }
     [System.IO.Compression.ZipFile]::CreateFromDirectory($clientLiteStage, $clientLiteZip)
 
@@ -303,8 +303,8 @@ PulseSprite Studio v$Version - Offline Web Package
     $hStudio = (Get-FileHash $studioZip -Algorithm SHA256).Hash
 
     $sums = @(
-        "$hClientFull  PulseSprite-v$Version-win64-portable.zip",
-        "$hClientLite  PulseSprite-v$Version-win64-portable-dotnet.zip",
+        "$hClientFull  PulseSprite-v$Version-win64-portable-with-runtime.zip",
+        "$hClientLite  PulseSprite-v$Version-win64-portable-without-runtime.zip",
         "$hStudio  PulseSprite-Studio-v$Version-web.zip"
     )
     Set-Content -Path (Join-Path $distDir "SHA256SUMS.txt") -Value ($sums -join "`r`n") -Encoding UTF8
