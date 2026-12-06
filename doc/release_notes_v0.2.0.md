@@ -15,9 +15,9 @@ Studio is not included in this release; see the known issue below.
 
 Both Windows clients are complete and standalone: unzip and run `PulseSprite.exe`. No installer is used.
 
-macOS: open the dmg and drag PulseSprite to Applications. It runs as a menu-bar app (no Dock icon).
-
 ## Install
+
+### Windows
 
 1. Download the Windows package that matches your machine.
 2. Unzip it to any folder.
@@ -25,6 +25,13 @@ macOS: open the dmg and drag PulseSprite to Applications. It runs as a menu-bar 
 4. Right-click the tray icon for Settings, pause/resume, autostart, skin pack import and Quit.
 
 For the lite package, install .NET 10 Runtime first. .NET 8/9 does not satisfy the requirement. If it is missing, PulseSprite shows a top-most dialog with the download page and exits without starting the tray or sprite.
+
+### macOS
+
+1. Download `PulseSprite-v0.2.0-macos-arm64.dmg` (Apple Silicon, macOS 11+).
+2. Open it and drag PulseSprite to Applications.
+3. First launch: right-click the app and choose Open (the build is not notarized), or run `xattr -dr com.apple.quarantine /Applications/PulseSprite.app`.
+4. PulseSprite runs as a menu-bar app (no Dock icon). Use the tray icon menu for Settings, pause/resume, autostart and Quit.
 
 ## Verification
 
@@ -69,9 +76,9 @@ CC83BBC883677435279B1D96D96B0301C8738206D778F4E94512E558218FFF8F  PulseSprite-v0
 
 两个 Windows 客户端都是完整独立包：解压后直接运行 `PulseSprite.exe`，无需安装程序。
 
-macOS：打开 dmg，将 PulseSprite 拖入“应用程序”。以菜单栏应用运行（无 Dock 图标）。
-
 ## 安装
+
+### Windows
 
 1. 按机器选择下载含运行时版或 lite 版。
 2. 解压到任意目录。
@@ -79,6 +86,13 @@ macOS：打开 dmg，将 PulseSprite 拖入“应用程序”。以菜单栏应�
 4. 右键托盘图标可打开设置、暂停/恢复、开机自启、导入皮肤包和退出。
 
 lite 版请先安装 .NET 10 Runtime；.NET 8/9 不满足要求。若缺失，PulseSprite 会在启动时弹出置顶对话框（含下载地址），关闭后直接退出，不会创建托盘或悬浮窗。
+
+### macOS
+
+1. 下载 `PulseSprite-v0.2.0-macos-arm64.dmg`（Apple Silicon，macOS 11+）。
+2. 打开后将 PulseSprite 拖入“应用程序”。
+3. 首次启动：右键点击应用选择“打开”（本构建未公证），或运行 `xattr -dr com.apple.quarantine /Applications/PulseSprite.app`。
+4. 以菜单栏应用运行（无 Dock 图标），通过托盘菜单打开设置、暂停/恢复、开机自启和退出。
 
 ## 已知问题
 
